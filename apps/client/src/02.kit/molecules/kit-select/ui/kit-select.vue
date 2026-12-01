@@ -4,6 +4,7 @@ import { autoUpdate, flip, size as floatingSize, offset, useFloating } from '@fl
 import { Icon } from '@iconify/vue'
 import { onClickOutside } from '@vueuse/core'
 import { computed, inject, onUnmounted, ref, useSlots } from 'vue'
+import { KitScrollArea } from '../../../atoms/kit-scroll-area/ui'
 
 export interface KitSelectOption<T = Record<string, unknown>> {
   label: string
@@ -198,43 +199,45 @@ onUnmounted(() => {
             zIndex: dropdownZIndex,
           }"
         >
-          <div class="kit-select-options-list" role="listbox">
-            <div
-              v-for="gGroup in groupedOptions"
-              :key="gGroup.group || 'default'"
-              class="kit-select-group"
-            >
-              <div v-if="gGroup.group" class="kit-select-group-header">
-                {{ gGroup.group }}
-              </div>
+          <KitScrollArea class="kit-select-options-scroll" size="sm">
+            <div class="kit-select-options-list" role="listbox">
               <div
-                v-for="opt in gGroup.items"
-                :key="opt.value"
-                class="kit-select-option"
-                role="option"
-                tabindex="0"
-                :aria-selected="multiple ? (Array.isArray(modelValue) && modelValue.includes(opt.value)) : opt.value === modelValue"
-                :class="{ 'is-selected': multiple ? (Array.isArray(modelValue) && modelValue.includes(opt.value)) : opt.value === modelValue }"
-                @click.stop="selectOption(opt.value)"
-                @keydown.enter.prevent.stop="selectOption(opt.value)"
-                @keydown.space.prevent.stop="selectOption(opt.value)"
+                v-for="gGroup in groupedOptions"
+                :key="gGroup.group || 'default'"
+                class="kit-select-group"
               >
-                <div class="option-label-content">
-                  <Icon v-if="opt.icon" :icon="opt.icon" class="option-icon" />
-                  <span class="option-label-text">{{ opt.label }}</span>
+                <div v-if="gGroup.group" class="kit-select-group-header">
+                  {{ gGroup.group }}
                 </div>
-                <button
-                  v-if="opt.deletable"
-                  type="button"
-                  class="option-delete-btn"
-                  title="Удалить"
-                  @click.stop="onDeleteOption(opt)"
+                <div
+                  v-for="opt in gGroup.items"
+                  :key="opt.value"
+                  class="kit-select-option"
+                  role="option"
+                  tabindex="0"
+                  :aria-selected="multiple ? (Array.isArray(modelValue) && modelValue.includes(opt.value)) : opt.value === modelValue"
+                  :class="{ 'is-selected': multiple ? (Array.isArray(modelValue) && modelValue.includes(opt.value)) : opt.value === modelValue }"
+                  @click.stop="selectOption(opt.value)"
+                  @keydown.enter.prevent.stop="selectOption(opt.value)"
+                  @keydown.space.prevent.stop="selectOption(opt.value)"
                 >
-                  <Icon icon="mdi:close" />
-                </button>
+                  <div class="option-label-content">
+                    <Icon v-if="opt.icon" :icon="opt.icon" class="option-icon" />
+                    <span class="option-label-text">{{ opt.label }}</span>
+                  </div>
+                  <button
+                    v-if="opt.deletable"
+                    type="button"
+                    class="option-delete-btn"
+                    title="Удалить"
+                    @click.stop="onDeleteOption(opt)"
+                  >
+                    <Icon icon="mdi:close" />
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          </KitScrollArea>
         </div>
       </Transition>
     </Teleport>
@@ -392,21 +395,15 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.kit-select-options-list {
+.kit-select-options-scroll {
   max-height: 250px;
-  overflow-y: auto;
+}
+
+.kit-select-options-list {
   padding: 4px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-
-  &::-webkit-scrollbar {
-    width: 4px;
-  }
-  &::-webkit-scrollbar-thumb {
-    background-color: var(--border-secondary-color);
-    border-radius: 4px;
-  }
 }
 
 .kit-select-group + .kit-select-group {

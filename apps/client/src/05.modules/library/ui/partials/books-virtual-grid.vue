@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Book } from '~/01.shared/types/models'
 import { useElementSize, useInfiniteScroll, useMediaQuery, useVirtualList } from '@vueuse/core'
+import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import BookCard from '../book-card.vue'
 
 interface Props {
@@ -82,7 +83,11 @@ useInfiniteScroll(containerRef, () => {
 </script>
 
 <template>
-  <div class="books-virtual-container" v-bind="containerProps">
+  <KitScrollArea
+    v-model:viewport="containerProps.ref.value"
+    class="books-virtual-container"
+    @scroll="containerProps.onScroll"
+  >
     <div v-bind="wrapperProps">
       <div
         v-for="row in list"
@@ -109,24 +114,14 @@ useInfiniteScroll(containerRef, () => {
     <div v-if="isLoading && books.length" class="loading-more">
       <span class="loading-spinner" />
     </div>
-  </div>
+  </KitScrollArea>
 </template>
 
 <style lang="scss" scoped>
 .books-virtual-container {
   flex-grow: 1;
   min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
   padding: 4px 0;
-
-  &::-webkit-scrollbar {
-    width: 6px;
-  }
-  &::-webkit-scrollbar-thumb {
-    background-color: var(--border-secondary-color);
-    border-radius: 4px;
-  }
 }
 
 .books-grid-row {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 import { useReaderStore } from '../../store/reader.store'
 
@@ -23,29 +24,41 @@ function handlePageClick(pageNum?: number) {
     icon="mdi:format-list-bulleted"
     :minimizable="false"
   >
-    <div v-if="readerStore.currentToc && readerStore.currentToc.length > 0" class="toc-list">
-      <div
-        v-for="item in readerStore.currentToc"
-        :key="item.id"
-        class="toc-item"
-        :style="{ paddingLeft: `${(item.level - 1) * 16}px` }"
-        @click="handlePageClick(item.pageNum)"
-      >
-        <span class="toc-title">{{ item.title }}</span>
-        <span class="toc-dots" />
-        <span class="toc-page">{{ item.pageNum || '-' }}</span>
+    <KitScrollArea
+      v-if="readerStore.currentToc && readerStore.currentToc.length > 0"
+      class="toc-scroll"
+      size="sm"
+    >
+      <div class="toc-list">
+        <div
+          v-for="item in readerStore.currentToc"
+          :key="item.id"
+          class="toc-item"
+          :style="{ paddingLeft: `${(item.level - 1) * 16}px` }"
+          @click="handlePageClick(item.pageNum)"
+        >
+          <span class="toc-title">{{ item.title }}</span>
+          <span class="toc-dots" />
+          <span class="toc-page">{{ item.pageNum || '-' }}</span>
+        </div>
       </div>
-    </div>
-    <div v-else-if="readerStore.currentBook?.totalPages" class="toc-grid">
-      <div
-        v-for="i in readerStore.currentBook.totalPages"
-        :key="i"
-        class="toc-grid-item"
-        @click="handlePageClick(i)"
-      >
-        {{ i }}
+    </KitScrollArea>
+    <KitScrollArea
+      v-else-if="readerStore.currentBook?.totalPages"
+      class="toc-scroll"
+      size="sm"
+    >
+      <div class="toc-grid">
+        <div
+          v-for="i in readerStore.currentBook.totalPages"
+          :key="i"
+          class="toc-grid-item"
+          @click="handlePageClick(i)"
+        >
+          {{ i }}
+        </div>
       </div>
-    </div>
+    </KitScrollArea>
     <div v-else class="empty-state">
       <p>{{ t('reader.tocEmpty') }}</p>
     </div>
@@ -53,21 +66,15 @@ function handlePageClick(pageNum?: number) {
 </template>
 
 <style lang="scss" scoped>
+.toc-scroll {
+  max-height: 50vh;
+}
+
 .toc-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 8px 0;
-  max-height: 50vh;
-  overflow-y: auto;
-
-  &::-webkit-scrollbar {
-    width: 4px;
-  }
-  &::-webkit-scrollbar-thumb {
-    background-color: var(--border-secondary-color);
-    border-radius: 4px;
-  }
 }
 
 .toc-item {
@@ -114,17 +121,7 @@ function handlePageClick(pageNum?: number) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
   gap: 8px;
-  max-height: 50vh;
-  overflow-y: auto;
   padding-right: 4px;
-
-  &::-webkit-scrollbar {
-    width: 4px;
-  }
-  &::-webkit-scrollbar-thumb {
-    background-color: var(--border-secondary-color);
-    border-radius: 4px;
-  }
 }
 
 .toc-grid-item {

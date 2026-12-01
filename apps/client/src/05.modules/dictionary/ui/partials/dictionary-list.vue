@@ -5,6 +5,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
 import { useAnkiExport } from '../../composables/use-anki-export'
@@ -175,7 +176,12 @@ function handleEditWord(item: UserDictItem) {
       </p>
     </div>
 
-    <div v-else-if="viewMode === 'grid'" class="virtual-list-container" v-bind="gridContainerProps">
+    <KitScrollArea
+      v-else-if="viewMode === 'grid'"
+      v-model:viewport="gridContainerProps.ref.value"
+      class="virtual-list-container"
+      @scroll="gridContainerProps.onScroll"
+    >
       <div v-bind="gridWrapperProps" class="virtual-list-wrapper">
         <div
           v-for="row in gridList"
@@ -197,9 +203,14 @@ function handleEditWord(item: UserDictItem) {
           />
         </div>
       </div>
-    </div>
+    </KitScrollArea>
 
-    <div v-else class="virtual-list-container" v-bind="containerProps">
+    <KitScrollArea
+      v-else
+      v-model:viewport="containerProps.ref.value"
+      class="virtual-list-container"
+      @scroll="containerProps.onScroll"
+    >
       <div v-bind="wrapperProps" class="virtual-list-wrapper">
         <DictionaryItem
           v-for="item in list"
@@ -214,7 +225,7 @@ function handleEditWord(item: UserDictItem) {
           @delete="openDeleteWord"
         />
       </div>
-    </div>
+    </KitScrollArea>
 
     <div v-if="store.isLoadingMore && store.words.length" class="load-status" role="status">
       {{ t('dictionary.loadingMore') }}
@@ -285,14 +296,6 @@ function handleEditWord(item: UserDictItem) {
   flex-grow: 1;
   min-height: 0;
   height: 100%;
-  overflow-y: auto;
-}
-.virtual-list-container::-webkit-scrollbar {
-  width: 6px;
-}
-.virtual-list-container::-webkit-scrollbar-thumb {
-  background-color: var(--border-secondary-color);
-  border-radius: 4px;
 }
 .virtual-list-wrapper {
   display: flex;

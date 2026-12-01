@@ -2,6 +2,7 @@ import { KitBtn } from './atoms/kit-btn/ui'
 import { KitCheckbox } from './atoms/kit-checkbox/ui'
 import { KitImage } from './atoms/kit-image/ui'
 import { KitInput } from './atoms/kit-input/ui'
+import { KitScrollArea } from './atoms/kit-scroll-area/ui'
 import { KitSkeleton } from './atoms/kit-skeleton/ui'
 import { KitActivityLoader } from './molecules/kit-activity-loader/ui'
 import { KitDropdown } from './molecules/kit-dropdown/ui'
@@ -32,6 +33,7 @@ export {
   KitPageHeader,
   KitPrompt,
   KitReloadPrompt,
+  KitScrollArea,
   KitSelect,
   KitSkeleton,
   KitTabs,

@@ -10,6 +10,7 @@ import { useAuthStore } from '~/01.shared/store/auth.store'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
+import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitViewSwitcher } from '~/02.kit/molecules/kit-view-switcher/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
@@ -213,37 +214,39 @@ async function onDeleteDeckConfirm() {
         <div v-else-if="!filteredDecks.length" class="empty-filter-state">
           {{ t('dictionary.noDeckSearchResults') }}
         </div>
-        <ul v-else class="decks-list">
-          <li v-for="deck in filteredDecks" :key="deck.id" class="deck-item">
-            <div class="deck-icon-box">
-              <Icon icon="mdi:cards-outline" />
-            </div>
-            <div class="deck-info">
-              <span class="deck-name" :title="deck.name">{{ deck.name }}</span>
-              <div class="deck-meta">
-                <span class="deck-language">{{ deck.language.toUpperCase() }}</span>
-                <span>{{ t('dictionary.wordsCount', { count: getDeckWordCount(deck.id) }) }}</span>
+        <KitScrollArea v-else class="panel-list-scroll" size="sm">
+          <ul class="decks-list">
+            <li v-for="deck in filteredDecks" :key="deck.id" class="deck-item">
+              <div class="deck-icon-box">
+                <Icon icon="mdi:cards-outline" />
               </div>
-            </div>
-            <div class="deck-actions">
-              <KitBtn
-                icon="mdi:pencil-outline"
-                size="sm"
-                variant="tonal"
-                :aria-label="t('dictionary.renameDeckNamed', { name: deck.name })"
-                @click="openRenameDeck(deck.id, deck.name)"
-              />
-              <KitBtn
-                icon="mdi:trash-can-outline"
-                size="sm"
-                variant="tonal"
-                color="error"
-                :aria-label="t('dictionary.deleteDeckNamed', { name: deck.name })"
-                @click="openDeleteDeck(deck.id, deck.name)"
-              />
-            </div>
-          </li>
-        </ul>
+              <div class="deck-info">
+                <span class="deck-name" :title="deck.name">{{ deck.name }}</span>
+                <div class="deck-meta">
+                  <span class="deck-language">{{ deck.language.toUpperCase() }}</span>
+                  <span>{{ t('dictionary.wordsCount', { count: getDeckWordCount(deck.id) }) }}</span>
+                </div>
+              </div>
+              <div class="deck-actions">
+                <KitBtn
+                  icon="mdi:pencil-outline"
+                  size="sm"
+                  variant="tonal"
+                  :aria-label="t('dictionary.renameDeckNamed', { name: deck.name })"
+                  @click="openRenameDeck(deck.id, deck.name)"
+                />
+                <KitBtn
+                  icon="mdi:trash-can-outline"
+                  size="sm"
+                  variant="tonal"
+                  color="error"
+                  :aria-label="t('dictionary.deleteDeckNamed', { name: deck.name })"
+                  @click="openDeleteDeck(deck.id, deck.name)"
+                />
+              </div>
+            </li>
+          </ul>
+        </KitScrollArea>
       </section>
 
       <section v-else class="panel-content books-panel">
@@ -289,26 +292,28 @@ async function onDeleteDeckConfirm() {
         <div v-else-if="!filteredBooks.length" class="empty-filter-state">
           {{ t('dictionary.noBookSearchResults') }}
         </div>
-        <ul v-else class="books-list">
-          <li v-for="book in filteredBooks" :key="book.id">
-            <button
-              type="button"
-              class="book-choice"
-              :disabled="isOpeningBook"
-              @click="startBookDeck(book)"
-            >
-              <div class="book-icon-box">
-                <Icon icon="mdi:book-open-page-variant-outline" />
-              </div>
-              <div class="book-info">
-                <strong>{{ book.title }}</strong>
-                <span>{{ book.author || t('dictionary.bookAuthorUnknown') }}</span>
-                <small>{{ book.language.toUpperCase() }} · {{ t('dictionary.bookPages', { count: book.totalPages }) }}</small>
-              </div>
-              <span class="book-action">{{ t('dictionary.chooseBook') }}<Icon icon="mdi:arrow-right" /></span>
-            </button>
-          </li>
-        </ul>
+        <KitScrollArea v-else class="panel-list-scroll" size="sm">
+          <ul class="books-list">
+            <li v-for="book in filteredBooks" :key="book.id">
+              <button
+                type="button"
+                class="book-choice"
+                :disabled="isOpeningBook"
+                @click="startBookDeck(book)"
+              >
+                <div class="book-icon-box">
+                  <Icon icon="mdi:book-open-page-variant-outline" />
+                </div>
+                <div class="book-info">
+                  <strong>{{ book.title }}</strong>
+                  <span>{{ book.author || t('dictionary.bookAuthorUnknown') }}</span>
+                  <small>{{ book.language.toUpperCase() }} · {{ t('dictionary.bookPages', { count: book.totalPages }) }}</small>
+                </div>
+                <span class="book-action">{{ t('dictionary.chooseBook') }}<Icon icon="mdi:arrow-right" /></span>
+              </button>
+            </li>
+          </ul>
+        </KitScrollArea>
       </section>
     </div>
   </KitDialog>
@@ -410,17 +415,16 @@ async function onDeleteDeckConfirm() {
 .search-input {
   width: 100%;
 }
+.panel-list-scroll {
+  max-height: min(48vh, 440px);
+}
 .decks-list,
 .books-list {
   display: grid;
   gap: 8px;
-  max-height: min(48vh, 440px);
-  overflow-y: auto;
   margin: 0;
   padding: 2px;
   list-style: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-primary-color) transparent;
 }
 .books-list {
   grid-template-columns: minmax(0, 1fr);

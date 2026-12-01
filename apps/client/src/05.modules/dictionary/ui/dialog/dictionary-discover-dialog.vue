@@ -8,6 +8,7 @@ import { useToast } from '~/01.shared/composables/use-toast'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
+import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitTabs } from '~/02.kit/molecules/kit-tabs/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
@@ -321,15 +322,17 @@ onMounted(() => {
                 <div v-if="isPreviewLoading" class="loading-container">
                   <Icon icon="mdi:loading" class="spin-icon loading-icon" />
                 </div>
-                <div v-else class="preview-list">
-                  <div v-for="w in previewWords" :key="w.id" class="preview-word-item">
-                    <div class="w-main">
-                      <span class="w-text">{{ w.word }}</span>
-                      <span v-if="w.transcription" class="w-tr">{{ w.transcription }}</span>
+                <KitScrollArea v-else class="preview-list-scroll" size="sm">
+                  <div class="preview-list">
+                    <div v-for="w in previewWords" :key="w.id" class="preview-word-item">
+                      <div class="w-main">
+                        <span class="w-text">{{ w.word }}</span>
+                        <span v-if="w.transcription" class="w-tr">{{ w.transcription }}</span>
+                      </div>
+                      <div class="w-trans" v-html="w.translation" />
                     </div>
-                    <div class="w-trans" v-html="w.translation" />
                   </div>
-                </div>
+                </KitScrollArea>
               </div>
 
               <div v-else key="catalog">
@@ -658,20 +661,16 @@ onMounted(() => {
   }
 }
 
+.preview-list-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
 .preview-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow-y: auto;
   padding-right: 4px;
-
-  &::-webkit-scrollbar {
-    width: 4px;
-  }
-  &::-webkit-scrollbar-thumb {
-    background-color: var(--border-secondary-color);
-    border-radius: 4px;
-  }
 }
 
 .preview-word-item {

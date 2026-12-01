@@ -6,6 +6,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitTabs } from '~/02.kit/molecules/kit-tabs/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 
@@ -568,37 +569,39 @@ function exitQuiz() {
       <h3 class="review-title">
         {{ t('dictionary.quiz.detailReview') }}
       </h3>
-      <div class="review-questions-list">
-        <div
-          v-for="(q, idx) in questions"
-          :key="idx"
-          class="review-item"
-          :class="{ correct: q.isCorrect, wrong: !q.isCorrect }"
-        >
-          <div class="item-header">
-            <span class="item-index">{{ t('dictionary.quiz.reviewQuestion', { index: idx + 1 }) }}</span>
-            <span class="item-status-badge">
-              <Icon :icon="q.isCorrect ? 'mdi:check-circle-outline' : 'mdi:close-circle-outline'" />
-              {{ q.isCorrect ? t('dictionary.quiz.reviewCorrect') : t('dictionary.quiz.reviewIncorrect') }}
-            </span>
-          </div>
+      <KitScrollArea class="review-questions-scroll" size="sm">
+        <div class="review-questions-list">
+          <div
+            v-for="(q, idx) in questions"
+            :key="idx"
+            class="review-item"
+            :class="{ correct: q.isCorrect, wrong: !q.isCorrect }"
+          >
+            <div class="item-header">
+              <span class="item-index">{{ t('dictionary.quiz.reviewQuestion', { index: idx + 1 }) }}</span>
+              <span class="item-status-badge">
+                <Icon :icon="q.isCorrect ? 'mdi:check-circle-outline' : 'mdi:close-circle-outline'" />
+                {{ q.isCorrect ? t('dictionary.quiz.reviewCorrect') : t('dictionary.quiz.reviewIncorrect') }}
+              </span>
+            </div>
 
-          <div class="item-body">
-            <p class="item-question-text">
-              <strong v-if="q.type === 'reorder'">{{ t('dictionary.quiz.correctAnswer') }}</strong> {{ q.question }}
-            </p>
-            <p class="item-answer-line">
-              <strong>{{ t('dictionary.quiz.yourAnswer') }}</strong> <span class="answer-val">{{ q.userAnswer || 'Нет ответа' }}</span>
-            </p>
-            <p v-if="!q.isCorrect" class="item-answer-line correct-line">
-              <strong>{{ t('dictionary.quiz.correctAnswer') }}</strong> <span class="answer-val">{{ q.correctAnswer }}</span>
-            </p>
-            <div class="item-explanation-detail">
-              <strong>{{ t('dictionary.quiz.explanation') }}</strong> {{ q.explanation }}
+            <div class="item-body">
+              <p class="item-question-text">
+                <strong v-if="q.type === 'reorder'">{{ t('dictionary.quiz.correctAnswer') }}</strong> {{ q.question }}
+              </p>
+              <p class="item-answer-line">
+                <strong>{{ t('dictionary.quiz.yourAnswer') }}</strong> <span class="answer-val">{{ q.userAnswer || 'Нет ответа' }}</span>
+              </p>
+              <p v-if="!q.isCorrect" class="item-answer-line correct-line">
+                <strong>{{ t('dictionary.quiz.correctAnswer') }}</strong> <span class="answer-val">{{ q.correctAnswer }}</span>
+              </p>
+              <div class="item-explanation-detail">
+                <strong>{{ t('dictionary.quiz.explanation') }}</strong> {{ q.explanation }}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </KitScrollArea>
     </div>
 
     <template #footer>
@@ -1204,21 +1207,15 @@ function exitQuiz() {
   margin: 10px 0 0 0;
 }
 
+.review-questions-scroll {
+  max-height: 250px;
+}
+
 .review-questions-list {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-height: 250px;
-  overflow-y: auto;
   padding-right: 6px;
-
-  &::-webkit-scrollbar {
-    width: 6px;
-  }
-  &::-webkit-scrollbar-thumb {
-    background-color: var(--border-secondary-color);
-    border-radius: 3px;
-  }
 
   .review-item {
     border-radius: 12px;

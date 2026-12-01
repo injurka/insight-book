@@ -33,7 +33,12 @@ vi.mock('~/05.modules/library', () => ({
 async function openBookPicker() {
   const wrapper = shallowMount(ManageDecksDialog, {
     props: { visible: true },
-    global: { stubs: { KitDialog: { template: '<div><slot /></div>' } } },
+    global: {
+      stubs: {
+        KitDialog: { template: '<div><slot /></div>' },
+        KitScrollArea: { template: '<div><slot /></div>' },
+      },
+    },
   })
   wrapper.findComponent({ name: 'KitViewSwitcher' }).vm.$emit('update:modelValue', 'books')
   await flushPromises()
