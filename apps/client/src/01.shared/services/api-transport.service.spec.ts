@@ -1,8 +1,6 @@
-import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const tauriFetchMock = vi.hoisted(() => vi.fn())
-const recordApiRequestMock = vi.hoisted(() => vi.fn())
 const envState = vi.hoisted(() => ({ isTauri: false }))
 
 vi.mock('@tauri-apps/plugin-http', () => ({
@@ -13,10 +11,6 @@ vi.mock('~/01.shared/lib/env', () => ({
   get isTauri() {
     return envState.isTauri
   },
-}))
-
-vi.mock('~/01.shared/services/monitoring.service', () => ({
-  recordApiRequest: recordApiRequestMock,
 }))
 
 interface FakeXhrEvent {
@@ -92,7 +86,7 @@ class FakeXMLHttpRequest {
 
 type FakeXhrEventTarget = FakeXMLHttpRequest
 
-describe('api transport telemetry', () => {
+describe('aPI transport', () => {
   beforeEach(() => {
     envState.isTauri = false
     FakeXMLHttpRequest.instances = []
@@ -104,23 +98,7 @@ describe('api transport telemetry', () => {
     vi.restoreAllMocks()
   })
 
-  it('redacts query strings, encoded values, long segments, and identifier-like path segments', async () => {
-    const { getSafeTransportUrl } = await import('./api-transport.service')
-
-    const safeUrl = getSafeTransportUrl('https://api.example.test/api/books/123/pages/550e8400-e29b-41d4-a716-446655440000?token=secret')
-    expect(safeUrl.path).toBe('/api/books/:param/pages/:param')
-    expect(safeUrl.host).toBe('api.example.test')
-
-    const encodedAndLong = getSafeTransportUrl(new URL(`https://api.example.test/api/words/hello%20world/${'a'.repeat(45)}`))
-    expect(encodedAndLong.path).toBe('/api/words/:param/:param')
-
-    const reqUrl = getSafeTransportUrl(new Request('https://api.example.test/api/auth/me?foo=bar'))
-    expect(reqUrl).toEqual({ path: '/api/auth/me', host: 'api.example.test' })
-
-    expect(getSafeTransportUrl('http://[::1')).toEqual({ path: '[invalid-url]', host: '' })
-  })
-
-  it('resolves the browser fetch implementation at request time and records telemetry', async () => {
+  it('resolves the browser fetch implementation at request time', async () => {
     const { createApiFetch } = await import('./api-transport.service')
     const initialFetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
     const currentFetch = vi.fn().mockResolvedValue(new Response(null, { status: 200 }))
@@ -133,12 +111,6 @@ describe('api transport telemetry', () => {
 
     expect(initialFetch).not.toHaveBeenCalled()
     expect(currentFetch).toHaveBeenCalledOnce()
-    expect(recordApiRequestMock).toHaveBeenCalledWith(expect.objectContaining({
-      method: 'GET',
-      path: '/api/auth/me',
-      status: 200,
-      transport: 'browser',
-    }))
   })
 
   it('uses XMLHttpRequest when onUploadProgress is passed and reports progress, headers, and errors', async () => {
@@ -218,50 +190,24 @@ describe('api transport telemetry', () => {
     expect(FakeXMLHttpRequest.instances.at(-1)?.aborted).toBe(true)
   })
 
-  it('uses Tauri transport with manual OTel client spans for success, HTTP errors, and exceptions', async () => {
+  it('uses the native Tauri transport and preserves caller headers and responses', async () => {
     envState.isTauri = true
-    const span = {
-      setAttribute: vi.fn(),
-      setStatus: vi.fn(),
-      end: vi.fn(),
-      spanContext: () => ({ traceId: '1', spanId: '2', traceFlags: 1 }),
-    }
-    const startSpan = vi.fn().mockReturnValue(span)
-    vi.spyOn(trace, 'getTracer').mockReturnValue({ startSpan } as unknown as ReturnType<typeof trace.getTracer>)
-
     const { createApiFetch } = await import('./api-transport.service')
     const apiFetch = createApiFetch()
+    const url = 'https://api.example.test/api/books/10'
+    const request = new Request(url, { headers: { Authorization: 'Bearer test-token' } })
 
     tauriFetchMock.mockResolvedValueOnce(new Response('ok', { status: 200 }))
-    const okRes = await apiFetch('https://api.example.test/api/books/10', { method: 'GET' })
-    expect(okRes.status).toBe(200)
-    expect(startSpan).toHaveBeenCalledWith('HTTP GET', expect.objectContaining({
-      attributes: expect.objectContaining({
-        'http.request.method': 'GET',
-        'url.path': '/api/books/:param',
-        'api.transport': 'tauri',
-      }),
+    expect((await apiFetch(request, { headers: { Accept: 'application/json' } })).status).toBe(200)
+    expect(tauriFetchMock).toHaveBeenCalledWith(request, expect.objectContaining({
+      headers: new Headers({ Authorization: 'Bearer test-token', Accept: 'application/json' }),
     }))
-    expect(span.setAttribute).toHaveBeenCalledWith('http.response.status_code', 200)
-    expect(span.end).toHaveBeenCalledTimes(1)
 
-    // HTTP >= 400 marks span with HTTPError
     tauriFetchMock.mockResolvedValueOnce(new Response('err', { status: 500 }))
-    const errRes = await apiFetch('https://api.example.test/api/books/10', { method: 'POST' })
-    expect(errRes.status).toBe(500)
-    expect(span.setAttribute).toHaveBeenCalledWith('error.type', 'HTTPError')
-    expect(span.setAttribute).toHaveBeenCalledWith('error.code', '500')
-    expect(span.setStatus).toHaveBeenCalledWith({ code: SpanStatusCode.ERROR })
+    expect((await apiFetch(url, { method: 'POST' })).status).toBe(500)
 
-    // Transport exception records error type and rethrows
     tauriFetchMock.mockRejectedValueOnce(new TypeError('offline'))
-    await expect(apiFetch('https://api.example.test/api/books/10')).rejects.toThrow('offline')
-    expect(span.setAttribute).toHaveBeenCalledWith('error.type', 'TypeError')
-    expect(recordApiRequestMock).toHaveBeenLastCalledWith(expect.objectContaining({
-      path: '/api/books/:param',
-      status: undefined,
-      transport: 'tauri',
-    }))
+    await expect(apiFetch(url)).rejects.toThrow('offline')
   })
 
   it('enforces timeout even when a caller AbortSignal is provided', async () => {

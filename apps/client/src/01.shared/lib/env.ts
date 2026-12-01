@@ -1,7 +1,6 @@
 /** Рантайм-конфиг, генерируется entrypoint'ом контейнера при запуске (/configs/app-config.js) */
 interface AppRuntimeConfig {
   API_URL?: string
-  OTEL_EXPORTER_OTLP_ENDPOINT?: string
   CDN_URL?: string
 }
 
@@ -89,9 +88,6 @@ export const API_URL = resolveApiUrl()
 export function getApiEndpointUrl(path: `/${string}`): string {
   return new URL(path, new URL(API_URL || '/', window.location.origin)).toString()
 }
-
-/** OTLP-эндпоинт (SigNoz ingester через traefik): рантайм-конфиг → env при сборке → прод */
-export const OTEL_EXPORTER_OTLP_ENDPOINT = runtimeConfig?.OTEL_EXPORTER_OTLP_ENDPOINT || import.meta.env.VITE_OTEL_EXPORTER_OTLP_ENDPOINT || ''
 
 /** Базовый URL CDN (Pull Zone) для раздачи загруженных файлов (манга, обложки, аватарки) */
 export const CDN_URL = runtimeConfig?.CDN_URL || import.meta.env.VITE_CDN_URL || (isTauri ? 'https://cdn.insight-book.ru' : '')

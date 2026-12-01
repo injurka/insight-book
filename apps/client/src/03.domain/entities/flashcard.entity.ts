@@ -1,5 +1,5 @@
 import type { UserDictItem, WordEncounter } from '~/01.shared/types/models'
-import { createEmptyCard, FSRS, Rating } from 'ts-fsrs'
+import { createEmptyCard, FSRS, Rating, stateSchema } from 'ts-fsrs'
 
 export enum CardState {
   New = 0,
@@ -76,7 +76,7 @@ export class Flashcard implements UserDictItem {
     fsrsCard.scheduled_days = this.scheduledDays
     fsrsCard.reps = this.reps
     fsrsCard.lapses = this.lapses
-    fsrsCard.state = this.state
+    fsrsCard.state = stateSchema.parse(this.state)
     fsrsCard.last_review = parseSafeDate(this.lastReview)
     fsrsCard.learning_steps = this.learningSteps ?? 0
 

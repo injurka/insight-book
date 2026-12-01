@@ -1,9 +1,6 @@
 /* eslint-disable perfectionist/sort-imports */
 
-// OTel инициализируется первее всех остальных импортов
-import { registerRuntimeMetrics, telemetryPlugin } from './plugins/telemetry'
 import { databaseReady } from './db'
-import { serverTiming } from '@elysia/server-timing'
 import { Elysia } from 'elysia'
 import { activityRouter } from './controllers/activity.controller'
 import { adminRouter } from './controllers/admin.controller'
@@ -25,8 +22,6 @@ import { logger } from './utils/logger'
 
 const app = new Elysia()
   .onError(handleElysiaError)
-  .use(telemetryPlugin)
-  .use(serverTiming())
   .use(bookController)
   .use(subscriptionRouter)
   .use(ttsController)
@@ -47,7 +42,6 @@ const app = new Elysia()
 
 async function startServer() {
   await databaseReady
-  registerRuntimeMetrics()
   createServer(app)
   initScheduler()
 }

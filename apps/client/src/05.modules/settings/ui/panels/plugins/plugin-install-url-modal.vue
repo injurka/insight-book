@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
+import { storeToRefs } from 'pinia'
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
@@ -13,6 +14,7 @@ const visible = defineModel<boolean>('visible', { required: true })
 const { t } = useI18n()
 const toast = useToast()
 const pluginsStore = usePluginsStore()
+const { isInstallingPlugin } = storeToRefs(pluginsStore)
 
 const inputManifestUrl = ref('')
 
@@ -71,7 +73,7 @@ async function confirmInstall() {
         <KitBtn
           color="primary"
           size="sm"
-          :loading="pluginsStore.isInstallingPlugin"
+          :loading="isInstallingPlugin"
           @click="confirmInstall"
         >
           {{ t('settings.installConfirm', 'Подтвердить и установить') }}

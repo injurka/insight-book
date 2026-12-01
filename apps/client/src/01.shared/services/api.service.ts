@@ -28,7 +28,6 @@ import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 import { ofetch } from 'ofetch'
 import { API_URL, isTauri } from '~/01.shared/lib/env'
 import { getMediaUrl } from '~/01.shared/lib/helpers'
-import { recordApiError } from '~/01.shared/services/monitoring.service'
 import { i18n } from '../../00.plugins/i18n'
 import { createApiFetch } from './api-transport.service'
 import { AuthSessionManager } from './auth-session.service'
@@ -37,9 +36,7 @@ declare module 'ofetch' {
   interface FetchOptions {
     withLlm?: boolean
     silentErrors?: boolean
-    telemetryExpected?: boolean
-    telemetryFeature?: string
-    telemetryStartedAt?: number
+    requestStartedAt?: number
     onUploadProgress?: (progress: UploadProgress) => void
   }
 }
@@ -123,7 +120,7 @@ export function configureApi(overrides: ApiProviders) {
   Object.assign(providers, overrides)
 }
 
-function fetchWithTelemetry(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+function fetchWithSession(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   apiFetchImplementation ??= getAuthSessionManager().wrap(() => providers.getToken())
 
   return apiFetchImplementation(input, init)
@@ -137,7 +134,7 @@ export const request = ofetch.create({
   timeout: REQUEST_TIMEOUT_MS,
   async onRequest({ options }) {
     options.headers = new Headers(options.headers || {})
-    options.telemetryStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    options.requestStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
 
     const token = providers.getToken()
 
@@ -201,24 +198,12 @@ export const request = ofetch.create({
     if (data?.details)
       customError.details = data.details
 
-    recordApiError({
-      method: options.method,
-      path: getDiagnosticUrl(failedRequest, options.baseURL),
-      status: response.status,
-      code: typeof errCode === 'string' ? errCode : undefined,
-      feature: options.telemetryFeature,
-      transport: isTauri ? 'tauri' : 'browser',
-      durationMs: requestDuration(options.telemetryStartedAt),
-      error: customError,
-      expected: options.telemetryExpected,
-    })
-
     throw customError
   },
   // eslint-disable-next-line complexity
   async onRequestError({ request: failedRequest, error, options }) {
     let errMessage = typeof error?.message === 'string' ? error.message : String(error || '')
-    const durationMs = requestDuration(options.telemetryStartedAt)
+    const durationMs = requestDuration(options.requestStartedAt)
     const timeoutMs = typeof options.timeout === 'number' ? options.timeout : REQUEST_TIMEOUT_MS
     const isAbort = error?.name === 'AbortError' || errMessage.toLowerCase().includes('abort') || errMessage.toLowerCase().includes('cancel')
     const normalizedError = errMessage.toLowerCase()
@@ -241,16 +226,6 @@ export const request = ofetch.create({
       errMessage = i18n.global.t('errors.network')
 
     const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
-    const errorReason = isTimeout
-      ? 'timeout'
-      : isOffline
-        ? 'offline'
-        : isAbort
-          ? 'cancelled'
-          : isNetworkError
-            ? 'network'
-            : undefined
-
     console.error('[API] Network request failed', {
       method: options.method || 'GET',
       url: getDiagnosticUrl(failedRequest, options.baseURL),
@@ -271,23 +246,11 @@ export const request = ofetch.create({
     else if (isAbort)
       finalError.name = 'AbortError'
 
-    recordApiError({
-      method: options.method,
-      path: getDiagnosticUrl(failedRequest, options.baseURL),
-      feature: options.telemetryFeature,
-      transport: isTauri ? 'tauri' : 'browser',
-      durationMs,
-      error: finalError,
-      expected: options.telemetryExpected ?? (isTimeout || isAbort || isOffline || isNetworkError),
-      reason: errorReason,
-      timeoutMs: isTimeout ? timeoutMs : undefined,
-    })
-
     throw finalError
   },
 }, {
   // Используем нативный fetch плагина HTTP для Tauri, если находимся в окружении десктопного/мобильного приложения
-  fetch: fetchWithTelemetry as typeof globalThis.fetch,
+  fetch: fetchWithSession as typeof globalThis.fetch,
 })
 
 async function loginSession(path: 'login' | 'register', data: AuthLoginDto | AuthRegisterDto): Promise<unknown> {
@@ -742,8 +705,6 @@ export const api = {
       body: JSON.stringify(payload),
       headers: { 'Content-Type': 'application/json' },
       silentErrors: true,
-      telemetryExpected: true,
-      telemetryFeature: 'activity_heartbeat',
       keepalive: options?.keepalive,
     }),
     sendEvents: async (events: Array<{
@@ -755,8 +716,6 @@ export const api = {
       body: JSON.stringify({ events }),
       headers: { 'Content-Type': 'application/json' },
       silentErrors: true,
-      telemetryExpected: true,
-      telemetryFeature: 'product_events',
       keepalive: options?.keepalive,
     }),
   },

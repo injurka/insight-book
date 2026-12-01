@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { trackError } from '~/01.shared/services/monitoring.service'
 
 /**
  * Обертка ACL (Anti-Corruption Layer).
@@ -15,11 +14,5 @@ export function applyAcl<T>(schema: z.ZodType<T>, data: unknown, context: string
   const details = z.treeifyError(result.error)
   console.error(`[ACL Error] Contract mismatch in ${context}:`, details)
 
-  const aclError = new Error(`[ACL Error] Contract mismatch in ${context}`)
-  trackError(aclError, {
-    context,
-    details: typeof details === 'string' ? details : JSON.stringify(details),
-  })
-
-  throw aclError
+  throw new Error(`[ACL Error] Contract mismatch in ${context}`)
 }

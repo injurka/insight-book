@@ -1,6 +1,6 @@
 /* eslint-disable no-restricted-globals */
-import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import KitDialog from './kit-dialog.vue'
 
@@ -24,8 +24,9 @@ vi.mock('@vueuse/core', async (importOriginal) => {
   }
 })
 
-vi.mock('../composables/use-dialog-history', () => ({
-  useDialogHistory: vi.fn(),
+vi.mock(import('../composables/use-dialog-history'), async importOriginal => ({
+  ...await importOriginal(),
+  useDialogHistory: () => ({ isTopDialog: () => true }),
 }))
 
 vi.mock('../composables/use-dialog-resize', () => ({
@@ -48,6 +49,8 @@ vi.mock('../composables/use-dialog-swipe', () => ({
 }))
 
 describe('kit-dialog.vue', () => {
+  enableAutoUnmount(afterEach)
+
   const createWrapper = (props = {}, slots = {}, options: { provide?: Record<string, unknown> } = {}) => {
     return mount(KitDialog, {
       props: {
@@ -171,14 +174,16 @@ describe('kit-dialog.vue', () => {
   })
 
   it('unmounts and cleans up properly', () => {
+    const previousOverflow = document.body.style.overflow
     const wrapper = createWrapper()
     const removeEventListenerSpy = vi.spyOn(document, 'removeEventListener')
-    const removePropertySpy = vi.spyOn(document.body.style, 'removeProperty')
 
+    expect(document.body.style.overflow).toBe('hidden')
     wrapper.unmount()
 
     expect(removeEventListenerSpy).toHaveBeenCalledWith('keydown', expect.any(Function))
-    expect(removePropertySpy).toHaveBeenCalledWith('overflow')
+    expect(document.body.style.overflow).toBe(previousOverflow)
+    removeEventListenerSpy.mockRestore()
   })
 
   it('handles watch when window is undefined', async () => {

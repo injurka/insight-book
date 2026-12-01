@@ -32,12 +32,10 @@ vi.mock('~/00.plugins/di', () => ({
   }),
 }))
 
-const identifyUserMock = vi.fn()
 const trackEventMock = vi.fn()
 
 vi.mock('~/01.shared/composables/use-tracking', () => ({
   useTracking: () => ({
-    identifyUser: identifyUserMock,
     trackEvent: trackEventMock,
     trackPageview: vi.fn(),
   }),
@@ -81,12 +79,6 @@ describe('authStore - checkAuth', () => {
     expect(localStorage.getItem('insight_uid')).toBe(String(user.id))
     expect(localStorage.getItem('insight_user_data')).toBe(JSON.stringify(user))
     expect(localStorage.getItem('insight_auth_mode')).toBe('multi')
-    expect(identifyUserMock).toHaveBeenCalledWith({
-      id: String(user.id),
-      username: user.username,
-      role: 'user',
-      auth_mode: 'multi',
-    })
   })
 
   it('keeps a pending sign-in valid when startup confirms the browser is already signed out', async () => {
@@ -169,12 +161,6 @@ describe('authStore - checkAuth', () => {
     expect(store.user).toEqual(cachedUser)
     expect(store.isSingleMode).toBe(false)
     expect(store.isAuthReady).toBe(true)
-    expect(identifyUserMock).toHaveBeenCalledWith({
-      id: String(cachedUser.id),
-      username: cachedUser.username,
-      role: 'user',
-      auth_mode: 'multi',
-    })
   })
 
   it('logs the user out when the server request fails and there is no cached user', async () => {
@@ -186,7 +172,6 @@ describe('authStore - checkAuth', () => {
 
     expect(store.user).toBeNull()
     expect(store.isAuthReady).toBe(true)
-    expect(identifyUserMock).not.toHaveBeenCalled()
   })
 
   it('logs the user out on 401 even when a cached user exists', async () => {
@@ -202,7 +187,6 @@ describe('authStore - checkAuth', () => {
     expect(store.user).toBeNull()
     expect(localStorage.getItem('insight_token')).toBeNull()
     expect(localStorage.getItem('insight_user_data')).toBeNull()
-    expect(identifyUserMock).not.toHaveBeenCalled()
   })
 
   it('does not call the server when there is no token and the cached mode is multi', async () => {
@@ -274,7 +258,6 @@ describe('authStore - isSingleMode', () => {
 
     expect(store.isSingleMode).toBe(true)
     expect(localStorage.getItem('insight_auth_mode')).toBe('single')
-    expect(identifyUserMock).toHaveBeenCalledWith(expect.objectContaining({ auth_mode: 'single' }))
   })
 
   it('is restored from the cached mode when the server request fails', async () => {
@@ -289,7 +272,6 @@ describe('authStore - isSingleMode', () => {
     // No token, but single mode allows restoring the cached user
     expect(store.isSingleMode).toBe(true)
     expect(store.user).toEqual(cachedUser)
-    expect(identifyUserMock).toHaveBeenCalledWith(expect.objectContaining({ auth_mode: 'single' }))
   })
 
   it('does not restore the cached user on failure when there is no token and mode is not single', async () => {

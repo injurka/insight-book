@@ -5,7 +5,6 @@ import { useTracking } from '~/01.shared/composables/use-tracking'
 import { queryKeys, setAuthQueryScope } from '~/01.shared/lib/query-keys'
 import router from '~/01.shared/lib/router'
 import { authSessionIdentity, clearAuthSession } from '~/01.shared/services/auth-session.service'
-import { resetTelemetryUser } from '~/01.shared/services/monitoring.service'
 import { UserDataSchema } from '~/01.shared/types/schemas/auth.schema'
 
 function toErrorStatus(value: unknown): number | null {
@@ -38,7 +37,7 @@ function isInvalidSessionError(error: unknown): boolean {
 
 export const useAuthStore = defineStore('auth', () => {
   const repos = useRepos()
-  const { identifyUser, trackEvent } = useTracking()
+  const { trackEvent } = useTracking()
   const queryCache = useQueryCache()
 
   const user = ref<UserData | null>(null)
@@ -158,13 +157,6 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = cachedUser
       setAuthQueryScope(String(cachedUser.id))
 
-      identifyUser({
-        id: String(user.value!.id),
-        username: user.value!.username,
-        role: user.value!.role || 'user',
-        auth_mode: isSingleMode.value ? 'single' : 'multi',
-      })
-
       queryCache.invalidateQueries({ key: queryKeys.books.all })
     }
     else {
@@ -196,13 +188,6 @@ export const useAuthStore = defineStore('auth', () => {
       localStorage.setItem('insight_user_data', JSON.stringify(res.user))
       localStorage.setItem('insight_auth_mode', res.mode)
       setAuthQueryScope(String(res.user.id))
-
-      identifyUser({
-        id: String(res.user.id),
-        username: res.user.username,
-        role: res.user.role || 'user',
-        auth_mode: isSingleMode.value ? 'single' : 'multi',
-      })
     }
     else {
       localStorage.setItem('insight_auth_mode', res.mode)
@@ -298,7 +283,6 @@ export const useAuthStore = defineStore('auth', () => {
     authRefreshToken = null
     isAuthRefreshing.value = false
     clearCachedUserSession()
-    resetTelemetryUser()
   }
 
   async function logout() {

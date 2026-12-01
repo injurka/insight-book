@@ -37,12 +37,8 @@ const envSchema = z.object({
   VAPID_PRIVATE_KEY: z.string().default(''),
   VAPID_SUBJECT: z.string().default('mailto:admin@insight-book.com'),
 
-  // --- Limits & Observability ---
+  // --- Limits ---
   MAX_DAILY_TOKENS: z.coerce.number().int().positive().default(100_000),
-  // OTLP-коллектор: SigNoz ingester (алиас в prod-net). Корневой URL,
-  // сигнальный путь (/v1/traces|metrics|logs) экспортеры дописывают сами.
-  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().default('http://signoz-ingester:4318'),
-  OTEL_SERVICE_NAME: z.string().min(1).default('insight-book-server'),
 
   // --- Dump Storage (separate from media uploads) ---
   DUMP_STORAGE: z.enum(['local', 's3']).default('local'),
@@ -101,17 +97,9 @@ export const {
   VAPID_PRIVATE_KEY,
   VAPID_SUBJECT,
   MAX_DAILY_TOKENS,
-  OTEL_EXPORTER_OTLP_ENDPOINT,
-  OTEL_SERVICE_NAME,
   DUMP_MEDIA,
   DUMP_STORAGE,
 } = env
-
-// Пробрасываем OTLP-конфигурацию в переменные окружения процесса:
-// их читают и OTel SDK, и pino-opentelemetry-transport (воркер-процесс pino,
-// которому экспортированные константы недоступны).
-process.env.OTEL_EXPORTER_OTLP_ENDPOINT ??= env.OTEL_EXPORTER_OTLP_ENDPOINT
-process.env.OTEL_SERVICE_NAME ??= env.OTEL_SERVICE_NAME
 
 // --- Limits & Configs ---
 const DEFAULT_MAX_REQUEST_BODY_SIZE_MB = 512
@@ -161,8 +149,9 @@ export function isAllowedOrigin(origin: string | null): boolean {
 export const CORS_HEADERS = {
   'Access-Control-Allow-Origin': FRONTEND_URL,
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, HEAD, OPTIONS, DELETE',
+  // Previously released clients may still send trace propagation headers.
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept, X-Custom-Llm-Url, X-Custom-Llm-Key, X-Custom-Llm-Model, traceparent, tracestate, baggage, X-Requested-With, X-App-Language',
-  'Access-Control-Expose-Headers': 'Server-Timing, Content-Disposition, Content-Length',
+  'Access-Control-Expose-Headers': 'Content-Disposition, Content-Length',
   'Access-Control-Max-Age': '86400',
 }
 

@@ -154,14 +154,10 @@ function generateAppConfig(distDir: string) {
   const config: Record<string, string> = {}
 
   const apiUrl = process.env.VITE_API_URL || process.env.API_URL
-  const otelEndpoint = process.env.VITE_OTEL_EXPORTER_OTLP_ENDPOINT || process.env.OTEL_EXPORTER_OTLP_ENDPOINT
   const cdnUrl = process.env.VITE_CDN_URL || process.env.CDN_URL
 
   if (apiUrl)
     config.API_URL = apiUrl
-
-  if (otelEndpoint)
-    config.OTEL_EXPORTER_OTLP_ENDPOINT = otelEndpoint
 
   if (cdnUrl)
     config.CDN_URL = cdnUrl

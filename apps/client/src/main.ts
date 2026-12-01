@@ -1,8 +1,4 @@
-/* eslint-disable perfectionist/sort-imports */
-import 'zone.js' // MUST быть первым импортом: патчит глобальный API до загрузки остальных модулей (OTel ZoneContextManager)
 import type { Pinia } from 'pinia'
-import type { App as VueApp } from 'vue'
-import type { Router } from 'vue-router'
 import { addCollection } from '@iconify/vue'
 import { PiniaColada } from '@pinia/colada'
 import { createHead } from '@vueuse/head'
@@ -15,7 +11,6 @@ import { vRipple } from '~/01.shared/directives/v-ripple'
 import { isTauri } from '~/01.shared/lib/env'
 import router from '~/01.shared/lib/router'
 import { configureApi } from '~/01.shared/services/api.service'
-import { initMonitoring, setupVueMonitoring, trackError } from '~/01.shared/services/monitoring.service'
 import { useAuthStore } from '~/01.shared/store/auth.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useToastStore } from '~/01.shared/store/toast.store'
@@ -23,16 +18,8 @@ import App from './app.vue'
 import '@injurka/insight-book-theme/styles/theme-variables.css'
 import '~/assets/scss/global.scss'
 import '~/assets/scss/normalize.scss'
-/* eslint-enable perfectionist/sort-imports */
 
 async function bootstrap() {
-  try {
-    initMonitoring()
-  }
-  catch (err) {
-    console.warn('[bootstrap] Monitoring initialization failed:', err)
-  }
-
   const app = createApp(App)
   const pinia = createPinia()
   const head = createHead()
@@ -77,7 +64,7 @@ async function bootstrap() {
   document.getElementById('app-preloader')?.remove()
 
   // 5. Non-blocking Post-mount tasks
-  initDeferredTasks(app, router, pinia)
+  initDeferredTasks(pinia)
 
   void import('~/00.plugins/index')
     .then(({ setupPlugins }) => setupPlugins(app, router))
@@ -94,20 +81,15 @@ function setupMobileDevtools(settingsStore: ReturnType<typeof useGlobalSettingsS
     watch(() => settingsStore.enableEruda, (enabled) => {
       void setErudaEnabled(enabled).catch((err: unknown) => {
         console.error('[Eruda] Failed to update developer console state:', err)
-        trackError(err, { source: 'eruda', operation: 'set_enabled' })
       })
     }, { immediate: true })
   }).catch((err: unknown) => {
     console.error('[Eruda] Failed to load developer console:', err)
-    trackError(err, { source: 'eruda', operation: 'load' })
   })
 }
 
 /** Фоновые неблокирующие задачи после монтирования */
-function initDeferredTasks(app: VueApp, router: Router, pinia: Pinia) {
-  // Регистрируем Vue error handler и router hooks (OTel SDK уже запущен в bootstrap())
-  setupVueMonitoring(app, router)
-
+function initDeferredTasks(pinia: Pinia) {
   // Обновления платформы (Tauri / PWA)
   setupPlatformUpdaters(pinia).catch((err: unknown) => console.warn('[bootstrap] Platform updater setup failed:', err))
 

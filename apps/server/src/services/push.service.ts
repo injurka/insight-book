@@ -1,5 +1,5 @@
 import type { UserDictItem } from '../types'
-import webpush from 'web-push'
+import { sendNotification, setVapidDetails } from 'web-push'
 import { getAiConfig } from '~/utils/ai-config'
 import { VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY, VAPID_SUBJECT } from '../config'
 import { getGeneralPushPrompt, getWordPushPrompt } from '../prompts'
@@ -10,7 +10,7 @@ import { logger } from '../utils/logger'
 import { checkTokenLimit } from './limits.service'
 
 if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
-  webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY)
+  setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY)
 }
 
 export function getWordPushUrl(word: Pick<UserDictItem, 'word' | 'language'>) {
@@ -248,7 +248,7 @@ export async function sendDailyMotivations(customMessage?: string) {
       for (const sub of data.web) {
         try {
           const keys = JSON.parse(sub.keys)
-          await webpush.sendNotification({
+          await sendNotification({
             endpoint: sub.endpoint,
             keys,
           }, payload)

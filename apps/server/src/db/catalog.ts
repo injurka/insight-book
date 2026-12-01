@@ -1,6 +1,5 @@
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
-import { instrumentDrizzleClient } from '@kubiks/otel-drizzle'
 import { createClient } from '@libsql/client'
 import { drizzle } from 'drizzle-orm/libsql'
 import { CATALOG_DATABASE_AUTH_TOKEN, CATALOG_DATABASE_URL, CATALOG_DB_PATH } from '../config'
@@ -15,7 +14,6 @@ export const catalogClient = createClient({
 })
 
 export const catalogDb = drizzle(catalogClient, { schema: catalogSchema, logger: false })
-instrumentDrizzleClient(catalogDb)
 
 export async function initCatalogDb() {
   if (CATALOG_DATABASE_URL.startsWith('file:')) {

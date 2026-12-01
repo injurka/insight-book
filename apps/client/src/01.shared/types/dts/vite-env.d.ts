@@ -7,7 +7,6 @@ declare const __TAURI_BUILD__: boolean | undefined
 
 interface ImportMetaEnv {
   readonly VITE_API_URL: string
-  readonly VITE_OTEL_EXPORTER_OTLP_ENDPOINT?: string
   readonly VITE_CDN_URL?: string
 }
 

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const transportMocks = vi.hoisted(() => ({
   rawFetch: vi.fn(),
   tauriFetch: vi.fn(),
-  recordApiError: vi.fn(),
   isTauri: false,
   i18nTranslations: new Map<string, string>([
     ['errors.api.RATE_LIMIT', 'Rate limit exceeded'],
@@ -27,10 +26,6 @@ vi.mock('~/01.shared/lib/env', () => ({
 
 vi.mock('~/01.shared/lib/helpers', () => ({
   getMediaUrl: (path: string) => `https://cdn.example.test${path}`,
-}))
-
-vi.mock('~/01.shared/services/monitoring.service', () => ({
-  recordApiError: transportMocks.recordApiError,
 }))
 
 vi.mock('../../00.plugins/i18n', () => ({
@@ -120,7 +115,6 @@ describe('api service', () => {
       details: { retry: 10 },
     })
     expect(onError).toHaveBeenCalledWith('Rate limit exceeded')
-    expect(transportMocks.recordApiError).toHaveBeenCalled()
 
     // errors.<code>
     transportMocks.rawFetch.mockResolvedValueOnce(jsonResponse({ code: 'CUSTOM_CODE' }, 400))

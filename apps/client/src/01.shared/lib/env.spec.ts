@@ -138,23 +138,18 @@ describe('env validation and platform flags', () => {
     expect(API_URL).toBe(url)
   })
 
-  it('uses runtime telemetry/CDN config before build config', async () => {
+  it('uses runtime CDN config before build config', async () => {
     ;(window as { __APP_CONFIG__?: unknown }).__APP_CONFIG__ = {
-      OTEL_EXPORTER_OTLP_ENDPOINT: 'https://runtime.telemetry',
       CDN_URL: 'https://runtime.cdn',
     }
-    vi.stubEnv('VITE_OTEL_EXPORTER_OTLP_ENDPOINT', 'https://build.telemetry')
     vi.stubEnv('VITE_CDN_URL', 'https://build.cdn')
     const env = await import('./env')
-    expect(env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe('https://runtime.telemetry')
     expect(env.CDN_URL).toBe('https://runtime.cdn')
   })
 
-  it('uses build telemetry/CDN config in web mode', async () => {
-    vi.stubEnv('VITE_OTEL_EXPORTER_OTLP_ENDPOINT', 'https://build.telemetry')
+  it('uses build CDN config in web mode', async () => {
     vi.stubEnv('VITE_CDN_URL', 'https://build.cdn')
     const env = await import('./env')
-    expect(env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe('https://build.telemetry')
     expect(env.CDN_URL).toBe('https://build.cdn')
   })
 

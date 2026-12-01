@@ -4,13 +4,19 @@ import { AppRouteNames } from '~/01.shared/constants/routes'
 import ManageDecksDialog from './manage-decks-dialog.vue'
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), error: vi.fn(), fetchBooks: vi.fn(), fetchDecks: vi.fn() }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock(import('vue-router'), async importOriginal => ({
+  ...await importOriginal(),
+  useRouter: () => ({ push: mocks.push }),
+}))
+vi.mock(import('vue-i18n'), async importOriginal => ({
+  ...await importOriginal(),
+  useI18n: () => ({ t: (key: string) => key }),
+}))
 vi.mock('~/01.shared/composables/use-toast', () => ({ useToast: () => ({ error: mocks.error }) }))
 vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => ({ user: { id: 1 }, isSingleMode: false }) }))
 vi.mock('~/01.shared/store/network.store', () => ({ useNetworkStore: () => ({ effectiveOffline: false }) }))
 vi.mock('~/05.modules/dictionary/composables/use-dict-filter-options', () => ({ useDictFilterOptions: () => ({ newDeckLangOptions: [] }) }))
-vi.mock('~/05.modules/dictionary', () => ({ useDictionaryStore: () => ({ decks: [], deckCounts: [], fetchDecks: mocks.fetchDecks }) }))
+vi.mock('../../store/dictionary.store', () => ({ useDictionaryStore: () => ({ decks: [], deckCounts: [], fetchDecks: mocks.fetchDecks }) }))
 vi.mock('~/05.modules/library', () => ({
   useLibraryStore: () => ({
     books: [{

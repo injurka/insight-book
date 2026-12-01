@@ -3,7 +3,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { isMainThread } from 'node:worker_threads'
-import { instrumentDrizzleClient } from '@kubiks/otel-drizzle'
 import { createClient } from '@libsql/client'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/libsql'
@@ -53,7 +52,6 @@ if (DATABASE_URL.startsWith('file:')) {
 await client.execute('PRAGMA foreign_keys = ON')
 
 export const db = drizzle(client, { schema, logger: false })
-instrumentDrizzleClient(db)
 
 // ============================================================================
 // 2. АВТОМАТИЧЕСКАЯ СИНХРОНИЗАЦИЯ БАЗЫ ДАННЫХ И ДЕФОЛТНЫЙ ЮЗЕР

@@ -1,7 +1,7 @@
 import type { IDictionaryRepository } from '../repositories/interfaces'
 import type { LlmConfig, PageDictEntry, UserDictItem } from '../types'
 import type { DictionaryPageOptions } from '../types/dictionary-page'
-import { createEmptyCard, FSRS, Rating } from 'ts-fsrs'
+import { createEmptyCard, FSRS, Rating, stateSchema } from 'ts-fsrs'
 import { ERROR_CODES } from '../constants/error-codes'
 import { db } from '../db'
 import { getDictionaryChatPrompt } from '../prompts'
@@ -263,7 +263,7 @@ export class DictionaryService {
     card.scheduled_days = word.scheduledDays
     card.reps = word.reps
     card.lapses = word.lapses
-    card.state = word.state
+    card.state = stateSchema.parse(word.state)
     card.last_review = word.lastReview ? new Date(word.lastReview) : undefined
     card.learning_steps = word.learningSteps ?? 0
 
