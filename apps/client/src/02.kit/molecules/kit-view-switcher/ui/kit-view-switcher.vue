@@ -106,7 +106,7 @@ onUnmounted(() => {
       role="tab"
       :aria-selected="model === item.id"
       :aria-label="item.label || String(item.id)"
-      :title="item.label"
+      :title="isCompact && item.icon ? item.label : undefined"
       :class="{
         'is-active': model === item.id,
         'has-icon': !!item.icon,
