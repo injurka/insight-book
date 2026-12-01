@@ -140,8 +140,9 @@ onBeforeUnmount(() => {
   --scroll-track-inset: 3px;
   --scroll-track-padding: 4px;
   --scroll-track-thickness: 10px;
-  --scroll-thumb-thickness: 5px;
-  --scroll-thumb-thickness-active: 7px;
+  --scroll-thumb-inset: 2px;
+  --scroll-thumb-thickness: 4px;
+  --scroll-thumb-thickness-active: 6px;
   --scroll-thumb-bg: rgba(var(--fg-secondary-color-rgb, 112, 107, 110), 0.32);
   --scroll-thumb-bg-hover: rgba(var(--fg-secondary-color-rgb, 112, 107, 110), 0.56);
   --scroll-thumb-bg-active: rgba(var(--fg-accent-color-rgb, 225, 96, 50), 0.82);
@@ -157,8 +158,9 @@ onBeforeUnmount(() => {
   &--size-sm {
     --scroll-track-inset: 2px;
     --scroll-track-thickness: 8px;
+    --scroll-thumb-inset: 2px;
     --scroll-thumb-thickness: 4px;
-    --scroll-thumb-thickness-active: 6px;
+    --scroll-thumb-thickness-active: 4px;
   }
 
   &__viewport {
@@ -243,19 +245,19 @@ onBeforeUnmount(() => {
     will-change: transform;
 
     &--vertical {
-      top: 0;
-      right: 1px;
+      top: var(--scroll-thumb-inset);
+      left: 50%;
       width: var(--scroll-thumb-thickness);
       height: var(--scroll-thumb-size, 32px);
-      transform: translate3d(0, var(--scroll-thumb-offset, 0px), 0);
+      transform: translate3d(-50%, var(--scroll-thumb-offset, 0px), 0);
     }
 
     &--horizontal {
-      left: 0;
-      bottom: 1px;
+      left: var(--scroll-thumb-inset);
+      top: 50%;
       height: var(--scroll-thumb-thickness);
       width: var(--scroll-thumb-size, 32px);
-      transform: translate3d(var(--scroll-thumb-offset, 0px), 0, 0);
+      transform: translate3d(var(--scroll-thumb-offset, 0px), -50%, 0);
     }
   }
 

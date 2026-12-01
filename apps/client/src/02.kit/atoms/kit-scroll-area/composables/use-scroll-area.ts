@@ -20,7 +20,7 @@ interface UseScrollAreaOptions {
 
 const DEFAULT_MIN_THUMB_SIZE = 32
 const DEFAULT_HIDE_DELAY_MS = 900
-const DEFAULT_TRACK_PADDING = 4
+const DEFAULT_TRACK_PADDING = 6
 
 function computeAxisMetrics(
   scrollSize: number,
