@@ -9,7 +9,7 @@ const envSchema = z.object({
 
   // --- Authentication ---
   AUTH_MODE: z.enum(['single', 'multi']).default('single'),
-  AUTH_COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  AUTH_COOKIE_SAMESITE: z.preprocess(emptyToUndefined, z.enum(['auto', 'lax', 'strict', 'none']).default('auto')),
   JWT_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).default('super-secret-local-key')),
   YANDEX_CLIENT_ID: z.string().default(''),
   YANDEX_CLIENT_SECRET: z.string().default(''),
@@ -196,6 +196,10 @@ const ALLOWED_REQUEST_HEADERS_LIST = [
   'Authorization',
   'Accept',
   'Cache-Control',
+  'Pragma',
+  'Expires',
+  'If-None-Match',
+  'If-Modified-Since',
   'X-Custom-Llm-Url',
   'X-Custom-Llm-Key',
   'X-Custom-Llm-Model',
@@ -204,6 +208,7 @@ const ALLOWED_REQUEST_HEADERS_LIST = [
   'traceparent',
   'tracestate',
   'baggage',
+  'sentry-trace',
   'X-Requested-With',
   'X-App-Language',
   'Idempotency-Key',

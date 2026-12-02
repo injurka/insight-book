@@ -34,14 +34,68 @@ export function isSecureCookieRequest(request: Request): boolean {
   }
 }
 
-function sameSiteAttribute(): string {
+function getRegistrableSite(hostname: string): string {
+  const normalized = hostname.toLowerCase().replace(/\.$/, '')
+
+  if (normalized === 'localhost' || /^[\d.]+$/.test(normalized) || normalized.includes(':'))
+    return normalized
+
+  const parts = normalized.split('.')
+
+  return parts.length >= 2 ? parts.slice(-2).join('.') : normalized
+}
+
+function getRequestHost(request: Request): string | null {
+  const forwardedHost = request.headers.get('X-Forwarded-Host')?.split(',')[0]?.trim()
+  const rawHost = forwardedHost || request.headers.get('Host')?.trim()
+
+  if (rawHost)
+    return rawHost.replace(/:\d+$/, '')
+
+  try {
+    return new URL(request.url).hostname
+  }
+  catch {
+    return null
+  }
+}
+
+export function isCrossSiteRequest(request: Request): boolean {
+  const fetchSite = request.headers.get('Sec-Fetch-Site')?.trim().toLowerCase()
+
+  if (fetchSite === 'cross-site')
+    return true
+
+  if (fetchSite === 'same-origin' || fetchSite === 'same-site')
+    return false
+
+  const origin = request.headers.get('Origin') || request.headers.get('origin')
+
+  if (!origin)
+    return false
+
+  try {
+    const originHost = new URL(origin).hostname
+    const requestHost = getRequestHost(request)
+
+    return Boolean(requestHost && getRegistrableSite(originHost) !== getRegistrableSite(requestHost))
+  }
+  catch {
+    return false
+  }
+}
+
+function resolveSameSite(request: Request): 'Strict' | 'None' | 'Lax' {
   if (AUTH_COOKIE_SAMESITE === 'strict')
     return 'Strict'
 
   if (AUTH_COOKIE_SAMESITE === 'none')
     return 'None'
 
-  return 'Lax'
+  if (AUTH_COOKIE_SAMESITE === 'lax')
+    return 'Lax'
+
+  return isCrossSiteRequest(request) && isSecureCookieRequest(request) ? 'None' : 'Lax'
 }
 
 export function getRefreshTokenFromCookie(request: Request): string | null {
@@ -79,32 +133,42 @@ export function getRefreshTokenFromCookie(request: Request): string | null {
 }
 
 export function buildRefreshCookieHeader(token: string, request: Request): string {
+  const sameSite = resolveSameSite(request)
   const parts = [
     `${REFRESH_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'HttpOnly',
     'Path=/api/auth',
     `Max-Age=${REFRESH_COOKIE_MAX_AGE_SECONDS}`,
-    `SameSite=${sameSiteAttribute()}`,
+    `SameSite=${sameSite}`,
   ]
 
-  if (isSecureCookieRequest(request)) {
+  if (sameSite === 'None' || isSecureCookieRequest(request)) {
     parts.push('Secure')
+  }
+
+  if (sameSite === 'None') {
+    parts.push('Partitioned')
   }
 
   return parts.join('; ')
 }
 
 export function buildClearRefreshCookieHeader(request: Request): string {
+  const sameSite = resolveSameSite(request)
   const parts = [
     `${REFRESH_COOKIE_NAME}=`,
     'HttpOnly',
     'Path=/api/auth',
     'Max-Age=0',
-    `SameSite=${sameSiteAttribute()}`,
+    `SameSite=${sameSite}`,
   ]
 
-  if (isSecureCookieRequest(request)) {
+  if (sameSite === 'None' || isSecureCookieRequest(request)) {
     parts.push('Secure')
+  }
+
+  if (sameSite === 'None') {
+    parts.push('Partitioned')
   }
 
   return parts.join('; ')

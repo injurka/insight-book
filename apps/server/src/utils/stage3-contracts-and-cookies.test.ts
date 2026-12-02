@@ -24,26 +24,55 @@ describe('Stage 3: Shared Contracts, HttpOnly Refresh Cookies, CORS & CSRF', () 
     const untrustedHeaders = corsHeadersFor('https://evil.example')
     expect(untrustedHeaders['Access-Control-Allow-Origin']).not.toBe('https://evil.example')
     expect(untrustedHeaders['Access-Control-Allow-Credentials']).toBeUndefined()
+
+    const preflightHeaders = corsHeadersFor(trustedOrigin, 'authorization, cache-control, pragma, sentry-trace')
+    expect(preflightHeaders['Access-Control-Allow-Headers']).toBe('authorization, cache-control, pragma, sentry-trace')
   })
 
-  it('builds and parses HttpOnly refresh cookies cleanly with Secure flag over HTTPS', () => {
+  it('builds and parses HttpOnly refresh cookies cleanly with Secure flag over HTTPS and SameSite=None for cross-site', () => {
     const httpReq = new Request('http://localhost/api/auth/session/login')
     const httpsReq = new Request('https://api.insight-book.ru/api/auth/session/login', {
-      headers: { 'X-Forwarded-Proto': 'https' },
+      headers: {
+        'X-Forwarded-Proto': 'https',
+        'Origin': 'https://insight-book.ru',
+        'Sec-Fetch-Site': 'same-site',
+      },
+    })
+    const crossSiteReq = new Request('https://insight-book-api.limited-dissolve.ru/api/auth/session/login', {
+      headers: {
+        'X-Forwarded-Proto': 'https',
+        'Origin': 'https://insight-book.ru',
+        'Sec-Fetch-Site': 'cross-site',
+      },
     })
 
     const devCookie = buildRefreshCookieHeader('tok_abc+123/xyz', httpReq)
     expect(devCookie).toContain(`${REFRESH_COOKIE_NAME}=tok_abc%2B123%2Fxyz`)
     expect(devCookie).toContain('HttpOnly')
     expect(devCookie).toContain('Path=/api/auth')
+    expect(devCookie).toContain('SameSite=Lax')
     expect(devCookie).not.toContain('Secure')
 
     const prodCookie = buildRefreshCookieHeader('tok_abc+123/xyz', httpsReq)
+    expect(prodCookie).toContain('SameSite=Lax')
     expect(prodCookie).toContain('Secure')
+    expect(prodCookie).not.toContain('Partitioned')
+
+    const crossSiteCookie = buildRefreshCookieHeader('tok_abc+123/xyz', crossSiteReq)
+    expect(crossSiteCookie).toContain('SameSite=None')
+    expect(crossSiteCookie).toContain('Secure')
+    expect(crossSiteCookie).toContain('Partitioned')
 
     const clearCookie = buildClearRefreshCookieHeader(httpsReq)
     expect(clearCookie).toContain('Max-Age=0')
+    expect(clearCookie).toContain('SameSite=Lax')
     expect(clearCookie).toContain('Secure')
+
+    const clearCrossSiteCookie = buildClearRefreshCookieHeader(crossSiteReq)
+    expect(clearCrossSiteCookie).toContain('Max-Age=0')
+    expect(clearCrossSiteCookie).toContain('SameSite=None')
+    expect(clearCrossSiteCookie).toContain('Secure')
+    expect(clearCrossSiteCookie).toContain('Partitioned')
 
     const parsed = getRefreshTokenFromCookie(new Request('https://api.insight-book.ru/api/auth/session/refresh', {
       headers: { Cookie: `foo=bar; ${REFRESH_COOKIE_NAME}=tok_abc%2B123%2Fxyz; baz=1` },
