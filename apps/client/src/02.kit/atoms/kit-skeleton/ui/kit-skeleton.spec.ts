@@ -13,7 +13,7 @@ describe('kitSkeleton', () => {
     expect(element.style.width).toBe('100%')
     expect(element.style.height).toBe('1.2em')
     expect(element.style.borderRadius).toBe('4px')
-    expect(element.style.backgroundColor).toBe('var(--bg-secondary-color)')
+    expect(element.style.backgroundColor).toBe('var(--bg-tertiary-color)')
   })
 
   it('applies custom string width and height', () => {

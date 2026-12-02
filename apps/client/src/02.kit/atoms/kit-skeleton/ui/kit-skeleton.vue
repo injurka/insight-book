@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<Props>(), {
   width: '100%',
   height: '1.2em',
   borderRadius: '4px',
-  color: 'var(--bg-secondary-color)',
+  color: 'var(--bg-tertiary-color)',
 })
 
 const style = computed(() => ({
