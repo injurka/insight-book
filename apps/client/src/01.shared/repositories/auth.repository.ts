@@ -21,7 +21,6 @@ export interface IAuthRepository {
   logout: () => Promise<void>
   restoreSession?: (options?: { force?: boolean }) => Promise<boolean>
   acceptOAuthSession: (result: AuthOAuthStatusDomain, snapshot?: string) => void
-  acceptLegacyToken: (token: string) => void
   me: () => Promise<{ user: UserData | null, mode: string }>
   startYandexAuth: (data: { session: 'web' | 'desktop', lang: string }, options?: ApiRequestOptions) => Promise<{ sessionId: string, pollSecret: string, redirectUrl: string }>
   startYandexLink: (data: { sessionId?: string, mode?: 'desktop' | 'web', locale: string }, options?: ApiRequestOptions) => Promise<{ redirectUrl: string, sessionId?: string, pollSecret?: string }>
@@ -59,10 +58,6 @@ export class DefaultAuthRepository implements IAuthRepository {
     }
 
     acceptLogin(applyAcl(AuthOAuthStatusSchema, result, 'auth.acceptOAuthSession()'))
-  }
-
-  acceptLegacyToken(token: string) {
-    acceptLogin({ token })
   }
 
   async me() {

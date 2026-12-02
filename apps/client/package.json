@@ -31,7 +31,7 @@
     "test:coverage": "vitest run --project unit --coverage",
     "test:story": "vitest run --project storybook",
     "test:all": "vitest run",
-    "typecheck": "vue-tsc -p tsconfig.app.json --noEmit",
+    "typecheck": "bun build/generate-dts.ts && vue-tsc -p tsconfig.app.json --noEmit",
     "--------------------------------<     UTILS     >---------------------------------": "",
     "generate-pwa-assets": "pwa-assets-generator",
     "icons:bundle": "bun run build/bundle-icons.ts",

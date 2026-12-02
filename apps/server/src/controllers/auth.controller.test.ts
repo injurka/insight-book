@@ -341,8 +341,6 @@ describe('Yandex OAuth completion', () => {
       expect(await completed.text()).toContain('Yandex ID 已绑定')
       expect(await status(sessionId, pollSecret, '10.0.0.24')).toEqual({ status: 'success', linked: true })
       expect(link).toHaveBeenCalledWith(991, 'test')
-      const expiredToken = jwt.sign({ userId: 991 }, JWT_SECRET, { expiresIn: -1 })
-      expect((await get(`/yandex?linkToken=${expiredToken}`, { 'X-Forwarded-For': '10.0.0.24' })).status).toBe(401)
     }
     finally {
       link.mockRestore()

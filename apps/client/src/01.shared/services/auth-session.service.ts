@@ -3,8 +3,6 @@ import { isTauri } from '~/01.shared/lib/env'
 import { AuthSessionSchema } from '../types/schemas/auth.schema'
 import { clearNativeRefreshToken, loadNativeRefreshToken, storeNativeRefreshToken } from './native-keyring.service'
 
-const LEGACY_SESSION_KEY = 'insight_session'
-const LEGACY_TOKEN_KEY = 'insight_token'
 const AUTH_HINT_KEY = 'insight_auth_active'
 const AUTH_SYNC_STORAGE_KEY = 'insight_auth_sync'
 const AUTH_SYNC_CHANNEL = 'insight-auth-sync'
@@ -99,14 +97,6 @@ export function subscribeAuthSync(listener: (type: 'login' | 'logout') => void):
   }
 }
 
-function purgeLegacyLocalStorageTokens(): void {
-  try {
-    localStorage.removeItem(LEGACY_SESSION_KEY)
-    localStorage.removeItem(LEGACY_TOKEN_KEY)
-  }
-  catch { }
-}
-
 function setAuthHint(active: boolean): void {
   try {
     if (active)
@@ -124,44 +114,6 @@ export function hasAuthSessionHint(): boolean {
   catch {
     return false
   }
-}
-
-export function hasLegacyStoredAuth(): boolean {
-  try {
-    return Boolean(localStorage.getItem(LEGACY_SESSION_KEY) || localStorage.getItem(LEGACY_TOKEN_KEY))
-  }
-  catch {
-    return false
-  }
-}
-
-function consumeLegacyStoredAuth(): { refreshToken?: string, legacyAccessToken?: string } | null {
-  try {
-    const rawSession = localStorage.getItem(LEGACY_SESSION_KEY)
-    const rawToken = localStorage.getItem(LEGACY_TOKEN_KEY)
-
-    if (!rawSession && !rawToken)
-      return null
-
-    localStorage.removeItem(LEGACY_SESSION_KEY)
-    localStorage.removeItem(LEGACY_TOKEN_KEY)
-
-    if (rawSession) {
-      try {
-        const parsed = JSON.parse(rawSession) as { refreshToken?: unknown }
-
-        if (typeof parsed?.refreshToken === 'string' && parsed.refreshToken.length >= 20)
-          return { refreshToken: parsed.refreshToken }
-      }
-      catch { }
-    }
-
-    if (rawToken)
-      return { legacyAccessToken: rawToken }
-  }
-  catch { }
-
-  return null
 }
 
 export function getAccessToken(): string | null {
@@ -188,7 +140,6 @@ export function expireMemorySessionForTests(): void {
 export function clearAuthSession(options?: { broadcast?: boolean, clearNative?: boolean }): void {
   ++sessionRevision
   memorySession = null
-  purgeLegacyLocalStorageTokens()
   setAuthHint(false)
 
   if (options?.clearNative === true || (options?.clearNative !== false && isTauri)) {
@@ -262,8 +213,6 @@ export function acceptAuthSession(value: { token?: string, accessToken?: string,
   )
   persistNativeRefreshToken(nativeMode, memorySession.refreshToken)
 
-  // Never keep access or refresh tokens in localStorage
-  purgeLegacyLocalStorageTokens()
   setAuthHint(true)
 
   if (sameSession)
@@ -286,21 +235,17 @@ async function serialized<T>(name: string, run: () => Promise<T>): Promise<T> {
   return run()
 }
 
-function needsRenewal(session: MemorySession | null, failedToken: string | undefined, retryAt: number): boolean {
-  if (!session)
+function needsRenewal(session: MemorySession | null, failedToken: string | undefined): boolean {
+  if (!session || !session.renewable)
     return false
 
   if (failedToken && session.accessToken !== failedToken)
     return false
 
-  if (session.renewable) {
-    if (!failedToken && session.expiresAt > Date.now() + 30_000)
-      return false
+  if (!failedToken && session.expiresAt > Date.now() + 30_000)
+    return false
 
-    return true
-  }
-
-  return Date.now() >= retryAt
+  return true
 }
 
 function assertSession(identity: string | null): void {
@@ -330,7 +275,6 @@ function shouldRetry(response: Response, token: string | null): boolean {
 export class AuthSessionManager {
   private pending: Promise<void> | null = null
   private restorePending: Promise<boolean> | null = null
-  private legacyRetryAt = 0
   private readonly native: boolean
 
   constructor(private transport: Transport, private baseUrl: string, options?: AuthSessionManagerOptions) {
@@ -338,10 +282,9 @@ export class AuthSessionManager {
     this.native = options?.native ?? isTauri
   }
 
-  private async sessionRequest(path: string, body?: object, token?: string): Promise<Response> {
+  private async sessionRequest(path: string, body?: object): Promise<Response> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(this.native ? { 'X-Auth-Transport': 'native' } : {}),
     }
 
@@ -355,26 +298,9 @@ export class AuthSessionManager {
     })
   }
 
-  private async restoreFromLegacyAuth(): Promise<boolean | null> {
-    const legacy = consumeLegacyStoredAuth()
-
-    if (legacy?.refreshToken)
-      return this.exchangeRefreshToken(legacy.refreshToken)
-
-    if (legacy?.legacyAccessToken)
-      return this.upgradeLegacyAccessToken(legacy.legacyAccessToken)
-
-    return null
-  }
-
   private async runRestoreSession(force?: boolean): Promise<boolean> {
     if (memorySession?.accessToken)
       return true
-
-    const legacyRestored = await this.restoreFromLegacyAuth()
-
-    if (legacyRestored !== null)
-      return legacyRestored
 
     if (this.native) {
       const storedRefresh = await loadNativeRefreshToken().catch(() => null)
@@ -435,32 +361,6 @@ export class AuthSessionManager {
     }
   }
 
-  private async upgradeLegacyAccessToken(legacyToken: string): Promise<boolean> {
-    const snapshot = authSessionSnapshot()
-
-    try {
-      const response = await this.sessionRequest('upgrade', undefined, legacyToken)
-
-      if (authSessionSnapshot() !== snapshot)
-        return Boolean(memorySession?.accessToken)
-
-      if (!response.ok) {
-        if (response.status === 401 || response.status === 403)
-          clearAuthSession({ broadcast: false, clearNative: this.native })
-
-        return false
-      }
-
-      const pair = AuthSessionSchema.parse(await response.json())
-      acceptAuthSession(pair, undefined, { broadcast: false, native: this.native })
-
-      return true
-    }
-    catch {
-      return false
-    }
-  }
-
   async logout(): Promise<void> {
     const refreshToken = memorySession?.refreshToken
       ?? (this.native ? await loadNativeRefreshToken().catch(() => null) : null)
@@ -486,20 +386,16 @@ export class AuthSessionManager {
   }
 
   private async rotateOnServer(session: MemorySession): Promise<Response> {
-    if (session.renewable) {
-      if (this.native) {
-        const refreshToken = session.refreshToken ?? await loadNativeRefreshToken().catch(() => null)
+    if (this.native) {
+      const refreshToken = session.refreshToken ?? await loadNativeRefreshToken().catch(() => null)
 
-        if (!refreshToken)
-          return new Response(null, { status: 401 })
+      if (!refreshToken)
+        return new Response(null, { status: 401 })
 
-        return this.sessionRequest('refresh', { refreshToken })
-      }
-
-      return this.sessionRequest('refresh', {})
+      return this.sessionRequest('refresh', { refreshToken })
     }
 
-    return this.sessionRequest('upgrade', undefined, session.accessToken)
+    return this.sessionRequest('refresh', {})
   }
 
   private async renew(failedToken?: string): Promise<void> {
@@ -510,20 +406,13 @@ export class AuthSessionManager {
 
     const session = memorySession
 
-    if (!session || !needsRenewal(session, failedToken, this.legacyRetryAt))
+    if (!session || !needsRenewal(session, failedToken))
       return
 
     const response = await this.rotateOnServer(session)
 
     if (authSessionIdentity() !== identity)
       await this.checkRotationResponse(response, identity)
-
-    if (!session.renewable && !response.ok) {
-      // Keep existing 30-day sessions usable against older deployments.
-      this.legacyRetryAt = Date.now() + 300_000
-
-      return
-    }
 
     this.checkRefreshStatus(response)
     const pair: AuthSessionDomain = AuthSessionSchema.parse(await response.json())
@@ -594,7 +483,7 @@ export class AuthSessionManager {
   private isCredentialRoute(url: URL): boolean {
     const path = url.pathname.slice(new URL(this.baseUrl).pathname.replace(/\/$/, '').length)
 
-    return /^\/api\/auth\/(?:session\/|(?:login|register|send-code|status|yandex)\/?$)/.test(path)
+    return /^\/api\/auth\/(?:session\/|(?:send-code|status|yandex)\/?$)/.test(path)
   }
 
   private async authenticatedRequest(input: RequestInfo | URL, init: RequestInit | undefined, getToken: () => string | null): Promise<Response> {

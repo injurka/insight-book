@@ -2,40 +2,48 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { useBookSyncSections } from './use-book-sync-sections'
 
-const mockedLibraryState = {
-  syncProgress: {
-    pagesTotal: 484,
-    pagesDone: 232,
-    sentencesTotal: 171,
-    sentencesDone: 171,
-    sentencesFromCache: 41,
-    wordsTotal: 0,
-    wordsDone: 0,
-    wordsFromCache: 0,
-    ttsTotal: 171,
-    ttsDone: 171,
-    ttsFromCache: 26,
-    totalPreloadedCache: 0,
-    currentTask: '',
-  },
-  syncOptions: {
-    cachePages: true,
-    analyzeSentences: true,
-    analyzeWords: false,
-    ttsSentences: true,
-    ttsWords: false,
-  },
-  currentBookInfo: {
-    id: 1,
-    totalPages: 484,
-    stats: {
-      totalSentences: 10402,
-      totalWords: 9281,
+const { mockedSyncProgress, mockedSyncOptions, mockedLibraryState } = vi.hoisted(() => ({
+  mockedSyncProgress: {
+    value: {
+      pagesTotal: 484,
+      pagesDone: 232,
+      sentencesTotal: 171,
+      sentencesDone: 171,
+      sentencesFromCache: 41,
+      wordsTotal: 0,
+      wordsDone: 0,
+      wordsFromCache: 0,
+      ttsTotal: 171,
+      ttsDone: 171,
+      ttsFromCache: 26,
+      totalPreloadedCache: 0,
+      currentTask: '',
     },
   },
-}
+  mockedSyncOptions: {
+    value: {
+      cachePages: true,
+      analyzeSentences: true,
+      analyzeWords: false,
+      ttsSentences: true,
+      ttsWords: false,
+    },
+  },
+  mockedLibraryState: {
+    currentBookInfo: {
+      id: 1,
+      totalPages: 484,
+      stats: {
+        totalSentences: 10402,
+        totalWords: 9281,
+      },
+    },
+  },
+}))
 
 vi.mock('~/05.modules/library', () => ({
+  syncProgress: mockedSyncProgress,
+  syncOptions: mockedSyncOptions,
   useLibraryStore: () => mockedLibraryState,
 }))
 
@@ -47,12 +55,12 @@ vi.mock('vue-i18n', () => ({
 
 describe('useBookSyncSections', () => {
   beforeEach(() => {
-    mockedLibraryState.syncProgress.pagesDone = 232
-    mockedLibraryState.syncProgress.pagesTotal = 484
-    mockedLibraryState.syncProgress.sentencesDone = 171
-    mockedLibraryState.syncProgress.sentencesTotal = 171
-    mockedLibraryState.syncProgress.ttsDone = 171
-    mockedLibraryState.syncProgress.ttsTotal = 171
+    mockedSyncProgress.value.pagesDone = 232
+    mockedSyncProgress.value.pagesTotal = 484
+    mockedSyncProgress.value.sentencesDone = 171
+    mockedSyncProgress.value.sentencesTotal = 171
+    mockedSyncProgress.value.ttsDone = 171
+    mockedSyncProgress.value.ttsTotal = 171
   })
 
   it('calculates real percentage for sentences using estimatedTotal instead of pagePercent', () => {

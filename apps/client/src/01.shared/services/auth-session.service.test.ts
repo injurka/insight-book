@@ -148,30 +148,6 @@ describe('renewable client sessions (RAM accessToken + HttpOnly cookie / Native 
     expect(getToken()).toBe('different-account')
   })
 
-  it('upgrades a valid legacy token without changing the session identity', async () => {
-    acceptAuthSession({ token: 'legacy' })
-    const transport = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      expect(String(input)).toBe(`${base}/api/auth/session/upgrade`)
-      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer legacy')
-
-      return reply(webPair)
-    })
-    await new AuthSessionManager(transport, base, { native: false }).ensure()
-    expect(authSessionIdentity()).toBe('legacy')
-    expect(getToken()).toBe(webPair.accessToken)
-    assertNoTokensInLocalStorage()
-  })
-
-  it('supports old deployments without repeating unsupported upgrades', async () => {
-    acceptAuthSession({ token: 'legacy' })
-    const transport = vi.fn(async () => reply({}, 404))
-    const manager = new AuthSessionManager(transport, base, { native: false })
-    await manager.ensure()
-    await manager.ensure()
-    expect(transport).toHaveBeenCalledTimes(1)
-    expect(getToken()).toBe('legacy')
-  })
-
   it('serializes separate managers with the browser lock', async () => {
     let tail = Promise.resolve<unknown>(undefined)
     const requestLock = vi.fn((_name: string, run: () => Promise<unknown>) => {
@@ -202,27 +178,6 @@ describe('renewable client sessions (RAM accessToken + HttpOnly cookie / Native 
       expect(String(input)).toBe(`${base}/api/auth/session/refresh`)
       expect(init?.credentials).toBe('include')
       expect(init?.body).toBe('{}')
-
-      return reply(webNext)
-    })
-
-    const restored = await new AuthSessionManager(transport, base, { native: false }).restoreSession()
-    expect(restored).toBe(true)
-    expect(getToken()).toBe(webNext.accessToken)
-    assertNoTokensInLocalStorage()
-  })
-
-  it('performs one-time migration from legacy localStorage session and immediately purges localStorage', async () => {
-    localStorage.setItem('insight_session', JSON.stringify({
-      id: 'old',
-      refreshToken: pair.refreshToken,
-      expiresAt: Date.now() + 60_000,
-    }))
-    localStorage.setItem('insight_token', 'old-access')
-
-    const transport = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      expect(String(input)).toBe(`${base}/api/auth/session/refresh`)
-      expect(JSON.parse(String(init?.body))).toEqual({ refreshToken: pair.refreshToken })
 
       return reply(webNext)
     })

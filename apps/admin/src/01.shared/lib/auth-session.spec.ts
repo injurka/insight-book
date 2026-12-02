@@ -29,12 +29,7 @@ describe('admin RAM-only auth session & singleflight cookie refresh', () => {
     vi.restoreAllMocks()
   })
 
-  it('stores accessToken strictly in RAM and purges any legacy localStorage admin_token', () => {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('admin_token', 'legacy-jwt')
-      localStorage.setItem('admin_user', '{"id":1}')
-    }
-
+  it('stores accessToken strictly in RAM without writing tokens to localStorage', () => {
     setAdminSession('ram-admin-token', 900)
 
     expect(getAdminAccessToken()).toBe('ram-admin-token')

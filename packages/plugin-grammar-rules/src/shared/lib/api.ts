@@ -13,7 +13,7 @@ export function setPluginApi(api: InsightBookPluginApiFacade) {
 }
 
 export function getPluginApi(): InsightBookPluginApiFacade | null {
-  return localPluginApi ?? getGlobalPluginApi('grammar-rules') ?? getGlobalPluginApi()
+  return localPluginApi ?? getGlobalPluginApi('grammar-rules')
 }
 
 async function standaloneRequest<T>(endpoint: string, options?: PluginHttpRequestOptions): Promise<T> {

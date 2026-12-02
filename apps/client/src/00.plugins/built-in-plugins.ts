@@ -14,7 +14,6 @@ interface BuiltInPlugin {
 
 interface BuiltInPluginSettings extends BuiltInPluginContext {
   builtInPluginOverrides: Record<string, boolean>
-  legacyDisabledPlugins: string[]
 }
 
 export const builtInPlugins: readonly BuiltInPlugin[] = [
@@ -47,9 +46,6 @@ export function isBuiltInPluginEnabled(plugin: BuiltInPlugin, settings: BuiltInP
 
   if (typeof override === 'boolean')
     return override
-
-  if (settings.legacyDisabledPlugins.includes(plugin.id))
-    return false
 
   const appLanguage = normalizeAppLanguage(settings.appLanguage) ?? settings.appLanguage
 

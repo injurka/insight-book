@@ -12,7 +12,7 @@ import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { BookEntity } from '~/03.domain/entities/book.entity.ts'
-import { useLibraryStore } from '~/05.modules/library'
+import { syncState, useLibraryStore } from '~/05.modules/library'
 import { useBookStatsEdit } from '../composables/use-book-stats-edit'
 import { formatNumber } from '../lib/formatters'
 import BookStatsEditor from './book-stats-editor.vue'
@@ -55,7 +55,7 @@ const localizedTags = computed(() => {
   })
 })
 
-watch(() => libraryStore.syncState, (val) => {
+watch(syncState, (val) => {
   if (val === 'finished') {
     cacheStore.loadStats()
 

@@ -254,15 +254,7 @@ export const request = ofetch.create({
 })
 
 async function loginSession(path: 'login' | 'register', data: AuthLoginDto | AuthRegisterDto): Promise<unknown> {
-  try {
-    return await request(`/api/auth/session/${path}`, { method: 'POST', body: JSON.stringify(data), silentErrors: true })
-  }
-  catch (error) {
-    if (!error || typeof error !== 'object' || !('status' in error) || error.status !== 404)
-      throw error
-
-    return request(`/api/auth/${path}`, { method: 'POST', body: JSON.stringify(data), silentErrors: true })
-  }
+  return request(`/api/auth/session/${path}`, { method: 'POST', body: JSON.stringify(data), silentErrors: true })
 }
 
 export const api = {

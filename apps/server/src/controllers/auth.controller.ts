@@ -40,18 +40,6 @@ function oauthRedirect(location: string | URL) {
   return new Response(null, { status: 302, headers: { ...oauthHeaders, Location: String(location) } })
 }
 
-function getLegacyLinkUserId(token: string): number {
-  try {
-    const payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] })
-
-    if (typeof payload !== 'string' && Number.isSafeInteger(payload.userId) && payload.userId > 0)
-      return payload.userId
-  }
-  catch { }
-
-  throw new AppError(401, ERROR_CODES.AUTH.INVALID_TOKEN, 'Invalid token')
-}
-
 async function resolveOAuthResult(attempt: OAuthAttempt, code?: string, providerError?: string): Promise<OAuthStatus> {
   if (providerError || !code)
     return { status: 'error', error: providerError === 'access_denied' ? 'cancelled' : 'failed' }
@@ -199,19 +187,16 @@ export const authRouter = new Elysia({ prefix: '/api/auth' })
   })
   .get('/yandex', async ({ query, request }) => {
     oauthStartLimiter(getClientIp(request))
-    // Older native clients pass the link credential in the URL.
-    const linkUserId = query.linkToken === undefined ? undefined : getLegacyLinkUserId(query.linkToken)
     // Never accept caller-supplied session_id on GET (prevents OAuth session fixation).
     const sessionId = generateOAuthToken()
     const locale = getOAuthLocale(query.lang || request.headers.get('Accept-Language') || undefined)
-    const state = startOAuthAttempt({ sessionId, mode: 'web', locale, linkUserId })
+    const state = startOAuthAttempt({ sessionId, mode: 'web', locale })
 
     return oauthRedirect((await authService.handleYandexAuth(state)).redirectUrl)
   }, {
     query: t.Object({
       session: t.Optional(t.Literal('web')),
       lang: t.Optional(t.String({ maxLength: 32 })),
-      linkToken: t.Optional(t.String({ maxLength: 2048 })),
     }),
   })
   .post('/yandex/link', async ({ userId, body, request, set }) => {

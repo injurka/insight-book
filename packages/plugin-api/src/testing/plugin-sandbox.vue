@@ -6,7 +6,7 @@ import { Icon } from '@iconify/vue'
 import { computed, defineAsyncComponent, markRaw, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { setPluginContext } from '../index'
+import { clearPluginContext, setPluginContext } from '../index'
 import { createMockPluginContext } from '../testing/mock-context'
 import SandboxHeader from './components/sandbox-header.vue'
 import SandboxInspectorLogs from './components/sandbox-inspector-logs.vue'
@@ -107,7 +107,7 @@ async function activatePlugin() {
   activationError.value = ''
 
   try {
-    setPluginContext(mock.context)
+    setPluginContext(mock.context, props.plugin.id)
 
     if (props.plugin.activate) {
       await props.plugin.activate(mock.context)
@@ -127,6 +127,7 @@ async function deactivatePlugin() {
     await props.plugin.deactivate(mock.context)
   }
 
+  clearPluginContext(props.plugin.id)
   isActive.value = false
 }
 function toggleActivation() {

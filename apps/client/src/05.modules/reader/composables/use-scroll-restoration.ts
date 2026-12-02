@@ -64,9 +64,7 @@ function writeScrollPercent(bookId: number, pageNum: number, percent: string): v
 
 function readScrollPercent(bookId: number, pageNum: number): number {
   try {
-    const scopedKey = buildScrollKey(bookId, pageNum)
-    const legacyKey = `${SCROLL_KEY_PREFIX}${bookId}_${pageNum}`
-    const saved = localStorage.getItem(scopedKey) ?? localStorage.getItem(legacyKey)
+    const saved = localStorage.getItem(buildScrollKey(bookId, pageNum))
 
     if (saved === null)
       return 0

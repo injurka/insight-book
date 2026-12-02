@@ -64,8 +64,14 @@ if [ "$(id -u)" = "0" ]; then
     fi
   done
 
-  if [ -n "${AI_CONFIG_PATH:-}" ] && [ -f "$AI_CONFIG_PATH" ]; then
-    chmod a+r "$AI_CONFIG_PATH" 2>/dev/null || true
+  if [ -n "${AI_CONFIG_PATH:-}" ]; then
+    AI_CONFIG_DIR="$(dirname "$AI_CONFIG_PATH")"
+    if [ -d "$AI_CONFIG_DIR" ] && [ "$AI_CONFIG_DIR" != "/" ]; then
+      chmod a+rx "$AI_CONFIG_DIR" 2>/dev/null || true
+    fi
+    if [ -f "$AI_CONFIG_PATH" ]; then
+      chmod a+r "$AI_CONFIG_PATH" 2>/dev/null || true
+    fi
   fi
 
   if command -v setpriv >/dev/null 2>&1; then

@@ -181,20 +181,14 @@ describe('api service', () => {
     errorSpy.mockRestore()
   })
 
-  it('falls back from session login/register to legacy endpoints only on 404', async () => {
+  it('uses /api/auth/session/{login,register} directly without legacy endpoint fallback', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { api } = await import('./api.service')
 
-    // 404 fallback on login
-    transportMocks.rawFetch
-      .mockResolvedValueOnce(jsonResponse({ message: 'Not Found' }, 404))
-      .mockResolvedValueOnce(jsonResponse({ token: 'legacy', user: { id: 1 } }))
-
-    await expect(api.auth.login({ login: 'u', password: 'p' })).resolves.toEqual({ token: 'legacy', user: { id: 1 } })
+    transportMocks.rawFetch.mockResolvedValueOnce(jsonResponse({ accessToken: 'session-token', expiresIn: 900, user: { id: 1 } }))
+    await expect(api.auth.login({ login: 'u', password: 'p' })).resolves.toEqual({ accessToken: 'session-token', expiresIn: 900, user: { id: 1 } })
     expect(String(transportMocks.rawFetch.mock.calls[0][0])).toContain('/api/auth/session/login')
-    expect(String(transportMocks.rawFetch.mock.calls[1][0])).toContain('/api/auth/login')
 
-    // Non-404 on register does not fallback
     transportMocks.rawFetch.mockResolvedValueOnce(jsonResponse({ message: 'Conflict' }, 409))
     await expect(api.auth.register({ email: 'a@b.test', code: '1', username: 'u', password: 'p' }))
       .rejects

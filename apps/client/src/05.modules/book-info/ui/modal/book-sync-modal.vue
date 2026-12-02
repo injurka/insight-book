@@ -14,7 +14,7 @@ import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
-import { useLibraryStore } from '~/05.modules/library'
+import { cancelSync, syncErrorCode, syncOptions, syncProgress, syncState, useLibraryStore } from '~/05.modules/library'
 import { useBookSyncNotification } from '../../composables/use-book-sync-notification'
 import { useBookSyncSections } from '../../composables/use-book-sync-sections'
 import { calculateProgressPercent, formatNumber, formatPercent } from '../../lib/formatters'
@@ -47,15 +47,15 @@ const currentBook = computed(() =>
   libraryStore.currentBookInfo?.id === props.bookId
     ? libraryStore.currentBookInfo
     : libraryStore.books.find(b => b.id === props.bookId))
-const isIdle = computed(() => libraryStore.syncState === 'idle')
-const isRunning = computed(() => libraryStore.syncState === 'running')
-const isFinished = computed(() => libraryStore.syncState === 'finished')
+const isIdle = computed(() => syncState.value === 'idle')
+const isRunning = computed(() => syncState.value === 'running')
+const isFinished = computed(() => syncState.value === 'finished')
 
 const { sections } = useBookSyncSections(isFinished)
 
-const hasError = computed(() => libraryStore.syncState === 'error')
+const hasError = computed(() => syncState.value === 'error')
 const hasTokenLimitError = computed(() =>
-  libraryStore.syncErrorCode === 'TOKEN_LIMIT_EXCEEDED')
+  syncErrorCode.value === 'TOKEN_LIMIT_EXCEEDED')
 const isAccountTokenLimitExceeded = computed(() => {
   if (hasTokenLimitError.value)
     return true
@@ -81,7 +81,7 @@ const overallPercent = computed(() => {
   if (isFinished.value)
     return 100
 
-  const p = libraryStore.syncProgress
+  const p = syncProgress.value
 
   if (p.pagesTotal <= 0)
     return 0
@@ -116,10 +116,10 @@ const syncStateClass = computed(() => {
 })
 
 watch(visible, (val) => {
-  if (val && libraryStore.syncState !== 'running') {
-    if (libraryStore.syncState !== 'error') {
-      libraryStore.syncState = 'idle'
-      options.value = { ...libraryStore.syncOptions }
+  if (val && syncState.value !== 'running') {
+    if (syncState.value !== 'error') {
+      syncState.value = 'idle'
+      options.value = { ...syncOptions.value }
     }
 
     if (isAccountTokenLimitExceeded.value) {
@@ -148,8 +148,8 @@ function toggleWords() {
   options.value.analyzeWords = !options.value.analyzeWords
 }
 function resetToSetup() {
-  libraryStore.syncState = 'idle'
-  libraryStore.syncErrorCode = null
+  syncState.value = 'idle'
+  syncErrorCode.value = null
   options.value.analyzeSentences = false
   options.value.analyzeWords = false
   options.value.cachePages = true
@@ -175,7 +175,7 @@ async function start() {
     : undefined)
 }
 function cancel() {
-  libraryStore.cancelSync()
+  cancelSync()
 }
 function close() {
   if (isRunning.value)
@@ -311,12 +311,12 @@ useAppWakeLock(isRunning)
         <Icon :icon="syncStateIcon" class="status-icon" :class="{ 'spin-animation': isRunning }" />
         <div class="task-block">
           <p class="current-task">
-            {{ libraryStore.syncProgress.currentTask }}
+            {{ syncProgress.currentTask }}
           </p>
           <div v-if="!hasError" class="overall-progress">
             <span class="overall-label">
               {{ t('bookInfo.pagesProgress') }}:
-              {{ formatNumber(libraryStore.syncProgress.pagesDone) }} / {{ formatNumber(libraryStore.syncProgress.pagesTotal) }}
+              {{ formatNumber(syncProgress.pagesDone) }} / {{ formatNumber(syncProgress.pagesTotal) }}
               · {{ formatPercent(overallPercent, locale) }}%
             </span>
             <div class="progress-bar overall-bar">
@@ -357,8 +357,8 @@ useAppWakeLock(isRunning)
 
       <BookSyncCacheOverview
         :book="currentBook"
-        :preloaded-count="libraryStore.syncProgress.totalPreloadedCache"
-        :tts-from-cache="libraryStore.syncProgress.ttsFromCache"
+        :preloaded-count="syncProgress.totalPreloadedCache"
+        :tts-from-cache="syncProgress.ttsFromCache"
       />
 
       <div class="progress-section-header">

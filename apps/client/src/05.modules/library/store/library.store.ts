@@ -12,10 +12,6 @@ import { attachCachedCovers, revokeAllBookCoverUrls, revokeBookCoverUrl } from '
 import {
   cancelSync,
   startWholeBookSync as runWholeBookSync,
-  syncErrorCode,
-  syncOptions,
-  syncProgress,
-  syncState,
 } from '../services/book-sync.service'
 
 export const useLibraryStore = defineStore('library', () => {
@@ -526,13 +522,7 @@ export const useLibraryStore = defineStore('library', () => {
     isAnalyzingBook,
     isAnalyzingVocab,
 
-    // Re-exported from book-sync.service for backward compatibility
-    syncState,
-    syncErrorCode,
-    syncProgress,
-    syncOptions,
     startWholeBookSync,
-    cancelSync,
 
     fetchBooks,
     fetchPublicBooks,

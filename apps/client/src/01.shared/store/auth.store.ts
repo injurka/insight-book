@@ -12,7 +12,6 @@ import {
   getAccessToken,
   hasActiveAuthSession,
   hasAuthSessionHint,
-  hasLegacyStoredAuth,
   subscribeAuthSync,
 } from '~/01.shared/services/auth-session.service'
 import { offlineService } from '~/01.shared/services/offline.service'
@@ -91,7 +90,7 @@ export const useAuthStore = defineStore('auth', () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine)
       return false
 
-    return hasAuthSessionHint() || hasLegacyStoredAuth() || isTauri
+    return hasAuthSessionHint() || isTauri
   }
 
   /**

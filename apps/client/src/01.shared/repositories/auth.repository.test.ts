@@ -65,20 +65,6 @@ describe('authentication repository', () => {
     expect(localStorage.getItem('insight_token')).toBeNull()
   })
 
-  it('stores legacy tokens in RAM only and clears cached account keys', () => {
-    localStorage.setItem('insight_uid', 'old-account')
-    localStorage.setItem('insight_user_data', '{}')
-    localStorage.setItem('insight_auth_mode', 'multi')
-
-    new DefaultAuthRepository().acceptLegacyToken('legacy-token')
-
-    expect(getAccessToken()).toBe('legacy-token')
-    expect(localStorage.getItem('insight_token')).toBeNull()
-    expect(localStorage.getItem('insight_uid')).toBeNull()
-    expect(localStorage.getItem('insight_user_data')).toBeNull()
-    expect(localStorage.getItem('insight_auth_mode')).toBeNull()
-  })
-
   it('validates register responses and discards cancelled registrations', async () => {
     const repository = new DefaultAuthRepository()
     mocks.register.mockResolvedValueOnce({ ...pair, user })

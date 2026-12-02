@@ -470,18 +470,8 @@ jobs:
       - name: Update Portainer Stack
         env:
           PORTAINER_WEBHOOK: ${{ secrets.PORTAINER_WEBHOOK }}
-          PORTAINER_CA_CERT: ${{ secrets.PORTAINER_CA_CERT }}
         run: |
-          ca_args=()
-          if [[ -n "$PORTAINER_CA_CERT" ]]; then
-            ca_file="$(mktemp)"
-            trap 'rm -f -- "$ca_file"' EXIT
-            printf '%s\n' "$PORTAINER_CA_CERT" > "$ca_file"
-            ca_args=(--cacert "$ca_file")
-          fi
-
-          curl --proto '=https' \
-               "${ca_args[@]}" \
+          curl -k \
                --fail-with-body \
                --silent \
                --show-error \

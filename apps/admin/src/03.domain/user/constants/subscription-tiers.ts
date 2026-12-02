@@ -1,6 +1,6 @@
 import type { SubscriptionTier } from '~/01.shared/types/models'
 
-/** Фоллбек на случай недоступности API (легаси-тариф pro сохранён для обратной совместимости). */
+/** Фоллбек на случай недоступности API. */
 export const DEFAULT_SUBSCRIPTION_TIERS: SubscriptionTier[] = [
   makeTier(
     'free',
@@ -15,13 +15,6 @@ export const DEFAULT_SUBSCRIPTION_TIERS: SubscriptionTier[] = [
     'Базовая подписка',
     250_000,
     2,
-  ),
-  makeTier(
-    'pro',
-    'Pro',
-    'Pro',
-    1_000_000,
-    20,
   ),
   makeTier(
     'advanced',

@@ -14,7 +14,6 @@ describe('built-in plugin defaults', () => {
     expect(isBuiltInPluginEnabled(chineseAnalyzer, {
       appLanguage,
       builtInPluginOverrides: {},
-      legacyDisabledPlugins: [],
     })).toBe(expected)
   })
 
@@ -28,39 +27,28 @@ describe('built-in plugin defaults', () => {
     expect(isBuiltInPluginEnabled(russianAnalyzer, {
       appLanguage,
       builtInPluginOverrides: {},
-      legacyDisabledPlugins: [],
     })).toBe(expected)
   })
 
   it.each([
-    ['ru', false, []],
-    ['zh', true, []],
-    ['en', true, [chineseAnalyzer.id]],
-  ])('honors a manual choice with interface language %s', (appLanguage, enabled, legacyDisabledPlugins) => {
+    ['ru', false],
+    ['zh', true],
+    ['en', true],
+  ])('honors a manual choice with interface language %s', (appLanguage, enabled) => {
     expect(isBuiltInPluginEnabled(chineseAnalyzer, {
       appLanguage,
       builtInPluginOverrides: { [chineseAnalyzer.id]: enabled },
-      legacyDisabledPlugins,
     })).toBe(enabled)
   })
 
   it.each([
-    ['zh', false, []],
-    ['ru', true, []],
-    ['en', true, [russianAnalyzer.id]],
-  ])('honors a manual choice for Russian analyzer with interface language %s', (appLanguage, enabled, legacyDisabledPlugins) => {
+    ['zh', false],
+    ['ru', true],
+    ['en', true],
+  ])('honors a manual choice for Russian analyzer with interface language %s', (appLanguage, enabled) => {
     expect(isBuiltInPluginEnabled(russianAnalyzer, {
       appLanguage,
       builtInPluginOverrides: { [russianAnalyzer.id]: enabled },
-      legacyDisabledPlugins,
     })).toBe(enabled)
-  })
-
-  it('preserves a disabled plugin from the old settings', () => {
-    expect(isBuiltInPluginEnabled(chineseAnalyzer, {
-      appLanguage: 'en',
-      builtInPluginOverrides: {},
-      legacyDisabledPlugins: [chineseAnalyzer.id],
-    })).toBe(false)
   })
 })

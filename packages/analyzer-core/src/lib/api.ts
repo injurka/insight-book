@@ -54,7 +54,7 @@ export function createAnalyzerApi(options: AnalyzerApiOptions) {
   }
 
   function getPluginApi(): InsightBookPluginApiFacade | null {
-    return localPluginApi ?? getGlobalPluginApi(options.pluginId) ?? getGlobalPluginApi()
+    return localPluginApi ?? getGlobalPluginApi(options.pluginId)
   }
 
   async function requestLlmGenerate<T = unknown>(params: PluginLlmGeneratePayload, signal?: AbortSignal): Promise<T | null> {

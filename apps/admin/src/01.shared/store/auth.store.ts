@@ -5,7 +5,6 @@ import { useRepos } from '~/00.plugins/di'
 import {
   clearAdminSession,
   getAdminAccessToken,
-  purgeLegacyAdminStorage,
   setAdminSession,
 } from '~/01.shared/lib/auth-session'
 
@@ -15,9 +14,6 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<AdminUser | null>(null)
   const isReady = ref(false)
   let pendingCheck: Promise<void> | null = null
-
-  // Purge any legacy localStorage tokens left from older builds
-  purgeLegacyAdminStorage()
 
   function expireSession() {
     clearAdminSession()
@@ -34,8 +30,6 @@ export const useAuthStore = defineStore('auth', () => {
 
     pendingCheck = (async () => {
       try {
-        purgeLegacyAdminStorage()
-
         if (!getAdminAccessToken()) {
           const restored = await repos.auth.refresh()
 

@@ -17,7 +17,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
-    "typecheck": "vue-tsc -p tsconfig.app.json --noEmit",
+    "typecheck": "bun build/generate-dts.ts && vue-tsc -p tsconfig.app.json --noEmit",
     "--------------------------------<     UTILS     >---------------------------------": "",
     "icons:bundle": "bun run build/bundle-icons.ts"
   },

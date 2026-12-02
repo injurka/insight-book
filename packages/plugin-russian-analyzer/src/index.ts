@@ -20,10 +20,10 @@ const plugin: InsightBookPlugin = {
   },
 
   activate(ctx: InsightBookPluginContext) {
-    setPluginContext(ctx)
+    setPluginContext(ctx, plugin.id)
 
     if (ctx.api) {
-      setPluginApi(ctx.api)
+      setPluginApi(ctx.api, plugin.id)
       setLocalPluginApi(ctx.api)
     }
 

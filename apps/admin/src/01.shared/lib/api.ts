@@ -87,7 +87,6 @@ function isAuthCredentialEndpoint(pathname: string): boolean {
   return pathname.endsWith('/api/auth/session/login')
     || pathname.endsWith('/api/auth/session/refresh')
     || pathname.endsWith('/api/auth/session/logout')
-    || pathname.endsWith('/api/auth/login')
 }
 
 function withAuthorizationHeader(init: RequestInit | undefined, token: string | null): RequestInit {

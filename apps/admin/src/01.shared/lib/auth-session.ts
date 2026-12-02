@@ -1,25 +1,11 @@
 import { AuthSessionSchema } from '@injurka/insight-book-contracts'
 
-const LEGACY_STORAGE_KEYS = ['admin_token', 'admin_user'] as const
 const DEFAULT_TOKEN_TTL_MS = 15 * 60 * 1000
 const REFRESH_SKEW_MS = 30 * 1000
 
 let accessToken: string | null = null
 let expiresAt = 0
 let refreshPromise: Promise<boolean> | null = null
-
-export function purgeLegacyAdminStorage(): void {
-  try {
-    if (typeof localStorage === 'undefined')
-      return
-
-    for (const key of LEGACY_STORAGE_KEYS)
-      localStorage.removeItem(key)
-  }
-  catch {
-    // ignore storage access errors
-  }
-}
 
 export function getAdminAccessToken(): string | null {
   return accessToken
@@ -39,13 +25,11 @@ export function setAdminSession(token: string, expiresInSeconds?: number): void 
       ? expiresInSeconds * 1000
       : DEFAULT_TOKEN_TTL_MS
   )
-  purgeLegacyAdminStorage()
 }
 
 export function clearAdminSession(): void {
   accessToken = null
   expiresAt = 0
-  purgeLegacyAdminStorage()
 }
 
 export async function refreshAdminSession(baseUrl: string, fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args)): Promise<boolean> {
@@ -122,5 +106,4 @@ export function resetAdminSessionStateForTests(): void {
   accessToken = null
   expiresAt = 0
   refreshPromise = null
-  purgeLegacyAdminStorage()
 }
