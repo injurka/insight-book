@@ -1,11 +1,20 @@
-import { beforeEach, describe, expect, it } from 'bun:test'
+import { beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { sql } from 'drizzle-orm'
 import { client } from '../db'
-import { resetIdempotencyRuntimeForTests, withIdempotency } from './idempotency'
+import { withIdempotency } from './idempotency'
 
 describe('withIdempotency', () => {
+  beforeAll(async () => {
+    await client.executeMultiple(`
+      CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY);
+      INSERT OR IGNORE INTO users (id) VALUES (1), (2), (7);
+      CREATE TABLE idempotency_test_counter (value INTEGER NOT NULL);
+    `)
+    await client.executeMultiple(await Bun.file(new URL('../db/migrations/0044_idempotency_keys.sql', import.meta.url)).text())
+  })
+
   beforeEach(async () => {
-    resetIdempotencyRuntimeForTests()
-    await client.execute('DROP TABLE IF EXISTS idempotency_keys')
+    await client.execute('DELETE FROM idempotency_keys')
   })
 
   it('deduplicates retried mutations with the same Idempotency-Key for the same user and endpoint', async () => {
@@ -69,5 +78,37 @@ describe('withIdempotency', () => {
       headers: { 'Idempotency-Key': 'bad key with spaces!' },
     })
     await expect(withIdempotency({ userId: 1, request: badKeyReq, method: 'POST', path: '/api/highlights' }, execute)).rejects.toThrow('Invalid Idempotency-Key')
+  })
+
+  it('rolls back the mutation when storing its idempotency result fails', async () => {
+    await client.executeMultiple(`
+      INSERT INTO idempotency_test_counter (value) VALUES (0);
+      CREATE TRIGGER idempotency_test_reject BEFORE INSERT ON idempotency_keys
+      BEGIN SELECT RAISE(ABORT, 'simulated key persistence failure'); END;
+    `)
+    const request = new Request('http://localhost/api/dictionary/review', {
+      headers: { 'Idempotency-Key': 'rollback-key-0001' },
+    })
+    const ctx = { userId: 1, request, method: 'POST', path: '/api/dictionary/review' }
+    const run = () => withIdempotency(ctx, async (tx) => {
+      await tx.run(sql`UPDATE idempotency_test_counter SET value = value + 1`)
+
+      return { success: true }
+    })
+    const readCount = async () => (await client.execute('SELECT value FROM idempotency_test_counter')).rows[0].value
+
+    try {
+      await expect(run()).rejects.toMatchObject({
+        cause: { message: expect.stringContaining('simulated key persistence failure') },
+      })
+      expect(await readCount()).toBe(0)
+    }
+    finally {
+      await client.execute('DROP TRIGGER idempotency_test_reject')
+    }
+
+    await Promise.all([run(), run()])
+    await run()
+    expect(await readCount()).toBe(1)
   })
 })

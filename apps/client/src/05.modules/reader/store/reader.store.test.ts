@@ -383,4 +383,17 @@ describe('readerStore - loadPage', () => {
     expect(mocks.libraryStore.currentBookInfo?.currentPage).toBe(1)
     expect(mocks.analysisStore.analyzeWholePage).not.toHaveBeenCalled()
   })
+
+  it('keeps the previous page visible when navigation to an uncached page fails', async () => {
+    const store = useReaderStore()
+    await store.loadPage(1, 1)
+    const previousPage = store.currentPage
+    expect(previousPage).not.toBeNull()
+    mocks.bookRepo.getPage.mockResolvedValueOnce(null)
+
+    await expect(store.loadPage(1, 2)).rejects.toThrow('Page not found')
+
+    expect(store.currentPage).toEqual(previousPage)
+    expect(mocks.libraryStore.currentBookInfo?.currentPage).toBe(1)
+  })
 })

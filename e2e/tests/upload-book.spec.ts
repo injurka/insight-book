@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import path from 'node:path'
-import { expect, loginAsAdmin, test } from '../fixtures'
+import { expect, openAsAdmin, test } from '../fixtures'
 
 /**
  * Путь «Добавление книги» через UploadBookModal (вкладка «Готовый файл»).
@@ -25,7 +25,7 @@ const FB2_TITLE = 'E2E Upload Autotest FB2'
 const FB2_AUTHOR = 'E2E FB2 Author'
 
 async function openLibrary(page: Page) {
-  await loginAsAdmin(page)
+  await openAsAdmin(page)
   await page.waitForURL(url => new URL(url).pathname === '/')
   await expect(page.locator('.library-view')).toBeVisible()
 }

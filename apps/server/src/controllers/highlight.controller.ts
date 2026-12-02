@@ -21,7 +21,7 @@ export const highlightRouter = new Elysia({ prefix: '/api/highlights' })
     })),
   })
   .post('/', async ({ body, userId, request }) => {
-    return withIdempotency({ userId, request, method: 'POST', path: '/api/highlights' }, () => highlightService.createHighlight(userId, body))
+    return withIdempotency({ userId, request, method: 'POST', path: '/api/highlights' }, database => highlightService.createHighlight(userId, body, database))
   }, {
     body: CreateHighlightRequestSchema,
   })

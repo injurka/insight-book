@@ -2,7 +2,15 @@ import type { IStorageService } from '../services/storage.service'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { Database } from 'bun:sqlite'
-import { CATALOG_DB_PATH, DB_PATH } from '../config'
+import { CATALOG_DB_PATH, DATABASE_URL, DB_PATH } from '../config'
+import {
+  catalogDumpDatabase,
+  dumpManifestName,
+  isDumpFile,
+  isVersionedDumpPrefix,
+  mainDumpDatabase,
+  readDumpManifest,
+} from '../services/dump-manifest'
 import { dumpStorageService, storageService } from '../services/storage.service'
 import { logger } from '../utils/logger'
 
@@ -21,147 +29,130 @@ export interface RestoreDumpResult {
   failed: number
 }
 
-export async function restoreSqliteAtomically(targetPath: string, buffer: Uint8Array | ArrayBuffer, label: string): Promise<void> {
+interface StagedDatabase {
+  temporaryPath: string
+  targetPath: string
+}
+
+async function stageDatabase(targetPath: string, buffer: Uint8Array): Promise<StagedDatabase> {
   await mkdir(path.dirname(targetPath), { recursive: true })
-  const tmpPath = `${targetPath}.restore-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.tmp`
+  const temporaryPath = `${targetPath}.restore-${crypto.randomUUID()}.tmp`
 
   try {
-    await Bun.write(tmpPath, buffer)
-
-    const checkDb = new Database(tmpPath, { readonly: true })
+    await Bun.write(temporaryPath, buffer)
+    const database = new Database(temporaryPath, { readonly: true })
 
     try {
-      const row = checkDb.query<{ integrity_check: string }, []>('PRAGMA integrity_check').get()
+      const row = database.query<{ integrity_check: string }, []>('PRAGMA integrity_check').get()
 
-      if (!row || row.integrity_check !== 'ok') {
-        throw new Error(`Integrity check failed for ${label}: ${row?.integrity_check || 'unknown'}`)
-      }
+      if (row?.integrity_check !== 'ok')
+        throw new Error(`Integrity check failed for ${targetPath}: ${row?.integrity_check ?? 'unknown'}`)
     }
     finally {
-      checkDb.close()
+      database.close()
     }
 
-    await rm(`${targetPath}-wal`, { force: true }).catch(() => {})
-    await rm(`${targetPath}-shm`, { force: true }).catch(() => {})
-    await rename(tmpPath, targetPath)
+    return { temporaryPath, targetPath }
   }
-  catch (err) {
-    await rm(tmpPath, { force: true }).catch(() => {})
-    throw err
+  catch (error) {
+    await rm(temporaryPath, { force: true }).catch(() => {})
+    throw error
   }
 }
 
-async function resolveDumpPrefix(specificDump: string | undefined, sourceDumpStorage: IStorageService): Promise<string> {
-  let dumpPrefixToUse = specificDump
-
-  if (!dumpPrefixToUse) {
-    const dumps = await sourceDumpStorage.listDumpFolders('dumps')
-
-    if (dumps.length === 0) {
-      throw new Error('No dumps found in dump storage.')
-    }
-
-    dumps.sort()
-    dumpPrefixToUse = dumps[dumps.length - 1]
-  }
-
-  return dumpPrefixToUse.endsWith('/') ? dumpPrefixToUse : `${dumpPrefixToUse}/`
+interface DumpContents {
+  prefix: string
+  files: string[]
 }
 
-async function restoreSingleFile(relativeKey: string, s3Key: string, opts: { dbPath: string, catalogDbPath: string, sourceDumpStorage: IStorageService, targetStorage: IStorageService }): Promise<'restored' | 'failed' | 'skipped'> {
-  if (relativeKey === 'db/insight-book.sqlite') {
-    const fileData = await opts.sourceDumpStorage.getFile(s3Key)
+async function selectDump(source: IStorageService, specificDump?: string, silent?: boolean): Promise<DumpContents> {
+  const candidates = specificDump ? [specificDump] : (await source.listDumpFolders('dumps')).sort().reverse()
 
-    if (!fileData)
-      return 'failed'
+  for (const candidate of candidates) {
+    const prefix = candidate.endsWith('/') ? candidate : `${candidate}/`
+    const manifest = await readDumpManifest(source, prefix)
 
-    await restoreSqliteAtomically(opts.dbPath, fileData.buffer, 'main DB')
+    if (!manifest && (!specificDump || isVersionedDumpPrefix(prefix)))
+      continue
 
-    return 'restored'
+    const listed = new Set((await source.listFilesInFolder(prefix, { strict: true }))
+      .filter(key => key.startsWith(prefix))
+      .map(key => key.slice(prefix.length)))
+
+    if (manifest && manifest.every(file => listed.has(file)))
+      return { prefix, files: manifest }
+
+    // Existing backups can still be selected by name. Their original inventory is unknown.
+    if (!manifest && specificDump && !listed.has(dumpManifestName)) {
+      const files = [...listed].filter(isDumpFile)
+
+      if (files.length === 0 || (DATABASE_URL.startsWith('file:') && !listed.has(mainDumpDatabase)))
+        continue
+
+      if (!silent)
+        logger.warn('Restoring an explicitly selected legacy dump without a completion manifest.')
+
+      return { prefix, files }
+    }
   }
 
-  if (relativeKey === 'db/catalog.sqlite') {
-    const fileData = await opts.sourceDumpStorage.getFile(s3Key)
-
-    if (!fileData)
-      return 'failed'
-
-    await restoreSqliteAtomically(opts.catalogDbPath, fileData.buffer, 'catalog DB')
-
-    return 'restored'
-  }
-
-  if (relativeKey.startsWith('uploads/')) {
-    const uploadRelativePath = relativeKey.substring('uploads/'.length)
-    const fileData = await opts.sourceDumpStorage.getFile(s3Key)
-
-    if (!fileData)
-      return 'failed'
-
-    await opts.targetStorage.uploadFile(uploadRelativePath, fileData.buffer, fileData.contentType)
-
-    return 'restored'
-  }
-
-  return 'skipped'
+  throw new Error(specificDump
+    ? `Dump is incomplete or invalid: ${specificDump}`
+    : 'No complete dumps found. Select a verified legacy dump by name if needed.')
 }
 
 export async function restoreDump(options: RestoreDumpOptions = {}): Promise<RestoreDumpResult> {
-  const sourceDumpStorage = options.sourceDumpStorage ?? dumpStorageService
-  const targetStorage = options.targetStorage ?? storageService
-  const dbPath = options.dbPath ?? DB_PATH
-  const catalogDbPath = options.catalogDbPath ?? CATALOG_DB_PATH
+  const source = options.sourceDumpStorage ?? dumpStorageService
+  const target = options.targetStorage ?? storageService
+  const { prefix, files } = await selectDump(source, options.specificDump, options.silent)
+  const databases = new Map([
+    [mainDumpDatabase, options.dbPath ?? DB_PATH],
+    [catalogDumpDatabase, options.catalogDbPath ?? CATALOG_DB_PATH],
+  ])
+  const staged: StagedDatabase[] = []
 
-  const dumpPrefix = await resolveDumpPrefix(options.specificDump, sourceDumpStorage)
-  const s3Keys = await sourceDumpStorage.listFilesInFolder(dumpPrefix)
+  async function readFile(file: string) {
+    const data = await source.getFile(`${prefix}${file}`)
 
-  if (s3Keys.length === 0) {
-    throw new Error(`No files found in dump ${dumpPrefix}`)
+    if (!data)
+      throw new Error(`Could not read ${file} from dump ${prefix}`)
+
+    return data
   }
 
-  let restored = 0
-  let failed = 0
-
-  for (const s3Key of s3Keys) {
-    const relativeKey = s3Key.substring(dumpPrefix.length)
-    const outcome = await restoreSingleFile(relativeKey, s3Key, {
-      dbPath,
-      catalogDbPath,
-      sourceDumpStorage,
-      targetStorage,
-    })
-
-    if (outcome === 'restored') {
-      restored++
-
-      if (!options.silent)
-        process.stdout.write(`\r✅ Progress: ${restored}/${s3Keys.length}`)
+  try {
+    for (const [file, targetPath] of databases) {
+      if (files.includes(file))
+        staged.push(await stageDatabase(targetPath, (await readFile(file)).buffer))
     }
-    else if (outcome === 'failed') {
-      failed++
 
-      if (!options.silent)
-        logger.error(`\n❌ Failed to restore: ${s3Key}`)
+    for (const file of files) {
+      if (file.startsWith('uploads/')) {
+        const { buffer, contentType } = await readFile(file)
+        await target.uploadFile(file.slice('uploads/'.length), buffer, contentType)
+      }
     }
-    else if (!options.silent) {
-      logger.warn(`\n⚠️  Skipping unknown file mapping: ${s3Key}`)
+
+    // Both SQLite snapshots and the media have been verified or restored before replacing SQLite.
+    for (const { targetPath, temporaryPath } of staged) {
+      await rm(`${targetPath}-wal`, { force: true })
+      await rm(`${targetPath}-shm`, { force: true })
+      await rename(temporaryPath, targetPath)
     }
   }
+  finally {
+    await Promise.all(staged.map(database => rm(database.temporaryPath, { force: true })))
+  }
 
-  return { dumpPrefix, restored, failed }
+  return { dumpPrefix: prefix, restored: files.length, failed: 0 }
 }
 
 async function main() {
-  logger.info('⚠️  WARNING: Restoring from a dump will overwrite current database and uploads.')
+  logger.info('⚠️  Stop the API before restoring. This command overwrites existing databases and uploads.')
   const specificDump = process.argv[2]
   const result = await restoreDump({ specificDump })
 
-  if (result.failed > 0) {
-    logger.error(`\n❌ Seed finished with ${result.failed} failed file(s).`)
-    process.exit(1)
-  }
-
-  logger.info('\n🎉 Seed completed successfully! Please restart the server if it is currently running.')
+  logger.info(`🎉 Restored ${result.restored} file(s) from ${result.dumpPrefix}. You can now start the API.`)
 }
 
 if (import.meta.main) {

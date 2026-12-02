@@ -1,4 +1,5 @@
 import type { SQL } from 'drizzle-orm'
+import type { DatabaseExecutor } from '../db'
 import type { IBookRepository } from './interfaces'
 import { and, desc, eq, exists, inArray, isNotNull, like, or, sql } from 'drizzle-orm'
 import { compressData, decompressData } from '~/utils/compression'
@@ -157,8 +158,8 @@ export class BookRepository implements IBookRepository {
       .get()
   }
 
-  async findFirstBook(id: number) {
-    return db.query.books.findFirst({ where: eq(schema.books.id, id) })
+  async findFirstBook(id: number, database: DatabaseExecutor = db) {
+    return database.query.books.findFirst({ where: eq(schema.books.id, id) })
   }
 
   async startReadingProgress(bookId: number, userId: number) {

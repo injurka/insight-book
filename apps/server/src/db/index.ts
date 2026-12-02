@@ -52,6 +52,7 @@ if (DATABASE_URL.startsWith('file:')) {
 await client.execute('PRAGMA foreign_keys = ON')
 
 export const db = drizzle(client, { schema, logger: false })
+export type DatabaseExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 // ============================================================================
 // 2. АВТОМАТИЧЕСКАЯ СИНХРОНИЗАЦИЯ БАЗЫ ДАННЫХ И ДЕФОЛТНЫЙ ЮЗЕР

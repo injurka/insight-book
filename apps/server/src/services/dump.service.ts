@@ -9,6 +9,7 @@ import { client, db } from '../db'
 import { catalogClient } from '../db/catalog'
 import * as schema from '../db/schema'
 import { logger } from '../utils/logger'
+import { catalogDumpDatabase, dumpManifestName, mainDumpDatabase, readDumpManifest } from './dump-manifest'
 import { dumpStorageService, storageService } from './storage.service'
 
 export interface DumpRuntimeOptions {
@@ -34,13 +35,9 @@ export async function snapshotAndUploadSqlite(
   try {
     log(`🗄️ Creating atomic SQLite snapshot for ${label} via VACUUM INTO...`)
     await dbClient.execute({ sql: 'VACUUM INTO ?', args: [tmpPath] })
-    const snapshotFile = Bun.file(tmpPath)
-
-    if (await snapshotFile.exists()) {
-      const buffer = await snapshotFile.arrayBuffer()
-      await targetDumpStorage.uploadFile(remoteKey, buffer, 'application/x-sqlite3')
-      log(`✅ Uploaded ${label} snapshot (${(buffer.byteLength / (1024 * 1024)).toFixed(2)} MB)`)
-    }
+    const buffer = await Bun.file(tmpPath).arrayBuffer()
+    await targetDumpStorage.uploadFile(remoteKey, buffer, 'application/x-sqlite3')
+    log(`✅ Uploaded ${label} snapshot (${(buffer.byteLength / (1024 * 1024)).toFixed(2)} MB)`)
   }
   finally {
     await rm(tmpPath, { force: true }).catch(() => {})
@@ -53,20 +50,22 @@ async function copyPrefixToDump(
   sourceStorage: IStorageService,
   targetDumpStorage: IStorageService,
   log: (msg: string) => void,
-): Promise<number> {
-  const keys = await sourceStorage.listFilesInFolder(prefix)
-  let uploaded = 0
+): Promise<string[]> {
+  const keys = await sourceStorage.listFilesInFolder(prefix, { strict: true })
+  const uploaded: string[] = []
 
   for (const key of keys) {
     const fileData = await sourceStorage.getFile(key)
 
-    if (fileData) {
-      await targetDumpStorage.uploadFile(`${dumpPrefix}/uploads/${key}`, fileData.buffer, fileData.contentType)
-      uploaded++
+    if (!fileData)
+      throw new Error(`Could not read ${key} while creating dump`)
 
-      if (uploaded % 100 === 0)
-        log(`✅ Copied ${uploaded} ${prefix} files`)
-    }
+    const relativeKey = `uploads/${key}`
+    await targetDumpStorage.uploadFile(`${dumpPrefix}/${relativeKey}`, fileData.buffer, fileData.contentType)
+    uploaded.push(relativeKey)
+
+    if (uploaded.length % 100 === 0)
+      log(`✅ Copied ${uploaded.length} ${prefix} files`)
   }
 
   return uploaded
@@ -74,46 +73,48 @@ async function copyPrefixToDump(
 
 async function pruneOldDumps(targetDumpStorage: IStorageService, log: (msg: string) => void): Promise<void> {
   const dumpFolders = await targetDumpStorage.listDumpFolders('dumps')
-  dumpFolders.sort()
+  const completed: string[] = []
 
-  while (dumpFolders.length > 10) {
-    const oldest = dumpFolders.shift()
+  for (const prefix of dumpFolders.sort()) {
+    if (await readDumpManifest(targetDumpStorage, prefix))
+      completed.push(prefix)
+  }
 
-    if (oldest) {
-      log(`🗑️ Deleting old dump: ${oldest}`)
-      await targetDumpStorage.deleteFolder(oldest)
-    }
+  for (const oldest of completed.slice(0, -10)) {
+    log(`🗑️ Deleting old dump: ${oldest}`)
+    await targetDumpStorage.deleteFolder(oldest)
   }
 }
 
-async function snapshotDatabases(dumpPrefix: string, runtime: Required<Pick<DumpRuntimeOptions, 'mainClient' | 'catalogDbClient' | 'databaseUrl' | 'catalogDatabaseUrl' | 'targetDumpStorage'>>, log: (msg: string) => void): Promise<void> {
+async function snapshotDatabases(dumpPrefix: string, runtime: Required<Pick<DumpRuntimeOptions, 'mainClient' | 'catalogDbClient' | 'databaseUrl' | 'catalogDatabaseUrl' | 'targetDumpStorage'>>, log: (msg: string) => void): Promise<string[]> {
+  const files: string[] = []
+
   if (runtime.databaseUrl.startsWith('file:')) {
     await snapshotAndUploadSqlite(
       runtime.mainClient,
-      `${dumpPrefix}/db/insight-book.sqlite`,
+      `${dumpPrefix}/${mainDumpDatabase}`,
       'main DB',
       runtime.targetDumpStorage,
       log,
     )
+    files.push(mainDumpDatabase)
   }
   else {
     log('⏭️ Skipping local SQLite snapshot for main DB (remote DATABASE_URL)')
   }
 
   if (runtime.catalogDatabaseUrl.startsWith('file:')) {
-    try {
-      await snapshotAndUploadSqlite(
-        runtime.catalogDbClient,
-        `${dumpPrefix}/db/catalog.sqlite`,
-        'catalog DB',
-        runtime.targetDumpStorage,
-        log,
-      )
-    }
-    catch (err) {
-      log(`⚠️ Skipping catalog DB snapshot: ${(err as Error).message}`)
-    }
+    await snapshotAndUploadSqlite(
+      runtime.catalogDbClient,
+      `${dumpPrefix}/${catalogDumpDatabase}`,
+      'catalog DB',
+      runtime.targetDumpStorage,
+      log,
+    )
+    files.push(catalogDumpDatabase)
   }
+
+  return files
 }
 
 export async function executeDump(logCallback?: (msg: string) => void, options: DumpRuntimeOptions = {}): Promise<string> {
@@ -127,7 +128,7 @@ export async function executeDump(logCallback?: (msg: string) => void, options: 
   const targetDumpStorage = options.targetDumpStorage ?? dumpStorageService
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
-  const dumpPrefix = `dumps/${timestamp}`
+  const dumpPrefix = `dumps/${timestamp}-v1-${crypto.randomUUID()}`
 
   const logEntry = options.skipDumpLog
     ? null
@@ -138,7 +139,7 @@ export async function executeDump(logCallback?: (msg: string) => void, options: 
 
   try {
     log(`📦 Creating dump: ${dumpPrefix}`)
-    await snapshotDatabases(dumpPrefix, {
+    const files = await snapshotDatabases(dumpPrefix, {
       mainClient,
       catalogDbClient,
       databaseUrl,
@@ -151,17 +152,24 @@ export async function executeDump(logCallback?: (msg: string) => void, options: 
     log(`📂 Copying media to dump (${mediaPrefixes.join(', ')})...`)
 
     for (const prefix of mediaPrefixes) {
-      await copyPrefixToDump(
+      const copiedFiles = await copyPrefixToDump(
         prefix,
         dumpPrefix,
         sourceStorage,
         targetDumpStorage,
         log,
       )
+
+      for (const file of copiedFiles)
+        files.push(file)
     }
 
+    if (files.length === 0)
+      throw new Error('No local databases or media to back up')
+
+    await targetDumpStorage.uploadFile(`${dumpPrefix}/${dumpManifestName}`, new TextEncoder().encode(JSON.stringify({ version: 1, files })), 'application/json')
     log(`🎉 Dump created successfully: ${dumpPrefix}`)
-    await pruneOldDumps(targetDumpStorage, log)
+    await pruneOldDumps(targetDumpStorage, log).catch(err => log(`⚠️ Could not prune old dumps: ${err}`))
 
     if (logEntry) {
       await db.update(schema.dumpLogs)

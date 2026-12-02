@@ -67,16 +67,31 @@ describe('dump and restore of illustrated books', () => {
       const restoredCatalogPath = path.join(tmpDir, 'restored-db', 'catalog.sqlite')
       const restoredUploadsDir = path.join(tmpDir, 'restored-uploads')
       const restoredStorage = new LocalStorageService(restoredUploadsDir)
+      const partialDump = 'dumps/9999-v1-b69ba019-4f06-4a2d-b1ab-f7d8eca2a691'
+      const mainSnapshot = (await dumpStorage.getFile(`${dumpPrefix}/db/insight-book.sqlite`))!.buffer
+      await dumpStorage.uploadFile(`${partialDump}/db/insight-book.sqlite`, mainSnapshot)
 
-      const result = await restoreDump({
-        specificDump: dumpPrefix,
+      const restoreOptions = {
         dbPath: restoredDbPath,
         catalogDbPath: restoredCatalogPath,
         sourceDumpStorage: dumpStorage,
         targetStorage: restoredStorage,
         silent: true,
-      })
+      }
 
+      await expect(restoreDump({ ...restoreOptions, specificDump: partialDump })).rejects.toThrow('incomplete')
+      expect(await Bun.file(restoredDbPath).exists()).toBe(false)
+
+      await dumpStorage.uploadFile(`${partialDump}/manifest.json`, new TextEncoder().encode(JSON.stringify({
+        version: 1,
+        files: ['db/insight-book.sqlite', 'uploads/books/42/illustration.webp'],
+      })))
+      await expect(restoreDump({ ...restoreOptions, specificDump: partialDump })).rejects.toThrow('incomplete')
+      expect(await Bun.file(restoredDbPath).exists()).toBe(false)
+
+      const result = await restoreDump(restoreOptions)
+
+      expect(result.dumpPrefix).toBe(`${dumpPrefix}/`)
       expect(result.failed).toBe(0)
       expect(result.restored).toBeGreaterThanOrEqual(3)
 
@@ -93,6 +108,18 @@ describe('dump and restore of illustrated books', () => {
       const restoredImage = await restoredStorage.getFile('books/42/illustration.webp')
       expect(restoredImage).not.toBeNull()
       expect(Array.from(restoredImage!.buffer)).toEqual(Array.from(imageBytes))
+
+      await dumpStorage.uploadFile(`${partialDump}/db/catalog.sqlite`, new TextEncoder().encode('not a SQLite database'))
+      await dumpStorage.uploadFile(`${partialDump}/manifest.json`, new TextEncoder().encode(JSON.stringify({
+        version: 1,
+        files: ['db/insight-book.sqlite', 'db/catalog.sqlite'],
+      })))
+      await expect(restoreDump({
+        ...restoreOptions,
+        dbPath: path.join(tmpDir, 'untouched.sqlite'),
+        specificDump: partialDump,
+      })).rejects.toThrow()
+      expect(await Bun.file(path.join(tmpDir, 'untouched.sqlite')).exists()).toBe(false)
     }
     finally {
       await rm(tmpDir, { recursive: true, force: true })

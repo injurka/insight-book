@@ -1,3 +1,4 @@
+import type { DatabaseExecutor } from '../db'
 import type { IHighlightRepository } from './interfaces'
 import { and, desc, eq } from 'drizzle-orm'
 import { db } from '../db'
@@ -17,8 +18,8 @@ export class HighlightRepository implements IHighlightRepository {
     })
   }
 
-  async create(data: typeof schema.highlights.$inferInsert) {
-    const [newHighlight] = await db.insert(schema.highlights).values(data).returning()
+  async create(data: typeof schema.highlights.$inferInsert, database: DatabaseExecutor = db) {
+    const [newHighlight] = await database.insert(schema.highlights).values(data).returning()
 
     return newHighlight
   }

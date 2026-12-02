@@ -1,6 +1,7 @@
+import type { DatabaseExecutor } from '../db'
 import { and, eq, lt } from 'drizzle-orm'
 import { ERROR_CODES } from '../constants/error-codes'
-import { client, db } from '../db'
+import { db } from '../db'
 import { idempotencyKeys } from '../db/schema'
 import { AppError } from './errors'
 
@@ -9,26 +10,7 @@ const IDEMPOTENCY_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const PRUNE_INTERVAL_MS = 10 * 60 * 1000
 
 const inFlight = new Map<string, Promise<unknown>>()
-let tableEnsured = false
 let lastPrunedAt = 0
-
-async function ensureIdempotencyTable(): Promise<void> {
-  if (tableEnsured)
-    return
-
-  await client.execute(`
-    CREATE TABLE IF NOT EXISTS idempotency_keys (
-      user_id integer NOT NULL,
-      key text NOT NULL,
-      method text NOT NULL,
-      path text NOT NULL,
-      response_json text NOT NULL,
-      created_at text DEFAULT (datetime('now')) NOT NULL,
-      PRIMARY KEY(user_id, key, method, path)
-    )
-  `)
-  tableEnsured = true
-}
 
 function maybePruneExpiredKeys(): void {
   const now = Date.now()
@@ -64,12 +46,13 @@ export interface IdempotencyContext {
 }
 
 async function loadCachedResponse<T>(
+  database: DatabaseExecutor,
   userId: number,
   key: string,
   method: string,
   path: string,
 ): Promise<{ hit: true, value: T } | { hit: false }> {
-  const [existing] = await db
+  const [existing] = await database
     .select({ responseJson: idempotencyKeys.responseJson })
     .from(idempotencyKeys)
     .where(and(
@@ -86,11 +69,11 @@ async function loadCachedResponse<T>(
   return { hit: true, value: JSON.parse(existing.responseJson) as T }
 }
 
-export async function withIdempotency<T>(ctx: IdempotencyContext, execute: () => Promise<T>): Promise<T> {
+export async function withIdempotency<T>(ctx: IdempotencyContext, execute: (database: DatabaseExecutor) => Promise<T>): Promise<T> {
   const key = extractIdempotencyKey(ctx.request)
 
   if (!key)
-    return execute()
+    return execute(db)
 
   const method = ctx.method.toUpperCase()
   const flightKey = `${ctx.userId}:${method}:${ctx.path}:${key}`
@@ -99,11 +82,10 @@ export async function withIdempotency<T>(ctx: IdempotencyContext, execute: () =>
   if (existingFlight)
     return existingFlight
 
-  const task = (async (): Promise<T> => {
-    await ensureIdempotencyTable()
-    maybePruneExpiredKeys()
-
+  const task = db.transaction(async (tx): Promise<T> => {
+    // libSQL starts a write transaction, serializing the lookup and mutation across processes.
     const cached = await loadCachedResponse<T>(
+      tx,
       ctx.userId,
       key,
       method,
@@ -113,9 +95,9 @@ export async function withIdempotency<T>(ctx: IdempotencyContext, execute: () =>
     if (cached.hit)
       return cached.value
 
-    const result = await execute()
+    const result = await execute(tx)
 
-    await db.insert(idempotencyKeys)
+    await tx.insert(idempotencyKeys)
       .values({
         userId: ctx.userId,
         key,
@@ -123,23 +105,19 @@ export async function withIdempotency<T>(ctx: IdempotencyContext, execute: () =>
         path: ctx.path,
         responseJson: JSON.stringify(result),
       })
-      .onConflictDoNothing()
 
     return result
-  })()
+  })
 
   inFlight.set(flightKey, task)
 
   try {
-    return await task
+    const result = await task
+    maybePruneExpiredKeys()
+
+    return result
   }
   finally {
     inFlight.delete(flightKey)
   }
-}
-
-export function resetIdempotencyRuntimeForTests(): void {
-  tableEnsured = false
-  lastPrunedAt = 0
-  inFlight.clear()
 }

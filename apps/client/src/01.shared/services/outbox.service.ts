@@ -119,7 +119,7 @@ async function upsertCoalescedMutation(
   if (existing?.id !== undefined) {
     await offlineDb.outboxMutations.update(existing.id, {
       payload: cloneForStorage(payload),
-      idempotencyKey: type === 'highlights.create' ? (existing.idempotencyKey || generateIdempotencyKey()) : generateIdempotencyKey(),
+      idempotencyKey: type === 'highlights.create' ? resolveIdempotencyKey(existing) : generateIdempotencyKey(),
       updatedAt: now,
       nextRetryAt: 0,
       attempts: 0,
@@ -188,34 +188,43 @@ function matchingRevision(record: OutboxMutationRecord) {
   return offlineDb.outboxMutations.where('id').equals(record.id!).filter(current => current.status === 'pending' && current.revision === record.revision)
 }
 
+function matchesHighlightEdits(created: Highlight, edits: HighlightCreatePayload['data']): boolean {
+  return edits.color === created.color
+    && (edits.note === undefined || edits.note === created.note)
+    && (edits.translation === undefined || edits.translation === created.translation)
+}
+
 async function completeHighlightCreation(record: OutboxMutationRecord, payload: HighlightCreatePayload, created: Highlight): Promise<void> {
   const followup = await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
     const current = await offlineDb.outboxMutations.get(record.id!)
 
-    if (current && current.revision === record.revision) {
-      await offlineDb.outboxMutations.delete(record.id!)
+    // Another tab may already have completed this creation.
+    if (current?.type !== 'highlights.create')
+      return
 
-      return { deleted: false }
-    }
-
-    if (!current) {
-      const now = Date.now()
-      await offlineDb.outboxMutations.add({
-        scope: record.scope,
+    if (current.createCancelled) {
+      await offlineDb.outboxMutations.update(record.id!, {
         type: 'highlights.delete',
         dedupeKey: `highlights.delete:${created.id}`,
         payload: { id: created.id },
         status: 'pending',
         attempts: 0,
         nextRetryAt: 0,
-        createdAt: now,
-        updatedAt: now,
+        revision: (current.revision ?? 0) + 1,
       })
 
-      return { deleted: true }
+      return
     }
 
     const { data: edits } = current.payload as HighlightCreatePayload
+
+    // A retry can return the original response even if the queued draft was edited.
+    if (matchesHighlightEdits(created, edits)) {
+      await offlineDb.outboxMutations.delete(record.id!)
+
+      return { edits: undefined }
+    }
+
     await offlineDb.outboxMutations.update(record.id!, {
       type: 'highlights.update',
       dedupeKey: `highlights.update:${created.id}`,
@@ -223,15 +232,16 @@ async function completeHighlightCreation(record: OutboxMutationRecord, payload: 
         id: created.id,
         data: { color: edits.color, note: edits.note, translation: edits.translation },
       },
+      status: 'pending',
       attempts: 0,
       nextRetryAt: 0,
       revision: (current.revision ?? 0) + 1,
     })
 
-    return { deleted: false, edits }
+    return { edits }
   })
 
-  if (!followup.deleted && getCacheScope() === record.scope) {
+  if (followup && getCacheScope() === record.scope) {
     await reconcileCreatedHighlightInCache(
       payload.data.bookId,
       payload.tempId,
@@ -363,7 +373,10 @@ async function canProcessRecord(record: OutboxMutationRecord, now: number): Prom
     return false
   }
 
-  const isCurrent = await matchingRevision(record).count()
+  const revision = matchingRevision(record)
+  const isCurrent = record.type === 'highlights.create' && !record.createStarted
+    ? await revision.modify({ createStarted: true })
+    : await revision.count()
 
   return isCurrent > 0 && getCacheScope() === record.scope && !isEffectivelyOffline()
 }
@@ -453,7 +466,11 @@ async function flush(): Promise<OutboxFlushResult> {
     return activeFlushPromise
 
   clearRetryTimer()
-  activeFlushPromise = runFlush(scope).then(async (result) => {
+  const run = () => runFlush(scope)
+  const task = navigator.locks?.request
+    ? navigator.locks.request(`insight-book-outbox:${scope}`, run)
+    : run()
+  activeFlushPromise = task.then(async (result) => {
     await scheduleNextFlush(scope, flush)
 
     return result
@@ -592,13 +609,16 @@ export const outboxService = {
       return
 
     if (id < 0) {
-      const existingCreate = await offlineDb.outboxMutations
-        .where('[scope+dedupeKey]')
-        .equals([scope, `highlights.create:${id}`])
-        .filter(item => item.status === 'pending')
-        .first()
+      await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
+        const existingCreate = await offlineDb.outboxMutations
+          .where('[scope+dedupeKey]')
+          .equals([scope, `highlights.create:${id}`])
+          .filter(item => item.status === 'pending' && !item.createCancelled)
+          .first()
 
-      if (existingCreate?.id !== undefined) {
+        if (existingCreate?.id === undefined)
+          return
+
         const prev = existingCreate.payload as HighlightCreatePayload
         await offlineDb.outboxMutations.update(existingCreate.id, {
           payload: cloneForStorage({
@@ -613,9 +633,9 @@ export const outboxService = {
           updatedAt: Date.now(),
           revision: (existingCreate.revision ?? 0) + 1,
         })
+      })
 
-        return
-      }
+      return
     }
 
     const dedupeKey = `highlights.update:${id}`
@@ -642,7 +662,29 @@ export const outboxService = {
       return
 
     if (id < 0) {
-      await deletePendingByDedupeKey(scope, `highlights.create:${id}`)
+      await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
+        const row = await offlineDb.outboxMutations
+          .where('[scope+dedupeKey]')
+          .equals([scope, `highlights.create:${id}`])
+          .first()
+
+        if (row?.id === undefined)
+          return
+
+        if (row.createStarted || row.attempts > 0) {
+          await offlineDb.outboxMutations.update(row.id, {
+            createCancelled: true,
+            status: 'pending',
+            attempts: 0,
+            nextRetryAt: 0,
+            revision: (row.revision ?? 0) + 1,
+          })
+        }
+        else {
+          await offlineDb.outboxMutations.delete(row.id)
+        }
+      })
+      await refreshPendingCountForScope(scope)
 
       return
     }

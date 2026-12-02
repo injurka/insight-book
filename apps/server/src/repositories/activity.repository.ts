@@ -1,4 +1,5 @@
 import type { SQL } from 'drizzle-orm'
+import type { DatabaseExecutor } from '../db'
 import type { IActivityRepository } from './interfaces'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { db } from '../db'
@@ -115,21 +116,24 @@ export class ActivityRepository implements IActivityRepository {
     return await db.query.users.findFirst({ where: eq(schema.users.id, userId) })
   }
 
-  async incrementActivity(userId: number, field: 'wordsAdded' | 'wordsReviewed' | 'pagesRead', increment: number = 1) {
+  async incrementActivity(
+    userId: number,
+    field: 'wordsAdded' | 'wordsReviewed' | 'pagesRead',
+    increment: number = 1,
+    database: DatabaseExecutor = db,
+  ) {
     const now = new Date()
     const today = now.toISOString().split('T')[0]
 
-    await Promise.all([
-      db.insert(schema.dailyActivity)
-        .values({ userId, date: today, [field]: increment })
-        .onConflictDoUpdate({
-          target: [schema.dailyActivity.userId, schema.dailyActivity.date],
-          set: { [field]: sql`${schema.dailyActivity[field]} + ${increment}` },
-        }),
-      db.update(schema.users)
-        .set({ lastActiveAt: now.toISOString() })
-        .where(eq(schema.users.id, userId)),
-    ])
+    await database.insert(schema.dailyActivity)
+      .values({ userId, date: today, [field]: increment })
+      .onConflictDoUpdate({
+        target: [schema.dailyActivity.userId, schema.dailyActivity.date],
+        set: { [field]: sql`${schema.dailyActivity[field]} + ${increment}` },
+      })
+    await database.update(schema.users)
+      .set({ lastActiveAt: now.toISOString() })
+      .where(eq(schema.users.id, userId))
   }
 
   async recordHeartbeat(userId: number, deltaSeconds: number, section: ActivitySection = 'other') {

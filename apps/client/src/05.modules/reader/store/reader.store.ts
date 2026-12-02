@@ -323,6 +323,7 @@ export const useReaderStore = defineStore('reader', () => {
       return
 
     currentPage.value = page
+    updateReadingProgress(bookId, pageNum)
 
     trackEvent('page_loaded', { bookId, pageNum, type: page?.type })
     triggerAutoAnalysis(settingsStore, analysisStore)
@@ -332,13 +333,12 @@ export const useReaderStore = defineStore('reader', () => {
     return error instanceof Error && error.name === 'AbortError'
   }
 
-  function revertFailedPageLoad(bookId: number, prevPageNum: number) {
+  function revertFailedPageLoad(prevPageNum: number) {
     const toastStore = useToastStore()
 
     pageDictionaryController?.abort()
     pageDictionaryController = null
     targetPageNum.value = prevPageNum
-    updateReadingProgress(bookId, prevPageNum)
     toastStore.error(i18n.global.t('dictionary.pageOfflineError'))
   }
 
@@ -346,17 +346,15 @@ export const useReaderStore = defineStore('reader', () => {
     const analysisStore = useAnalysisStore()
 
     const seq = ++loadPageSeq
-    const prevPageNum = targetPageNum.value || currentBook.value?.currentPage || 1
+    const prevPageNum = currentPage.value?.pageNum ?? targetPageNum.value ?? 1
+    const prevDictionary = currentPageDictionary.value
 
     targetPageNum.value = pageNum
-    currentPage.value = null
 
     resetAnalysisState(analysisStore)
 
     if (currentToc.value.length === 0 || lastTocBookId !== bookId)
       fetchToc(bookId).catch(() => { })
-
-    updateReadingProgress(bookId, pageNum)
 
     currentPageDictionary.value = {}
     isPageLoading.value = true
@@ -368,8 +366,10 @@ export const useReaderStore = defineStore('reader', () => {
       if (isAbortError(e))
         return
 
-      if (seq === loadPageSeq)
-        revertFailedPageLoad(bookId, prevPageNum)
+      if (seq === loadPageSeq) {
+        currentPageDictionary.value = prevDictionary
+        revertFailedPageLoad(prevPageNum)
+      }
 
       throw e
     }

@@ -1,4 +1,5 @@
 import type { SQL } from 'drizzle-orm'
+import type { DatabaseExecutor } from '../db'
 import type { UserDictItem } from '../types'
 import type { DictionaryPageOptions } from '../types/dictionary-page'
 import type { IDictionaryRepository } from './interfaces'
@@ -24,8 +25,13 @@ export class DictionaryRepository implements IDictionaryRepository {
     })
   }
 
-  async getDefaultDeck(userId: number, language: string, targetLang: string) {
-    return await db.query.dictDecks.findFirst({
+  async getDefaultDeck(
+    userId: number,
+    language: string,
+    targetLang: string,
+    database: DatabaseExecutor = db,
+  ) {
+    return await database.query.dictDecks.findFirst({
       where: and(eq(schema.dictDecks.userId, userId), eq(schema.dictDecks.language, language), eq(schema.dictDecks.targetLanguage, targetLang)),
     })
   }
@@ -35,8 +41,9 @@ export class DictionaryRepository implements IDictionaryRepository {
     name: string,
     language: string,
     targetLang: string,
+    database: DatabaseExecutor = db,
   ) {
-    const [newDeck] = await db.insert(schema.dictDecks).values({
+    const [newDeck] = await database.insert(schema.dictDecks).values({
       userId,
       name,
       language,
@@ -165,8 +172,8 @@ export class DictionaryRepository implements IDictionaryRepository {
     } as unknown as UserDictItem
   }
 
-  async getWordById(wordId: number, userId: number) {
-    return await db.query.userDictionary.findFirst({
+  async getWordById(wordId: number, userId: number, database: DatabaseExecutor = db) {
+    return await database.query.userDictionary.findFirst({
       where: and(eq(schema.userDictionary.id, wordId), eq(schema.userDictionary.userId, userId)),
     })
   }
@@ -184,10 +191,10 @@ export class DictionaryRepository implements IDictionaryRepository {
     grammarNote?: string | null
     vocabularyNote?: string | null
     deckIds: number[]
-  }) {
+  }, database: DatabaseExecutor = db) {
     const emptyCard = createEmptyCard()
 
-    const [upserted] = await db.insert(schema.userDictionary).values({
+    const [upserted] = await database.insert(schema.userDictionary).values({
       userId: data.userId,
       word: data.word,
       transcription: data.transcription,
@@ -228,13 +235,13 @@ export class DictionaryRepository implements IDictionaryRepository {
     if (upserted) {
       const uniqueDeckIds = Array.from(new Set(data.deckIds))
       const ownedDeckIds = uniqueDeckIds.length > 0
-        ? (await db.select({ id: schema.dictDecks.id })
+        ? (await database.select({ id: schema.dictDecks.id })
             .from(schema.dictDecks)
             .where(and(eq(schema.dictDecks.userId, data.userId), inArray(schema.dictDecks.id, uniqueDeckIds))))
             .map(d => d.id)
         : []
 
-      await db.transaction(async (tx) => {
+      await database.transaction(async (tx) => {
         await tx.delete(schema.wordToDeck).where(eq(schema.wordToDeck.wordId, upserted.id))
 
         if (ownedDeckIds.length > 0) {
@@ -255,8 +262,9 @@ export class DictionaryRepository implements IDictionaryRepository {
     wordId: number,
     contextSentence: string,
     contextBookId?: number,
+    database: DatabaseExecutor = db,
   ) {
-    await db.insert(schema.wordEncounters).values({
+    await database.insert(schema.wordEncounters).values({
       userId,
       wordId,
       bookId: contextBookId || null,
@@ -411,8 +419,8 @@ export class DictionaryRepository implements IDictionaryRepository {
     })
   }
 
-  async updateWordSrs(wordId: number, data: Partial<typeof schema.userDictionary.$inferInsert>) {
-    await db.update(schema.userDictionary).set(data).where(eq(schema.userDictionary.id, wordId))
+  async updateWordSrs(wordId: number, data: Partial<typeof schema.userDictionary.$inferInsert>, database: DatabaseExecutor = db) {
+    await database.update(schema.userDictionary).set(data).where(eq(schema.userDictionary.id, wordId))
   }
 
   async bulkDeleteWords(userId: number, wordIds: number[]) {

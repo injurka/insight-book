@@ -54,7 +54,8 @@ export class DefaultHighlightsRepository implements IHighlightsRepository {
 
   async create(data: Parameters<IHighlightsRepository['create']>[0]): Promise<Highlight> {
     const queueOfflineCreate = async (): Promise<Highlight> => {
-      const tempId = -Date.now()
+      const [high, low] = crypto.getRandomValues(new Uint32Array(2))
+      const tempId = -(high * 0x100000 + (low >>> 12) + 1)
       const auth = getAuthContext()
       await outboxService.enqueueHighlightCreate(tempId, data)
 

@@ -1,3 +1,4 @@
+import type { DatabaseExecutor } from '../db'
 import type { IDictionaryRepository } from '../repositories/interfaces'
 import type { LlmConfig, PageDictEntry, UserDictItem } from '../types'
 import type { DictionaryPageOptions } from '../types/dictionary-page'
@@ -157,14 +158,24 @@ export class DictionaryService {
     return entry
   }
 
-  async upsertToUserDictionary(item: Partial<UserDictItem> & { contextSentence?: string, contextBookId?: number }, userId: number, targetLang: string) {
+  async upsertToUserDictionary(
+    item: Partial<UserDictItem> & { contextSentence?: string, contextBookId?: number },
+    userId: number,
+    targetLang: string,
+    database?: DatabaseExecutor,
+  ) {
     if (item.language === targetLang)
       return
 
     let deckIds = item.deckIds || []
 
     if (deckIds.length === 0) {
-      let defaultDeck = await this.dictRepo.getDefaultDeck(userId, item.language || 'en', targetLang)
+      let defaultDeck = await this.dictRepo.getDefaultDeck(
+        userId,
+        item.language || 'en',
+        targetLang,
+        database,
+      )
 
       if (!defaultDeck) {
         const deckName = targetLang === 'ru' ? 'Основная колода' : (targetLang === 'zh' ? '默认词库' : 'Main deck')
@@ -173,6 +184,7 @@ export class DictionaryService {
           deckName,
           item.language || 'en',
           targetLang,
+          database,
         )
       }
 
@@ -192,13 +204,13 @@ export class DictionaryService {
       grammarNote: item.grammarNote,
       vocabularyNote: item.vocabularyNote,
       deckIds,
-    })
+    }, database)
 
     if (item.contextSentence) {
       let verifiedBookId: number | undefined
 
       if (item.contextBookId) {
-        const book = await bookRepository.findFirstBook(item.contextBookId)
+        const book = await bookRepository.findFirstBook(item.contextBookId, database)
 
         if (book && (book.userId === userId || book.isPublic)) {
           verifiedBookId = book.id
@@ -210,10 +222,16 @@ export class DictionaryService {
         upserted.id,
         item.contextSentence,
         verifiedBookId,
+        database,
       )
     }
 
-    await activityService.trackActivity(userId, 'wordsAdded', 1)
+    await activityService.trackActivity(
+      userId,
+      'wordsAdded',
+      1,
+      database,
+    )
   }
 
   async removeFromUserDictionary(
@@ -264,8 +282,13 @@ export class DictionaryService {
     )
   }
 
-  async processSrsReview(wordId: number, userId: number, grade: number) {
-    const word = await this.dictRepo.getWordById(wordId, userId)
+  async processSrsReview(
+    wordId: number,
+    userId: number,
+    grade: number,
+    database?: DatabaseExecutor,
+  ) {
+    const word = await this.dictRepo.getWordById(wordId, userId, database)
 
     if (!word)
       throw new Error('Word not found')
@@ -313,9 +336,14 @@ export class DictionaryService {
       lastReview: recordLog.card.last_review?.toISOString() || null,
       learningSteps: recordLog.card.learning_steps ?? 0,
       updatedAt: new Date().toISOString(),
-    })
+    }, database)
 
-    await activityService.trackActivity(userId, 'wordsReviewed', 1)
+    await activityService.trackActivity(
+      userId,
+      'wordsReviewed',
+      1,
+      database,
+    )
   }
 
   async bulkDeleteDict(userId: number, wordIds: number[]) {

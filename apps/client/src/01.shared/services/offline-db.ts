@@ -13,6 +13,7 @@ import type {
 import type { DictionaryPage } from '../types/schemas/dictionary.schema'
 import type { TtsCacheMetadata } from '../types/schemas/tts.schema'
 import Dexie from 'dexie'
+import { migrateLegacyOfflineCache } from './offline-legacy-migration'
 
 export interface BooksListRecord {
   scope: string
@@ -200,6 +201,8 @@ export interface OutboxMutationRecord {
   attempts: number
   nextRetryAt: number
   revision?: number
+  createStarted?: boolean
+  createCancelled?: boolean
   lastError?: string
   createdAt: number
   updatedAt: number
@@ -220,6 +223,12 @@ export interface CachedPluginRecord {
   updatedAt: number
 }
 
+interface CacheImportState {
+  name: string
+  lastKey?: string
+  complete: boolean
+}
+
 export class InsightBookOfflineDB extends Dexie {
   booksList!: Table<BooksListRecord, string>
   books!: Table<BookInfoRecord, [string, number]>
@@ -236,6 +245,7 @@ export class InsightBookOfflineDB extends Dexie {
   outboxMutations!: EntityTable<OutboxMutationRecord, 'id'>
   customFonts!: Table<CustomFontRecord, string>
   cachedPlugins!: Table<CachedPluginRecord, string>
+  cacheImports!: Table<CacheImportState, string>
 
   constructor(name = 'InsightBookOfflineV2') {
     super(name)
@@ -256,6 +266,10 @@ export class InsightBookOfflineDB extends Dexie {
       customFonts: 'family',
       cachedPlugins: 'key, pluginId',
     })
+    this.version(2).stores({ cacheImports: 'name' })
+    // The ready event provides a connection that can transact while other callers wait for open().
+    this.on('ready', database => migrateLegacyOfflineCache(database as InsightBookOfflineDB, { estimateValueBytes, extractTtsBookId })
+      .catch(error => console.warn('[OfflineService] Could not finish importing legacy IndexedDB', error)))
   }
 }
 

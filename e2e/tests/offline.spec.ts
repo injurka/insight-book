@@ -1,4 +1,4 @@
-import { expect, loginAsAdmin, test } from '../fixtures'
+import { expect, openAsAdmin, test } from '../fixtures'
 import { OMEGA_BOOK, uploadEpubViaApi, ZETA_BOOK } from '../offline.helpers'
 
 /**
@@ -14,7 +14,7 @@ import { OMEGA_BOOK, uploadEpubViaApi, ZETA_BOOK } from '../offline.helpers'
  *
  * Выбран вариант (б): оффлайн проверяется на уровне данных — после
  * кэширования книги (book-sync-modal) контент сохраняется в локальные
- * репозитории (localforage/offlineService), и при `context.setOffline(true)`
+ * репозитории (Dexie/offlineService), и при `context.setOffline(true)`
  * книга открывается из кэша через SPA-навигацию БЕЗ перезагрузки страницы.
  * Это покрывает пользовательский сценарий «ушёл в оффлайн с уже открытым
  * приложением» — именно так оффлайн реализован на уровне данных
@@ -26,7 +26,7 @@ import { OMEGA_BOOK, uploadEpubViaApi, ZETA_BOOK } from '../offline.helpers'
  */
 test.describe('offline', () => {
   test('закэшированная книга читается в оффлайне из локального кэша', async ({ page, context }) => {
-    await loginAsAdmin(page)
+    await openAsAdmin(page)
     await page.waitForURL(url => new URL(url).pathname === '/')
 
     // Загружаем тестовую книгу через API
@@ -40,8 +40,8 @@ test.describe('offline', () => {
     await card.click()
     await expect(page).toHaveURL(new RegExp(`/book/${book.id}$`))
 
-    // Кэшируем книгу: «Кэшировать / Анализ» → «Начать»
-    await page.getByRole('button', { name: 'Кэшировать / Анализ' }).click()
+    // Кэшируем книгу: «Кэшировать» → «Начать»
+    await page.getByRole('button', { name: 'Кэшировать', exact: true }).click()
     await page.getByRole('button', { name: 'Начать', exact: true }).click()
 
     // Ждём завершения синка
@@ -79,7 +79,7 @@ test.describe('offline', () => {
   })
 
   test('некэшированная страница в оффлайне показывает ошибку, а не контент', async ({ page, context }) => {
-    await loginAsAdmin(page)
+    await openAsAdmin(page)
     await page.waitForURL(url => new URL(url).pathname === '/')
 
     // Книга из 2 страниц (контент > PAGE_SIZE_CHARS на сервере)
@@ -104,6 +104,7 @@ test.describe('offline', () => {
     // (рядом может быть и общий тост «Проверьте подключение к интернету»)
     await expect(page.locator('.kit-toast-item--error', { hasText: 'Эта страница недоступна в оффлайн-режиме' }))
       .toBeVisible({ timeout: 15_000 })
-    await expect(page.locator('.reader-content').first()).not.toContainText(OMEGA_BOOK.markerPage2!)
+    await expect(page.locator('.reader-content').first()).toContainText(OMEGA_BOOK.marker)
+    await expect(page.getByText(OMEGA_BOOK.markerPage2!, { exact: false })).toHaveCount(0)
   })
 })

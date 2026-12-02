@@ -217,6 +217,69 @@ describe('outboxService', () => {
     expect(apiMocks.highlights.update).toHaveBeenCalledExactlyOnceWith(99, expect.objectContaining({ color: 'blue' }))
   })
 
+  it('keeps a creation when two tabs receive the same successful response without Web Locks', async () => {
+    vi.resetModules()
+    const { outboxService: otherOutbox } = await import('./outbox.service')
+    let releaseResponse!: () => void
+    const bothRequestsWaiting = new Promise<void>((resolve) => {
+      releaseResponse = resolve
+    })
+    const response = {
+      id: 99,
+      userId: 1,
+      bookId: 5,
+      text: 'Quote',
+      color: 'yellow',
+      pageNum: 2,
+      createdAt: '2026-01-01',
+    }
+
+    apiMocks.highlights.create.mockImplementation(async () => {
+      if (apiMocks.highlights.create.mock.calls.length === 2)
+        releaseResponse()
+
+      await bothRequestsWaiting
+
+      return response
+    })
+    apiMocks.highlights.delete.mockResolvedValue({ success: true })
+    await outboxService.enqueueHighlightCreate(-10, { bookId: 5, text: 'Quote', color: 'yellow', pageNum: 2 })
+
+    try {
+      await Promise.all([outboxService.flush(), otherOutbox.flush()])
+      await outboxService.flush()
+
+      expect(apiMocks.highlights.create).toHaveBeenCalledTimes(2)
+      expect(apiMocks.highlights.create.mock.calls[0][1]).toEqual(apiMocks.highlights.create.mock.calls[1][1])
+      expect(apiMocks.highlights.delete).not.toHaveBeenCalled()
+    }
+    finally {
+      otherOutbox.resetRuntimeState()
+    }
+  })
+
+  it('deletes only when a started creation was actually cancelled', async () => {
+    await outboxService.enqueueHighlightCreate(-10, { bookId: 5, text: 'Quote', color: 'yellow', pageNum: 2 })
+    apiMocks.highlights.create.mockImplementationOnce(async () => {
+      await outboxService.enqueueHighlightDelete(-10)
+
+      return {
+        id: 99,
+        userId: 1,
+        bookId: 5,
+        text: 'Quote',
+        color: 'yellow',
+        pageNum: 2,
+        createdAt: '2026-01-01',
+      }
+    })
+    apiMocks.highlights.delete.mockResolvedValueOnce({ success: true })
+
+    expect((await outboxService.flush()).remaining).toBe(1)
+    expect((await outboxService.flush()).remaining).toBe(0)
+    expect(apiMocks.highlights.delete).toHaveBeenCalledExactlyOnceWith(99)
+  })
+
   it('isolates outbox mutations by user scope and respects forced offline mode', async () => {
     await outboxService.enqueueBookProgress(1, { currentPage: 3 })
 

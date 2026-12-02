@@ -1,3 +1,4 @@
+import type { DatabaseExecutor } from '../db'
 import type { ActivitySection } from '../repositories/activity.repository'
 import type { IActivityRepository, IUserRepository } from '../repositories/interfaces'
 import { getAiConfig } from '~/utils/ai-config'
@@ -121,8 +122,18 @@ export class ActivityService {
     return { stats, daily, totalCost: isAdmin ? totalCost : null }
   }
 
-  async trackActivity(userId: number, field: 'wordsAdded' | 'wordsReviewed' | 'pagesRead', increment: number = 1) {
-    await this.activityRepo.incrementActivity(userId, field, increment)
+  async trackActivity(
+    userId: number,
+    field: 'wordsAdded' | 'wordsReviewed' | 'pagesRead',
+    increment: number = 1,
+    database?: DatabaseExecutor,
+  ) {
+    await this.activityRepo.incrementActivity(
+      userId,
+      field,
+      increment,
+      database,
+    )
   }
 
   async recordHeartbeat(userId: number, seconds: number, section: ActivitySection = 'other') {

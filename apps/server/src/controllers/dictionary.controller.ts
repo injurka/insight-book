@@ -128,13 +128,18 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     }),
   })
   .post('/', async ({ userId, body, query, request }) => {
-    return withIdempotency({ userId, request, method: 'POST', path: '/api/dictionary' }, async () => {
+    return withIdempotency({ userId, request, method: 'POST', path: '/api/dictionary' }, async (database) => {
       const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
       const lang = body.language ? normalizeLanguageCode(body.language) : undefined
-      await dictionaryService.upsertToUserDictionary({
-        ...body,
-        language: lang,
-      }, userId, targetLang)
+      await dictionaryService.upsertToUserDictionary(
+        {
+          ...body,
+          language: lang,
+        },
+        userId,
+        targetLang,
+        database,
+      )
 
       return { success: true }
     })
@@ -372,8 +377,13 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     }),
   })
   .post('/review', async ({ userId, body, request }) => {
-    return withIdempotency({ userId, request, method: 'POST', path: '/api/dictionary/review' }, async () => {
-      await dictionaryService.processSrsReview(body.wordId, userId, body.grade)
+    return withIdempotency({ userId, request, method: 'POST', path: '/api/dictionary/review' }, async (database) => {
+      await dictionaryService.processSrsReview(
+        body.wordId,
+        userId,
+        body.grade,
+        database,
+      )
 
       return { success: true }
     })

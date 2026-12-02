@@ -1,3 +1,4 @@
+import type { DatabaseExecutor } from '../db'
 import type { IHighlightRepository } from '../repositories/interfaces'
 import type { LlmAnalysis } from '../types'
 import { ERROR_CODES } from '../constants/error-codes'
@@ -20,8 +21,8 @@ export class HighlightService {
     chapter?: string | null
     pageNum: number
     analysisData?: LlmAnalysis | null
-  }) {
-    const book = await bookRepository.findFirstBook(body.bookId)
+  }, database?: DatabaseExecutor) {
+    const book = await bookRepository.findFirstBook(body.bookId, database)
 
     if (!book || (book.userId !== userId && !book.isPublic)) {
       throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
@@ -37,7 +38,7 @@ export class HighlightService {
       chapter: body.chapter,
       pageNum: body.pageNum,
       analysisData: body.analysisData,
-    })
+    }, database)
   }
 
   async updateHighlight(id: number, userId: number, body: {

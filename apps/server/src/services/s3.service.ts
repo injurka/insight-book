@@ -143,7 +143,7 @@ class S3Service {
     }
   }
 
-  async listFilesInFolder(prefix: string): Promise<string[]> {
+  async listFilesInFolder(prefix: string, options?: { strict?: boolean }): Promise<string[]> {
     try {
       let isTruncated = true
       let continuationToken: string | undefined
@@ -166,6 +166,9 @@ class S3Service {
       return allKeys
     }
     catch (error) {
+      if (options?.strict)
+        throw error
+
       logger.error(error, `S3 ListFilesInFolder Error for prefix ${prefix}:`)
 
       return []

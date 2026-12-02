@@ -10,7 +10,7 @@ export interface IStorageService {
   deleteFolder: (prefix: string) => Promise<void>
   getFile: (key: string) => Promise<{ buffer: Uint8Array, contentType: string } | null>
   listDumpFolders: (prefix: string) => Promise<string[]>
-  listFilesInFolder: (prefix: string) => Promise<string[]>
+  listFilesInFolder: (prefix: string, options?: { strict?: boolean }) => Promise<string[]>
 }
 
 export function resolveSafeStoragePath(rootDir: string, key: string): string {
@@ -169,7 +169,7 @@ export class LocalStorageService implements IStorageService {
     }
   }
 
-  async listFilesInFolder(prefix: string): Promise<string[]> {
+  async listFilesInFolder(prefix: string, options?: { strict?: boolean }): Promise<string[]> {
     const cleanPrefix = prefix.replace(/\/+$/, '')
     const fullPath = resolveSafeStoragePath(this.rootPath, cleanPrefix)
     const results: string[] = []
@@ -200,7 +200,12 @@ export class LocalStorageService implements IStorageService {
 
       return results
     }
-    catch {
+    catch (error) {
+      const fsError = error as NodeJS.ErrnoException & { path?: string }
+
+      if (options?.strict && !(fsError.code === 'ENOENT' && fsError.path === fullPath))
+        throw error
+
       return []
     }
   }
@@ -235,8 +240,8 @@ class S3StorageAdapter implements IStorageService {
     return await this.s3.listDumpFolders(prefix)
   }
 
-  async listFilesInFolder(prefix: string): Promise<string[]> {
-    return await this.s3.listFilesInFolder(prefix)
+  async listFilesInFolder(prefix: string, options?: { strict?: boolean }): Promise<string[]> {
+    return await this.s3.listFilesInFolder(prefix, options)
   }
 }
 

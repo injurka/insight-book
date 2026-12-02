@@ -3,6 +3,33 @@ import { test as base } from '@playwright/test'
 
 export const ADMIN_CREDENTIALS = { login: 'admin', password: 'admin' }
 
+let adminToken: string | undefined
+
+export async function openAsAdmin(page: Page) {
+  if (!adminToken) {
+    const login = await page.request.post('/api/auth/login', { data: ADMIN_CREDENTIALS })
+    if (!login.ok())
+      throw new Error(`E2E admin login failed (${login.status()})`)
+
+    const response = await login.json() as { token: string }
+    adminToken = response.token
+  }
+
+  const session = await page.request.post('/api/auth/session/upgrade', {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  })
+  if (!session.ok())
+    throw new Error(`E2E admin session setup failed (${session.status()})`)
+
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('insight_e2e_session_initialized')) {
+      localStorage.setItem('insight_auth_active', '1')
+      sessionStorage.setItem('insight_e2e_session_initialized', '1')
+    }
+  })
+  await page.goto('/')
+}
+
 /**
  * Базовый test с подготовленным контекстом:
  * - пропускает онбординг (router guard редиректит на /onboarding без этого флага).
