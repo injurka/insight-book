@@ -146,7 +146,7 @@ export const useLibraryStore = defineStore('library', () => {
       publicLimit.value = res.limit
       await attachCachedCovers(publicBooks.value)
     }
-  })
+  }, { immediate: true })
 
   async function fetchPublicBooks(
     page: number,

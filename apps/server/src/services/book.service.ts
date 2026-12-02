@@ -19,6 +19,18 @@ import { generateTts } from './llm.service'
 import { recognizeMangaPage } from './ocr.service'
 import { storageService } from './storage.service'
 
+function parseJsonField<T>(value: unknown, fallback: T): T {
+  if (typeof value !== 'string')
+    return (value as T) ?? fallback
+
+  try {
+    return JSON.parse(value) as T
+  }
+  catch {
+    return fallback
+  }
+}
+
 export class BookService {
   constructor(private bookRepo: IBookRepository = bookRepository) { }
   async getPublicBooks(
@@ -38,9 +50,23 @@ export class BookService {
     const llmCounts = await this.bookRepo.getLlmCounts(bookIds, targetLang)
     const countMap = new Map(llmCounts.map((r: { bookId: number, count: number }) => [r.bookId, r.count]))
 
-    const data = rows.map((r: { book: { id: number, [key: string]: unknown }, stats?: { tags?: string | null, [key: string]: unknown } | null }) => ({
+    const data = rows.map((r: {
+      book: { id: number, [key: string]: unknown }
+      stats?: { tags?: string | null, posDistribution?: unknown, topWords?: unknown, [key: string]: unknown } | null
+    }) => ({
       ...r.book,
-      stats: r.stats ? { ...r.stats, tags: JSON.parse(r.stats.tags || '[]') } : null,
+      stats: r.stats
+        ? {
+            ...r.stats,
+            tags: parseJsonField<string[]>(r.stats.tags, []),
+            ...(r.stats.posDistribution !== undefined
+              ? { posDistribution: parseJsonField(r.stats.posDistribution, null) }
+              : {}),
+            ...(r.stats.topWords !== undefined
+              ? { topWords: parseJsonField(r.stats.topWords, null) }
+              : {}),
+          }
+        : null,
       currentPage: null,
       status: 'reading',
       isFavorite: false,

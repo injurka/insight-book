@@ -7,6 +7,7 @@ import {
   CreateHighlightRequestSchema,
   LlmAnalysisSchema,
   PagePayloadSchema,
+  PublicBooksResponseSchema,
   UpdateBookSchema,
   UpdateHighlightRequestSchema,
 } from './index'
@@ -113,5 +114,64 @@ describe('@injurka/insight-book-contracts', () => {
     expect(() => applyAcl(AdminLoginResponseSchema, {
       user: { id: 1, username: 'root', role: 'admin' },
     }, 'test.missingToken')).toThrow('[ACL Error] Contract mismatch in test.missingToken')
+  })
+
+  it('parses public books response even when stats contain JSON-encoded posDistribution/topWords or omit them', () => {
+    const parsed = applyAcl(PublicBooksResponseSchema, {
+      data: [
+        {
+          id: 74,
+          userId: 1,
+          type: 'fb2',
+          title: 'Sample Public Book',
+          author: null,
+          coverUrl: null,
+          filePath: 'books/sample.fb2',
+          language: 'en',
+          totalPages: 42,
+          currentPage: null,
+          createdAt: '2026-12-02 20:00:00',
+          stats: {
+            bookId: 74,
+            description: 'Desc',
+            difficulty: 'B1',
+            tags: ['fiction'],
+            totalChars: 12000,
+            uniqueChars: 400,
+            posDistribution: '{"NOUN":120,"VERB":80}',
+            topWords: '{"nouns":[{"word":"book","pos":"NOUN","count":15}],"verbs":[],"adjs":[],"properNouns":[],"rareWords":[]}',
+            lexicalDiversity: 52,
+          },
+        },
+        {
+          id: 75,
+          userId: 1,
+          type: 'epub',
+          title: 'Lightweight Catalog Book',
+          author: 'Author',
+          coverUrl: null,
+          filePath: 'books/light.epub',
+          language: 'zh',
+          totalPages: 10,
+          currentPage: null,
+          createdAt: '2026-12-02 20:00:00',
+          stats: {
+            bookId: 75,
+            description: null,
+            difficulty: null,
+            tags: ['classic'],
+            totalChars: 1000,
+            uniqueChars: 200,
+          },
+        },
+      ],
+      total: 2,
+      page: 1,
+      limit: 20,
+    }, 'book.getPublic()')
+
+    expect(parsed.data).toHaveLength(2)
+    expect(parsed.data[0].stats?.posDistribution).toEqual({ NOUN: 120, VERB: 80 })
+    expect(parsed.data[1].stats?.posDistribution).toBeUndefined()
   })
 })

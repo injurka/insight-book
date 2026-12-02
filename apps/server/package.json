@@ -25,7 +25,7 @@
     "--------------------------------< LINT & FORMAT >---------------------------------": "",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "test": "DB_PATH=:memory: bun test src",
+    "test": "AUTH_MODE=multi DB_PATH=:memory: bun test src",
     "typecheck": "bunx tsc --noEmit"
   },
   "dependencies": {

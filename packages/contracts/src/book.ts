@@ -38,17 +38,29 @@ export const LexicalDataGroupSchema = z.object({
   }).optional(),
 })
 
+function parseJsonString(val: unknown): unknown {
+  if (typeof val !== 'string')
+    return val
+
+  try {
+    return JSON.parse(val)
+  }
+  catch {
+    return null
+  }
+}
+
 export const BookStatsSchema = z.object({
   bookId: z.number(),
   description: z.string().nullable().transform(v => v ?? ''),
   difficulty: z.string().nullable().transform(v => v ?? ''),
-  tags: z.array(z.string()).catch([]).default([]),
+  tags: z.preprocess(val => (typeof val === 'string' ? parseJsonString(val) : val), z.array(z.string()).catch([])).default([]),
   totalChars: z.number().nullable().transform(v => v ?? 0),
   uniqueChars: z.number().nullable().transform(v => v ?? 0),
   totalSentences: z.number().nullable().transform(v => v ?? undefined).optional(),
   totalWords: z.number().nullable().transform(v => v ?? undefined).optional(),
-  posDistribution: z.record(z.string(), z.number()).nullable().optional(),
-  topWords: z.union([z.array(LexicalWordDataSchema), LexicalDataGroupSchema]).nullable().optional(),
+  posDistribution: z.preprocess(parseJsonString, z.record(z.string(), z.number()).nullable().catch(null)).optional(),
+  topWords: z.preprocess(parseJsonString, z.union([z.array(LexicalWordDataSchema), LexicalDataGroupSchema]).nullable().catch(null)).optional(),
   lexicalDiversity: z.number().nullable().optional(),
 })
 

@@ -28,12 +28,13 @@ export class BookRepository implements IBookRepository {
   }
 
   async getPublicBooksBaseQuery(page: number, limit: number, conditions: (SQL | undefined)[]) {
-    // Не тащим тяжёлый toc в ответ каталога — он нужен только в /api/books/:id/info
+    // Не тащим тяжёлые toc, posDistribution и topWords в ответ каталога — они нужны только в /api/books/:id/info
     const { toc: _toc, ...bookColumns } = schema.books
+    const { posDistribution: _posDistribution, topWords: _topWords, ...statsColumns } = schema.bookStats
 
     return db.select({
       book: bookColumns,
-      stats: schema.bookStats,
+      stats: statsColumns,
     })
       .from(schema.books)
       .leftJoin(schema.bookStats, eq(schema.books.id, schema.bookStats.bookId))
