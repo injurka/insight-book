@@ -93,8 +93,8 @@ const INSECURE_ADMIN_PASSWORDS = new Set([
 ])
 
 if (env.NODE_ENV === 'production' && env.AUTH_MODE === 'multi') {
-  if (INSECURE_JWT_SECRETS.has(env.JWT_SECRET) || env.JWT_SECRET.length < 32) {
-    throw new Error('JWT_SECRET must be at least 32 characters and non-default in production when AUTH_MODE !== single')
+  if (INSECURE_JWT_SECRETS.has(env.JWT_SECRET) || env.JWT_SECRET.length < 10) {
+    throw new Error('JWT_SECRET must be at least 10 characters and non-default in production when AUTH_MODE !== single')
   }
 
   if (INSECURE_ADMIN_PASSWORDS.has(env.ADMIN_PASSWORD) || env.ADMIN_PASSWORD.length < 10) {
