@@ -161,7 +161,7 @@ class ApkInstallerPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun extractSigningCertificateDigests(pkgInfo: PackageInfo): Set<String> {
-        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val rawSignatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val signingInfo = pkgInfo.signingInfo ?: return emptySet()
             if (signingInfo.hasMultipleSigners()) {
                 signingInfo.apkContentsSigners
@@ -171,7 +171,8 @@ class ApkInstallerPlugin(private val activity: Activity) : Plugin(activity) {
         } else {
             @Suppress("DEPRECATION")
             pkgInfo.signatures
-        } ?: return emptySet()
+        }
+        val signatures = rawSignatures ?: return emptySet()
 
         val md = MessageDigest.getInstance("SHA-256")
         return signatures.map { sig ->
@@ -195,7 +196,7 @@ class ApkInstallerPlugin(private val activity: Activity) : Plugin(activity) {
             pm.getPackageInfo(activity.packageName, PackageManager.GET_SIGNATURES)
         }
 
-        val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val rawArchiveInfo: PackageInfo? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.getPackageArchiveInfo(
                 apk.absolutePath,
                 PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
@@ -206,7 +207,9 @@ class ApkInstallerPlugin(private val activity: Activity) : Plugin(activity) {
         } else {
             @Suppress("DEPRECATION")
             pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNATURES)
-        } ?: return "Downloaded file is not a valid Android APK package"
+        }
+        val archiveInfo = rawArchiveInfo
+            ?: return "Downloaded file is not a valid Android APK package"
 
         if (archiveInfo.packageName != activity.packageName) {
             return "APK package name mismatch (${archiveInfo.packageName})"

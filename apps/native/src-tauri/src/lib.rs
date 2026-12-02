@@ -472,6 +472,7 @@ fn set_screen_orientation(app: tauri::AppHandle, mode: Option<String>) -> Result
     }
 }
 
+#[cfg(not(target_os = "android"))]
 const KEYRING_SERVICE: &str = "ru.insightbook.app";
 const KEYRING_REFRESH_ACCOUNT: &str = "refresh_token";
 

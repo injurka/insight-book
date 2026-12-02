@@ -33,7 +33,7 @@ RUN rm -rf /app/packages/eslint-config && \
     find /app/apps/server/src /app/packages -type f \( -name '*.test.ts' -o -name '*.spec.ts' \) -delete
 
 # =================================================================
-# Stage 3: Minimal non-root runtime image
+# Stage 3: Minimal runtime image (drops privileges to UID 1000 `bun` on startup)
 # =================================================================
 FROM oven/bun:1.4.0-slim AS release
 
@@ -41,18 +41,49 @@ COPY --from=mwader/static-ffmpeg:7.1.1 /ffmpeg /usr/local/bin/ffmpeg
 
 WORKDIR /app
 
-# Create writable mount points for non-root UID 1000 (bun)
-RUN mkdir -p /db /uploads /dumps /configs && \
-    chown -R bun:bun /app /db /uploads /dumps /configs
+# Create default mount points owned by bun (UID 1000)
+RUN mkdir -p /db /database /uploads /dumps /configs && \
+    chown -R bun:bun /app /db /database /uploads /dumps /configs
 
 COPY --from=deps --chown=bun:bun /app /app
+
+COPY <<'EOF' /entrypoint.sh
+#!/bin/sh
+set -e
+
+if [ "$(id -u)" = "0" ]; then
+  for dir in \
+    "$(dirname "${DB_PATH:-/db/insight-book.sqlite}")" \
+    "$(dirname "${CATALOG_DB_PATH:-/db/catalog.sqlite}")" \
+    "${UPLOADS_PATH:-/uploads}" \
+    "${DUMPS_PATH:-/dumps}"
+  do
+    if [ -n "$dir" ] && [ "$dir" != "/" ]; then
+      mkdir -p "$dir"
+      chown -R bun:bun "$dir" 2>/dev/null || true
+    fi
+  done
+
+  if [ -n "${AI_CONFIG_PATH:-}" ] && [ -f "$AI_CONFIG_PATH" ]; then
+    chmod a+r "$AI_CONFIG_PATH" 2>/dev/null || true
+  fi
+
+  if command -v setpriv >/dev/null 2>&1; then
+    BUN_UID="$(id -u bun)"
+    BUN_GID="$(id -g bun)"
+    exec setpriv --reuid="$BUN_UID" --regid="$BUN_GID" --init-groups "$@"
+  fi
+fi
+
+exec "$@"
+EOF
+
+RUN chmod 755 /entrypoint.sh
 
 WORKDIR /app/apps/server
 
 ENV PORT=4445
 ENV NODE_ENV=production
-
-USER bun
 
 EXPOSE 4445
 
@@ -60,4 +91,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD ["bun", "-e", "const res = await fetch('http://127.0.0.1:' + (process.env.PORT || 4445) + '/health/live'); process.exit(res.ok ? 0 : 1)"]
 
 STOPSIGNAL SIGTERM
+ENTRYPOINT ["/entrypoint.sh"]
 CMD ["bun", "src/index.ts"]
