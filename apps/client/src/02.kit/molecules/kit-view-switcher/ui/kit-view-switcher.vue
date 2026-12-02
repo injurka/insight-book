@@ -212,7 +212,6 @@ onUnmounted(() => {
 
   &.is-active {
     color: var(--fg-accent-color);
-    font-weight: 600;
   }
 
   @media (hover: hover) and (pointer: fine) {

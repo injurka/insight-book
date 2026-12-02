@@ -234,7 +234,6 @@ function formatShortDate(dateStr: string): string {
 .trend-tab--active {
   background: var(--bg-secondary-color, #e8e2d9);
   color: var(--fg-primary-color, #4a443c);
-  font-weight: 600;
   box-shadow: 0 1px 2px rgba(74, 68, 60, 0.08);
 }
 

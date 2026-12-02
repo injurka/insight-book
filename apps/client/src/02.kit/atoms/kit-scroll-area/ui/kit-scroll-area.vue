@@ -170,6 +170,7 @@ onBeforeUnmount(() => {
     width: 100%;
     height: 100%;
     max-height: inherit;
+    border-radius: inherit;
     scrollbar-width: none;
     -ms-overflow-style: none;
 

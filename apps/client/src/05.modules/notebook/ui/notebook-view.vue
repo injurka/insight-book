@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { BookGroup } from '../model'
 import type { Book, Highlight, LlmAnalysis } from '~/01.shared/types/models'
+import type { KitSelectOption } from '~/02.kit/molecules/kit-select/ui'
 import { Icon } from '@iconify/vue'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
@@ -29,6 +30,7 @@ const tts = useTts()
 const { exportToMarkdown, exportToPlainText } = useNotebookExport()
 
 const searchQuery = ref('')
+const selectedLanguage = ref('all')
 const highlights = ref<Highlight[]>([])
 const isLoading = ref(true)
 const activeTtsId = ref<number | null>(null)
@@ -64,26 +66,41 @@ const practiceBookLanguage = ref('')
 const translatingId = ref<number | null>(null)
 
 const searchQueryTrimmed = computed(() => searchQuery.value.trim().toLowerCase())
-// Group quotes by book and filter by search
+const hasActiveFilters = computed(() => Boolean(searchQueryTrimmed.value || selectedLanguage.value !== 'all'))
+const languageOptions = computed<KitSelectOption[]>(() => {
+  const bookIdsWithHighlights = new Set(highlights.value.map(h => h.bookId))
+  const langs = new Set<string>()
+
+  for (const book of libraryStore.books) {
+    if (bookIdsWithHighlights.has(book.id) && book.language)
+      langs.add(book.language)
+  }
+
+  const opts: KitSelectOption[] = [{ label: t('library.allLanguages'), value: 'all' }]
+
+  for (const langCode of Array.from(langs).sort()) {
+    const key = `library.lang${langCode.charAt(0).toUpperCase() + langCode.slice(1)}`
+    const translated = t(key)
+    opts.push({ label: translated !== key ? translated : langCode.toUpperCase(), value: langCode })
+  }
+
+  return opts
+})
+// Group quotes by book and filter by search & language
 const filteredBookGroups = computed(() => {
   const query = searchQueryTrimmed.value
+  const langFilter = selectedLanguage.value
   const groupsMap: Record<number, Highlight[]> = {}
 
-  highlights.value.forEach((h) => {
-    const matchesSearch
-      = !query
-        || h.text.toLowerCase().includes(query)
-        || (h.note && h.note.toLowerCase().includes(query))
-        || (h.translation && h.translation.toLowerCase().includes(query))
-
-    if (!matchesSearch)
-      return
+  for (const h of highlights.value) {
+    if (!matchesHighlightSearch(h, query))
+      continue
 
     if (!groupsMap[h.bookId])
       groupsMap[h.bookId] = []
 
     groupsMap[h.bookId].push(h)
-  })
+  }
 
   const groups: BookGroup[] = []
 
@@ -91,7 +108,7 @@ const filteredBookGroups = computed(() => {
     const bookId = Number(bookIdStr)
     const book = libraryStore.books.find(b => b.id === bookId)
 
-    if (!book)
+    if (!book || (langFilter !== 'all' && book.language !== langFilter))
       continue
 
     const bookHighlights = groupsMap[bookId]
@@ -112,6 +129,19 @@ const filteredBookGroups = computed(() => {
 })
 const isTtsActive = computed(() => tts.isPlaying.value || tts.isLoading.value)
 
+watch(languageOptions, (opts) => {
+  if (selectedLanguage.value !== 'all' && !opts.some(opt => opt.value === selectedLanguage.value))
+    selectedLanguage.value = 'all'
+})
+
+function matchesHighlightSearch(h: Highlight, query: string): boolean {
+  if (!query)
+    return true
+
+  return h.text.toLowerCase().includes(query)
+    || Boolean(h.note?.toLowerCase().includes(query))
+    || Boolean(h.translation?.toLowerCase().includes(query))
+}
 function openAnalysisModal(h: Highlight) {
   activeAnalysisHighlight.value = h
   isAnalysisModalOpen.value = true
@@ -127,7 +157,9 @@ function openPractice(h: Highlight, bookId: number) {
   isPracticeModalOpen.value = true
 }
 function startRandomPractice() {
-  const practiceableQuotes = highlights.value.filter(h => h.translation && h.text)
+  const practiceableQuotes = filteredBookGroups.value
+    .flatMap(group => group.highlights)
+    .filter(h => h.translation && h.text)
 
   if (practiceableQuotes.length === 0) {
     toast.error('Нет цитат с переводами для тренировки')
@@ -275,6 +307,8 @@ onMounted(async () => {
 
     <NotebookHeader
       v-model:search-query="searchQuery"
+      v-model:selected-language="selectedLanguage"
+      :language-options="languageOptions"
       @start-random-practice="startRandomPractice"
     />
 
@@ -285,8 +319,8 @@ onMounted(async () => {
 
       <div v-else-if="filteredBookGroups.length === 0" class="empty-state">
         <Icon icon="mdi:notebook-outline" class="empty-icon" />
-        <p>{{ searchQuery ? t('notebook.emptySearch') : t('notebook.emptyState') }}</p>
-        <p v-if="searchQuery" class="empty-hint">
+        <p>{{ hasActiveFilters ? t('notebook.emptySearch') : t('notebook.emptyState') }}</p>
+        <p v-if="hasActiveFilters" class="empty-hint">
           {{ t('notebook.emptySearchHint') }}
         </p>
       </div>

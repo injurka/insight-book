@@ -267,7 +267,6 @@ onMounted(() => load())
 .view-tabs__btn--active {
   background: var(--bg-primary-color, #f3efe9);
   color: var(--fg-primary-color, #4a443c);
-  font-weight: 600;
   box-shadow: 0 1px 2px rgba(74, 68, 60, 0.08);
 }
 
@@ -318,7 +317,6 @@ onMounted(() => load())
 .period-switch__btn--active {
   background: var(--fg-accent-color, #4b8266);
   color: #f3efe9;
-  font-weight: 600;
 }
 
 .analytics-page__grid-two {

@@ -231,7 +231,6 @@ onMounted(() => load())
 .user-page__tab--active {
   background: var(--bg-primary-color, #f3efe9);
   color: var(--fg-primary-color, #4a443c);
-  font-weight: 600;
   box-shadow: 0 1px 2px rgba(74, 68, 60, 0.08);
 }
 

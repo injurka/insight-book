@@ -417,6 +417,7 @@ async function onDeleteDeckConfirm() {
 }
 .panel-list-scroll {
   max-height: min(48vh, 440px);
+  border-radius: 15px;
 }
 .decks-list,
 .books-list {
