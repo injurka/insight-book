@@ -17,7 +17,7 @@ WORKDIR /app
 
 COPY --from=pruner /app/out/json/ .
 
-RUN bun install --frozen-lockfile --ignore-scripts
+RUN bun install --frozen-lockfile --production --ignore-scripts --filter=@injurka/insight-book-server
 
 # nodejieba: official prebuilt N-API binary (node ABI v137 = bun 1.4.0, linux-x64-glibc).
 # Resolved dynamically to support both hoisted and nested workspace layouts.
@@ -29,15 +29,15 @@ RUN echo "22d424a2f5664dd611da643dca7f7c48fa1262247c9497952667155e2c97eeb2  /tmp
     rm /tmp/nodejieba.tgz
 
 COPY --from=pruner /app/out/full/ .
+RUN rm -rf /app/packages/eslint-config && \
+    find /app/apps/server/src /app/packages -type f \( -name '*.test.ts' -o -name '*.spec.ts' \) -delete
 
 # =================================================================
 # Stage 3: Minimal non-root runtime image
 # =================================================================
 FROM oven/bun:1.4.0-slim AS release
 
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends ffmpeg && \
-    rm -rf /var/lib/apt/lists/*
+COPY --from=mwader/static-ffmpeg:7.1.1 /ffmpeg /usr/local/bin/ffmpeg
 
 WORKDIR /app
 
