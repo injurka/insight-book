@@ -1,6 +1,7 @@
 /// <reference types="@types/bun" />
 
 import { eq } from 'drizzle-orm'
+import { ROLES } from './constants/roles'
 import { client, db } from './db'
 import * as schema from './db/schema'
 import { logger } from './utils/logger'
@@ -42,10 +43,10 @@ async function main() {
     }
 
     const tierLimits: Record<string, { tokenLimit: number | null, bookLimit: number | null }> = {
-      free: { tokenLimit: 100_000, bookLimit: 1 },
-      base: { tokenLimit: 250_000, bookLimit: 2 },
-      advanced: { tokenLimit: 700_000, bookLimit: 4 },
-      premium: { tokenLimit: 2_000_000, bookLimit: 10 },
+      free: { tokenLimit: 100_000, bookLimit: 3 },
+      base: { tokenLimit: 250_000, bookLimit: 5 },
+      advanced: { tokenLimit: 700_000, bookLimit: 10 },
+      premium: { tokenLimit: 2_000_000, bookLimit: 20 },
     }
 
     const limits = tierLimits[tier]
@@ -107,7 +108,8 @@ async function main() {
 
     const passwordHash = await Bun.password.hash(password)
     await db.update(schema.users).set({ passwordHash }).where(eq(schema.users.id, existing.id))
-    logger.info(`✅ Пароль для пользователя ${username} успешно изменен!`)
+    await db.delete(schema.authSessions).where(eq(schema.authSessions.userId, existing.id))
+    logger.info(`✅ Пароль для пользователя ${username} успешно изменен (все активные сессии отозваны)!`)
 
     return
   }
@@ -171,6 +173,14 @@ async function main() {
 
     if (!username || !role) {
       logger.error('❌ Использование: bun cli.ts role <username> <role>')
+
+      return
+    }
+
+    const allowedRoles = Object.values(ROLES) as string[]
+
+    if (!allowedRoles.includes(role)) {
+      logger.error(`❌ Недопустимая роль "${role}". Доступные роли: ${allowedRoles.join(', ')}`)
 
       return
     }

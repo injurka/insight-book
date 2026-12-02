@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import type { AdminAnalyticsOverview, DashboardStats } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitSkeleton, KitStatCard } from '@injurka/insight-book-ui-kit'
 import { onMounted, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
-import KitSkeleton from '~/02.kit/atoms/kit-skeleton.vue'
-import KitStatCard from '~/02.kit/organisms/kit-stat-card.vue'
 import { formatDuration } from '~/03.domain/user'
 import AnalyticsFunnel from '~/05.modules/analytics/components/analytics-funnel.vue'
 import AnalyticsSegments from '~/05.modules/analytics/components/analytics-segments.vue'

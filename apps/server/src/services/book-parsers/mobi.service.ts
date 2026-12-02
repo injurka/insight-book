@@ -28,11 +28,18 @@ function isElementNode(node: AnyNode): node is Element {
   return node.type === 'tag'
 }
 
-export function decompressPalmDocLz77(data: Uint8Array): Uint8Array {
+const MAX_MOBI_RECORD_OUTPUT_BYTES = 512 * 1024 // 512 KB per record
+const MAX_MOBI_TOTAL_TEXT_BYTES = 64 * 1024 * 1024 // 64 MB total decompressed text
+
+export function decompressPalmDocLz77(data: Uint8Array, maxOutputBytes = MAX_MOBI_RECORD_OUTPUT_BYTES): Uint8Array {
   const out: number[] = []
   let i = 0
 
   while (i < data.length) {
+    if (out.length > maxOutputBytes) {
+      throw new Error('MOBI record exceeds maximum decompressed size')
+    }
+
     const b = data[i]
 
     if (b === 0x00) {
@@ -263,8 +270,13 @@ export function parseMobiBuffer(bytes: Uint8Array, filename: string): ParsedMobi
       ? decompressPalmDocLz77(rawRecord)
       : rawRecord
 
-    decompressedChunks.push(decompressed)
     totalDecompressedBytes += decompressed.byteLength
+
+    if (totalDecompressedBytes > MAX_MOBI_TOTAL_TEXT_BYTES) {
+      throw new Error('MOBI book exceeds maximum decompressed text size')
+    }
+
+    decompressedChunks.push(decompressed)
   }
 
   const combinedTextBytes = new Uint8Array(totalDecompressedBytes)

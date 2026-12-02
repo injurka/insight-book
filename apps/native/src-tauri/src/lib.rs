@@ -275,6 +275,139 @@ fn set_screen_orientation(app: tauri::AppHandle, mode: Option<String>) -> Result
     }
 }
 
+const KEYRING_SERVICE: &str = "ru.insightbook.app";
+const KEYRING_REFRESH_ACCOUNT: &str = "refresh_token";
+
+#[cfg(not(target_os = "android"))]
+fn fallback_secret_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| format!("Could not resolve app local data dir: {e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create app data dir: {e}"))?;
+    Ok(dir.join(".auth_refresh_secret"))
+}
+
+#[cfg(not(target_os = "android"))]
+fn write_restricted_file(path: &std::path::Path, content: &str) -> Result<(), String> {
+    fs::write(path, content).map_err(|e| format!("Failed writing fallback secret: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn auth_store_refresh_token(app: tauri::AppHandle, token: String) -> Result<(), String> {
+    if token.trim().is_empty() {
+        return Err("Refresh token cannot be empty".to_string());
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_apk_installer::{ApkInstallerExt, SecureSecretWritePayload};
+        app.apk_installer()
+            .store_secure_secret(SecureSecretWritePayload {
+                key: KEYRING_REFRESH_ACCOUNT.to_string(),
+                value: token,
+            })
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        match keyring::Entry::new(KEYRING_SERVICE, KEYRING_REFRESH_ACCOUNT)
+            .and_then(|entry| entry.set_password(&token))
+        {
+            Ok(()) => {
+                if let Ok(path) = fallback_secret_path(&app) {
+                    let _ = fs::remove_file(path);
+                }
+                Ok(())
+            }
+            Err(err) => {
+                log::warn!("OS keyring unavailable ({err}); storing refresh token in 0600 app-private fallback");
+                let path = fallback_secret_path(&app)?;
+                write_restricted_file(&path, &token)
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn auth_load_refresh_token(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_apk_installer::{ApkInstallerExt, SecureSecretKeyPayload};
+        app.apk_installer()
+            .load_secure_secret(SecureSecretKeyPayload {
+                key: KEYRING_REFRESH_ACCOUNT.to_string(),
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        match keyring::Entry::new(KEYRING_SERVICE, KEYRING_REFRESH_ACCOUNT)
+            .and_then(|entry| entry.get_password())
+        {
+            Ok(secret) if !secret.trim().is_empty() => Ok(Some(secret)),
+            Ok(_) => Ok(None),
+            Err(keyring::Error::NoEntry) => {
+                if let Ok(path) = fallback_secret_path(&app) {
+                    if let Ok(content) = fs::read_to_string(path) {
+                        let trimmed = content.trim().to_string();
+                        if !trimmed.is_empty() {
+                            return Ok(Some(trimmed));
+                        }
+                    }
+                }
+                Ok(None)
+            }
+            Err(err) => {
+                log::warn!("OS keyring read failed ({err}); checking app-private fallback");
+                if let Ok(path) = fallback_secret_path(&app) {
+                    if let Ok(content) = fs::read_to_string(path) {
+                        let trimmed = content.trim().to_string();
+                        if !trimmed.is_empty() {
+                            return Ok(Some(trimmed));
+                        }
+                    }
+                }
+                Ok(None)
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn auth_clear_refresh_token(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_apk_installer::{ApkInstallerExt, SecureSecretKeyPayload};
+        app.apk_installer()
+            .clear_secure_secret(SecureSecretKeyPayload {
+                key: KEYRING_REFRESH_ACCOUNT.to_string(),
+            })
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_REFRESH_ACCOUNT) {
+            let _ = entry.delete_credential();
+        }
+        if let Ok(path) = fallback_secret_path(&app) {
+            let _ = fs::remove_file(path);
+        }
+        Ok(())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -292,7 +425,10 @@ pub fn run() {
             open_downloaded_apk,
             set_system_bars_theme,
             set_immersive_mode,
-            set_screen_orientation
+            set_screen_orientation,
+            auth_store_refresh_token,
+            auth_load_refresh_token,
+            auth_clear_refresh_token
         ])
         .setup(|app| {
             if cfg!(debug_assertions) {

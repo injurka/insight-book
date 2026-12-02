@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import type { DialogueSettings } from '@/shared/types/dialogue'
+import type { DialogueSettings } from '../../../../shared/types/dialogue'
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { KitBtn, KitCheckbox, KitDropdown } from '~/02.kit'
 import {
   DIFFICULTY_OPTIONS,
   STYLE_OPTIONS,
   SUPPORTED_PRACTICE_LANGUAGES,
-} from '@/shared/constants/presets'
-import { KitBtn, KitCheckbox, KitDropdown } from '~/02.kit'
+} from '../../../../shared/constants/presets'
 
 interface Props {
   settings: DialogueSettings

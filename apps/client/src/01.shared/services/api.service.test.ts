@@ -337,9 +337,7 @@ describe('api service', () => {
 
     await api.catalogPlugins.getApproved()
     await api.catalogPlugins.getMy()
-    await api.catalogPlugins.getPending()
     await api.catalogPlugins.upload(file, 'p1')
-    await api.catalogPlugins.updateStatus('p1', '1.0.0', 'approved')
     await api.catalogPlugins.delete('p1')
     await api.catalogPlugins.deleteVersion('p1', '1.0.0')
 
@@ -362,7 +360,7 @@ describe('api service', () => {
     expect(calledUrls.some(u => u.includes('/api/dictionary/review') && u.includes('mode=srs') && u.includes('difficulty=B1'))).toBe(true)
     expect(calledUrls.some(u => u.includes('/api/dictionary/review') && u.includes('mode=random') && u.includes('deckId=3'))).toBe(true)
     expect(calledUrls.some(u => u.includes('/api/llm/analyze'))).toBe(true)
-    expect(calledUrls.some(u => u.includes('/api/catalog/plugins/p1/versions/1.0.0/status'))).toBe(true)
+    expect(calledUrls.some(u => u.includes('/api/catalog/plugins/p1/versions/1.0.0'))).toBe(true)
     expect(calledUrls.some(u => u.includes('/api/push/settings'))).toBe(true)
   })
 })

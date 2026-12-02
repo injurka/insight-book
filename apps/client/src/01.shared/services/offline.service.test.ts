@@ -1,38 +1,15 @@
-import type { UserDictItem } from '../types/models'
+import type { Book, DictDeck, Highlight, LlmAnalysis, PagePayload, TocItem, UserDictItem } from '../types/models'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import 'fake-indexeddb/auto'
 
-const idb = vi.hoisted(() => new Map<string, unknown>())
-const idbHooks = vi.hoisted(() => ({
-  setItemOverride: null as ((key: string, value: unknown) => Promise<unknown>) | null,
-  getItemOverride: null as ((key: string) => Promise<unknown>) | null,
-}))
-const toastErrorMock = vi.hoisted(() => vi.fn())
-const routerPushMock = vi.hoisted(() => vi.fn())
+const onQuotaExceededMock = vi.hoisted(() => vi.fn())
 
-vi.mock('localforage', () => ({
-  default: {
-    config: vi.fn(),
-    keys: async () => [...idb.keys()],
-    getItem: async (key: string) => {
-      if (idbHooks.getItemOverride)
-        return idbHooks.getItemOverride(key)
-
-      return idb.get(key) ?? null
-    },
-    setItem: async (key: string, value: unknown) => {
-      if (idbHooks.setItemOverride)
-        return idbHooks.setItemOverride(key, value)
-
-      return idb.set(key, value)
-    },
-    removeItem: async (key: string) => { idb.delete(key) },
-  },
-}))
-vi.mock('~/01.shared/lib/router', () => ({ default: { push: routerPushMock } }))
-vi.mock('~/01.shared/store/toast.store', () => ({ useToastStore: () => ({ error: toastErrorMock }) }))
 vi.mock('../store/settings.store', () => ({ useGlobalSettingsStore: vi.fn() }))
 
-const { offlineService } = await import('./offline.service')
+const { acceptAuthSession, clearAuthSession } = await import('./auth-session.service')
+const { offlineDb } = await import('./offline-db')
+const { configureOfflineService, offlineService } = await import('./offline.service')
+
 const metadata = {
   id: 'audio-id',
   model: 'tts-1',
@@ -50,15 +27,22 @@ const cache = {
   delete: async (path: string | Request) => media.delete(absolute(typeof path === 'string' ? path : path.url)),
 }
 
-beforeEach(() => {
-  idb.clear()
+async function clearAllDexieTables(): Promise<void> {
+  await Promise.all(offlineDb.tables.map(table => table.clear()))
+}
+
+beforeEach(async () => {
+  await clearAllDexieTables()
   media.clear()
-  idbHooks.setItemOverride = null
-  idbHooks.getItemOverride = null
-  toastErrorMock.mockClear()
-  routerPushMock.mockClear()
+  offlineService.clearMemoryCache()
+  onQuotaExceededMock.mockClear()
+  configureOfflineService({
+    onQuotaExceeded: onQuotaExceededMock,
+    maxCacheBytes: 150 * 1024 * 1024,
+  })
   localStorage.clear()
-  localStorage.setItem('insight_token', 'test')
+  clearAuthSession({ broadcast: false })
+  acceptAuthSession({ token: 'test' }, undefined, { broadcast: false })
   localStorage.setItem('insight_uid', '1')
   vi.stubGlobal('caches', { open: async () => cache, delete: vi.fn().mockResolvedValue(true) })
 })
@@ -83,38 +67,54 @@ describe('tTS offline persistence', () => {
     expect(await offlineService.getTtsBlob('mp3_v1_1_default_hello.')).toBeNull()
   })
 
-  it('reads legacy IndexedDB strings and writes provenance when Cache API is unavailable', async () => {
+  it('stores and reads indexed TTS fallback when Cache API is unavailable', async () => {
     vi.stubGlobal('caches', { open: async () => null })
-    idb.set('u1_tts_mp3_v1_1_longanhuan_v3.6_hello.', 'QUJD')
+    await offlineService.saveTts('mp3_v1_1_longanhuan_v3.6_hello.', 'QUJD')
     expect(await (await offlineService.getTtsBlob('mp3_v1_1_default_hello.'))?.text()).toBe('ABC')
     expect((await offlineService.getTtsMetadata('mp3_v1_1_default_hello.'))?.model).toBe('unknown')
+
     await offlineService.saveTts('mp3_v1_1_Kore_new.', 'QUJD', metadata)
     expect(await offlineService.getTtsMetadata('mp3_v1_1_default_new.')).toEqual(metadata)
   })
 })
 
 describe('dictionary offline invalidation', () => {
-  it('clears dictionary snapshots while preserving decks and other users', async () => {
-    const staleKeys = [
-      'u1_dictionary_page_ru_{}',
-      'u1_dictionary_word_ru_test',
-      'u1_dictionary_words',
-      'u1_dictionary_words_ru',
-    ]
+  it('clears dictionary snapshots, words and pages while preserving decks, books and other users', async () => {
+    const word = { id: 1, word: 'gift', language: 'en', targetLanguage: 'ru' } as UserDictItem
+    await offlineService.saveDictionary([word])
+    await offlineService.saveDictionaryWord(word)
+    await offlineService.saveDictionaryPage({ limit: 10 }, {
+      items: [word],
+      total: 1,
+      totalWords: 1,
+      nextOffset: null,
+      languages: ['en'],
+      deckCounts: [],
+    })
+    await offlineService.saveDecks([{
+      id: 1,
+      userId: 1,
+      name: 'Main',
+      language: 'en',
+      createdAt: '2026-01-01',
+    } as DictDeck])
+    await offlineService.savePage(1, 1, { bookId: 1, pageNum: 1, totalPages: 10, content: 'book' })
 
-    for (const key of staleKeys)
-      idb.set(key, { stale: true })
+    // Seed another user's dictionary
+    localStorage.setItem('insight_uid', '2')
+    await offlineService.saveDictionaryWord({ ...word, word: 'other' })
+    localStorage.setItem('insight_uid', '1')
 
-    idb.set('u1_dictionary_decks', ['deck'])
-    idb.set('u1_book_1_page_1', { text: 'book' })
-    idb.set('u2_dictionary_page_ru_{}', { otherUser: true })
     await offlineService.invalidateDictionaryCache()
-    expect(staleKeys.every(key => !idb.has(key))).toBe(true)
-    expect([...idb.keys()].sort()).toEqual([
-      'u1_book_1_page_1',
-      'u1_dictionary_decks',
-      'u2_dictionary_page_ru_{}',
-    ])
+
+    expect(await offlineService.getDictionary()).toBeNull()
+    expect(await offlineService.getDictionaryWord('gift', 'en')).toBeNull()
+    expect(await offlineService.getDictionaryPage({ limit: 10 })).toBeNull()
+    expect(await offlineService.getDecks()).toHaveLength(1)
+    expect(await offlineService.getPage(1, 1)).toMatchObject({ content: 'book' })
+
+    localStorage.setItem('insight_uid', '2')
+    expect(await offlineService.getDictionaryWord('other', 'en')).toMatchObject({ word: 'other' })
   })
 })
 
@@ -126,25 +126,19 @@ describe('dictionary offline word identity', () => {
     await offlineService.saveDictionaryWord(german)
     expect(await offlineService.getDictionaryWord('gift', 'en')).toEqual(english)
     expect(await offlineService.getDictionaryWord('gift', 'de')).toEqual(german)
+
     localStorage.setItem('global-app-language', JSON.stringify('zh'))
     expect(await offlineService.getDictionaryWord('gift', 'en')).toBeNull()
+
     localStorage.removeItem('global-app-language')
     localStorage.setItem('insight_uid', '2')
-    expect(await offlineService.getDictionaryWord('gift', 'en')).toBeNull()
-  })
-
-  it('only reuses legacy word caches for their recorded source language', async () => {
-    const german = { word: 'gift', language: 'de', translation: 'яд' } as UserDictItem
-    idb.set('u1_dictionary_word_ru_gift', german)
-    expect(await offlineService.getDictionaryWord('gift', 'de')).toEqual(german)
     expect(await offlineService.getDictionaryWord('gift', 'en')).toBeNull()
   })
 })
 
 describe('dictionary links without source language offline', () => {
-  it('opens a unique word cached individually, including both cache formats', async () => {
+  it('opens a unique word cached individually', async () => {
     const card = { id: 1, word: 'gift', language: 'en', targetLanguage: 'ru' } as UserDictItem
-    idb.set('u1_dictionary_word_ru_gift', card)
     await offlineService.saveDictionaryWord(card)
     expect(await offlineService.getDictionaryWord('gift')).toEqual(card)
   })
@@ -169,10 +163,10 @@ describe('dictionary links without source language offline', () => {
   })
 })
 
-describe('books, media, analysis, and cache management', () => {
+describe('books, media, analysis, cache stats, and LRU eviction', () => {
   it('stores and retrieves book pages, metadata, toc, highlights, decks, dictionary pages, and page dicts', async () => {
     const book = { id: 7, title: 'Dune', totalPages: 20, createdAt: '2026-01-01' } as Book
-    const page = { page: 1, totalPages: 20, content: 'Arrakis' } as PagePayload
+    const page = { bookId: 7, pageNum: 1, totalPages: 20, content: 'Arrakis' } as PagePayload
     const toc = [{
       id: '1',
       href: 'c1',
@@ -222,11 +216,6 @@ describe('books, media, analysis, and cache management', () => {
     expect(await offlineService.getPageDictionary(7, 1)).toEqual({ spice: { transcription: 'spaɪs', translation: 'пряность' } })
     expect(await offlineService.getDecks()).toEqual(decks)
     expect(await offlineService.getDictionaryPage({ limit: 10 })).toMatchObject({ total: 0 })
-
-    // Legacy locale-keyed decks fallback
-    idb.delete('u1_dictionary_decks')
-    idb.set('u1_dictionary_decks_ru', decks)
-    expect(await offlineService.getDecks()).toEqual(decks)
   })
 
   it('stores images and covers in Cache API and falls back to IndexedDB when Cache API is unavailable', async () => {
@@ -238,15 +227,14 @@ describe('books, media, analysis, and cache management', () => {
     expect(await (await offlineService.getImage(7, 1))?.text()).toBe('png-data')
     expect(await (await offlineService.getCover(7))?.text()).toBe('jpg-data')
 
-    // Fallback when Cache API is unavailable
     vi.stubGlobal('caches', { open: async () => null })
     await offlineService.saveImage(7, 2, imgBlob)
     await offlineService.saveCover(8, coverBlob)
-    expect(await offlineService.getImage(7, 2)).toBe(imgBlob)
-    expect(await offlineService.getCover(8)).toBe(coverBlob)
+    expect(await (await offlineService.getImage(7, 2))?.text()).toBe('png-data')
+    expect(await (await offlineService.getCover(8))?.text()).toBe('jpg-data')
   })
 
-  it('uses L1 RAM cache and L2 IndexedDB for LLM analysis and supports single-user scope', async () => {
+  it('uses L1 RAM cache and L2 Dexie for LLM analysis and clears L1 on clearMemoryCache()', async () => {
     localStorage.clear()
     localStorage.setItem('insight_auth_mode', 'single')
     const analysis: LlmAnalysis = {
@@ -259,13 +247,12 @@ describe('books, media, analysis, and cache management', () => {
     await offlineService.saveAnalysis('Hello', analysis, 'en')
     expect(await offlineService.getAnalysis('Hello', 'en')).toEqual(analysis)
 
-    // L2 lookup for an entry not yet in L1
-    idb.set('u1_analysis_en_ru_world', analysis)
-    expect(await offlineService.getAnalysis('World', 'en')).toEqual(analysis)
+    offlineService.clearMemoryCache()
+    expect(await offlineService.getAnalysis('Hello', 'en')).toEqual(analysis)
     expect(await offlineService.getAnalysis('', 'en')).toBeNull()
   })
 
-  it('collects cache stats across IndexedDB and Media Cache and clears a specific book cache', async () => {
+  it('separates page dicts from pages, counts versioned TTS & dictionary words accurately, and clears one book', async () => {
     const book = { id: 7, title: 'Dune', totalPages: 20, createdAt: '2026-01-01' } as Book
     const otherBook = { id: 8, title: 'Foundation', totalPages: 15, createdAt: '2026-01-01' } as Book
 
@@ -273,28 +260,49 @@ describe('books, media, analysis, and cache management', () => {
     await offlineService.saveBookInfo(7, book)
     await offlineService.saveToc(7, [])
     await offlineService.saveHighlights(7, [])
-    await offlineService.savePage(7, 1, { page: 1, totalPages: 20, content: 'Page 1' })
-    await offlineService.savePage(8, 1, { page: 1, totalPages: 15, content: 'Other' })
+    await offlineService.savePage(7, 1, { bookId: 7, pageNum: 1, totalPages: 20, content: 'Page 1' })
+    await offlineService.savePageDictionary(7, 2, { sand: { transcription: '', translation: 'песок' } })
+    await offlineService.savePage(8, 1, { bookId: 8, pageNum: 1, totalPages: 15, content: 'Other' })
     await offlineService.saveImage(7, 1, new Blob(['12345'], { type: 'image/png' }))
     await offlineService.saveCover(7, new Blob(['123'], { type: 'image/jpeg' }))
-    await offlineService.saveTts('7_sample', 'QUJD', metadata)
-    idb.set('u1_dictionary_words_ru', [{ word: 'a' }, { word: 'b' }])
+    await offlineService.saveTts('mp3_v1_7_Kore_sample', 'QUJD', metadata)
+    await offlineService.saveDictionary([
+      { id: 1, word: 'a', language: 'en', targetLanguage: 'ru' } as UserDictItem,
+      { id: 2, word: 'b', language: 'en', targetLanguage: 'ru' } as UserDictItem,
+    ])
 
     const stats = await offlineService.getCacheStats()
     expect(stats.totalDictionaryWords).toBe(2)
     expect(stats.bookStats[7].cachedPages).toEqual([1])
+    expect(stats.bookStats[7].dictPagesCount).toBe(1)
     expect(stats.bookStats[7].imagesCount).toBe(1)
     expect(stats.bookStats[7].ttsCount).toBe(1)
     expect(stats.totalSizeBytes).toBeGreaterThan(0)
 
     await offlineService.clearBookCache(7)
     expect(await offlineService.getPage(7, 1)).toBeNull()
+    expect(await offlineService.getPageDictionary(7, 2)).toBeNull()
     expect(await offlineService.getImage(7, 1)).toBeNull()
     expect(await offlineService.getCover(7)).toBeNull()
-    expect(await offlineService.getPage(8, 1)).toEqual({ page: 1, totalPages: 15, content: 'Other' })
+    expect(await offlineService.getTtsBlob('mp3_v1_7_Kore_sample')).toBeNull()
+    expect(await offlineService.getPage(8, 1)).toEqual({ bookId: 8, pageNum: 1, totalPages: 15, content: 'Other' })
   })
 
-  it('reports storage estimate, requests persistent storage, and handles quota/corrupted item errors', async () => {
+  it('evicts least-recently-used pages when exceeding configured maxCacheBytes quota', async () => {
+    const bigContent = 'x'.repeat(300)
+    await offlineService.savePage(1, 1, { bookId: 1, pageNum: 1, totalPages: 10, content: bigContent })
+    await offlineDb.bookPages.update(['u1', 1, 1], { accessedAt: 1000 })
+    await offlineService.savePage(1, 2, { bookId: 1, pageNum: 2, totalPages: 10, content: bigContent })
+    await offlineDb.bookPages.update(['u1', 1, 2], { accessedAt: 2000 })
+
+    configureOfflineService({ maxCacheBytes: 600 })
+    await offlineService.savePage(1, 3, { bookId: 1, pageNum: 3, totalPages: 10, content: bigContent })
+
+    expect(await offlineService.getPage(1, 1)).toBeNull()
+    expect(await offlineService.getPage(1, 3)).not.toBeNull()
+  })
+
+  it('reports storage estimate, requests persistent storage, and handles quota/corrupted errors', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     Object.defineProperty(navigator, 'storage', {
       configurable: true,
@@ -307,24 +315,19 @@ describe('books, media, analysis, and cache management', () => {
     expect(await offlineService.getStorageEstimate()).toEqual({ usage: 500, quota: 5000 })
     expect(await offlineService.requestPersistentStorage()).toBe(true)
 
-    // QuotaExceededError surfaces a toast with clear-cache action
-    idbHooks.setItemOverride = async () => {
+    const putSpy = vi.spyOn(offlineDb.books, 'put').mockImplementation(async () => {
       const err = new Error('quota')
       err.name = 'QuotaExceededError'
       throw err
-    }
+    })
     await offlineService.saveBookInfo(1, { id: 1, title: 'T', createdAt: '2026-01-01' } as Book)
-    expect(toastErrorMock).toHaveBeenCalledOnce()
-    const toastOpts = toastErrorMock.mock.calls[0][1] as { action?: { onClick?: () => void } }
-    toastOpts.action?.onClick?.()
-    expect(routerPushMock).toHaveBeenCalledOnce()
+    expect(onQuotaExceededMock).toHaveBeenCalledOnce()
+    putSpy.mockRestore()
 
-    // Corrupted IndexedDB read removes item and returns null
-    idbHooks.getItemOverride = async () => {
-      throw new Error('corrupted')
-    }
+    const getSpy = vi.spyOn(offlineDb.books, 'get').mockRejectedValueOnce(new Error('corrupted'))
     expect(await offlineService.getBookInfo(1)).toBeNull()
     expect(errorSpy).toHaveBeenCalled()
+    getSpy.mockRestore()
     errorSpy.mockRestore()
   })
 })

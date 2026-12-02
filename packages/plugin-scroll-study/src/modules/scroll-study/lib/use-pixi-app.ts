@@ -1,6 +1,5 @@
 import type { ApplicationOptions } from 'pixi.js'
 import type { Ref } from 'vue'
-import { initDevtools } from '@pixi/devtools'
 import { Application } from 'pixi.js'
 import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 
@@ -41,6 +40,7 @@ export function usePixiApp(containerRef: Ref<HTMLElement | null>, options: UsePi
     containerRef.value.appendChild(instance.canvas)
 
     if (import.meta.env.DEV) {
+      const { initDevtools } = await import('@pixi/devtools')
       initDevtools({ app: instance })
     }
 

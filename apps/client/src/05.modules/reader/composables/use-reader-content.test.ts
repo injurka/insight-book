@@ -7,7 +7,8 @@ import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useHighlightsStore } from '../store/highlights.store'
 import { useReaderStore } from '../store/reader.store'
-import { useReaderContent } from './use-reader-content'
+import { patchTranslationsInContainer, useReaderContent } from './use-reader-content'
+import { CONTINUOUS_WINDOW_SIZE, trimContinuousWindow } from './use-reader-continuous'
 
 // Mock heavy external dependencies pulled in transitively by the stores:
 // repositories (IndexedDB / localforage / fetch), analytics and pinia-colada queries.
@@ -380,5 +381,112 @@ describe('useReaderContent - pageTranslationProgress', () => {
       percentage: 100,
       isFullyTranslated: true,
     })
+  })
+})
+
+describe('useReaderContent - in-place DOM translation patching', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+
+  it('keeps leftPaneBaseHtml stable when analysisHistory updates', () => {
+    useGlobalSettingsStore().parallelViewMode = 'interleaved'
+    setPage(sentenceSpan('s1', ['hello', 'world']) + sentenceSpan('s2', ['next']))
+
+    const analysisStore = useAnalysisStore()
+    const { leftPaneBaseHtml } = useReaderContent()
+    const before = leftPaneBaseHtml.value
+
+    analysisStore.analysisHistory = [
+      { sentence: 'hello world', analysis: { translation: 'Привет, мир' } as LlmAnalysis, timestamp: 1 },
+    ]
+
+    expect(leftPaneBaseHtml.value).toBe(before)
+  })
+
+  it('patches translation slots in-place without recreating surrounding word nodes', () => {
+    useGlobalSettingsStore().parallelViewMode = 'interleaved'
+    setPage(sentenceSpan('s1', ['hello', 'world']) + sentenceSpan('s2', ['next']))
+
+    const { leftPaneBaseHtml } = useReaderContent()
+    const container = document.createElement('div')
+    container.innerHTML = leftPaneBaseHtml.value
+
+    const firstWordEl = container.querySelector('.word')
+    expect(firstWordEl).not.toBeNull()
+
+    const firstMap: Record<string, LlmAnalysis> = {
+      'hello world': { translation: 'Привет, мир', grammarRules: [] } as unknown as LlmAnalysis,
+    }
+    const patchedFirst = patchTranslationsInContainer(container, firstMap, {
+      blur: false,
+      showGrammar: false,
+    })
+
+    expect(patchedFirst).toBe(1)
+    expect(container.querySelector('.word')).toBe(firstWordEl)
+    expect(container.querySelector('.interleaved-translation .translation-text')?.textContent).toBe('Привет, мир')
+
+    // Re-patching with identical map is a no-op
+    const patchedSecond = patchTranslationsInContainer(container, firstMap, {
+      blur: false,
+      showGrammar: false,
+    })
+    expect(patchedSecond).toBe(0)
+
+    // Adding second translation patches ONLY the second slot and keeps word DOM identity intact
+    const secondMap: Record<string, LlmAnalysis> = {
+      'hello world': { translation: 'Привет, мир', grammarRules: [] } as unknown as LlmAnalysis,
+      'next': { translation: 'Дальше', grammarRules: [] } as unknown as LlmAnalysis,
+    }
+    const patchedThird = patchTranslationsInContainer(container, secondMap, {
+      blur: false,
+      showGrammar: false,
+    })
+
+    expect(patchedThird).toBe(1)
+    expect(container.querySelector('.word')).toBe(firstWordEl)
+    const rendered = [...container.querySelectorAll('.interleaved-translation .translation-text')].map(el => el.textContent)
+    expect(rendered).toEqual(['Привет, мир', 'Дальше'])
+  })
+})
+
+describe('trimContinuousWindow', () => {
+  function makePages(nums: number[]): PagePayload[] {
+    return nums.map(pageNum => ({
+      bookId: 1,
+      pageNum,
+      totalPages: 50,
+      content: `<p>Page ${pageNum}</p>`,
+    }))
+  }
+
+  it('keeps pages untouched when count is within CONTINUOUS_WINDOW_SIZE', () => {
+    const pages = makePages([1, 2, 3, 4, 5, 6, 7])
+    const result = trimContinuousWindow(pages, 4, 'append')
+
+    expect(CONTINUOUS_WINDOW_SIZE).toBe(7)
+    expect(result.pages).toHaveLength(7)
+    expect(result.trimmedTopPages).toEqual([])
+    expect(result.trimmedBottomPages).toEqual([])
+  })
+
+  it('trims oldest top pages when appending beyond maxWindow', () => {
+    const pages = makePages([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    const result = trimContinuousWindow(pages, 7, 'append')
+
+    expect(result.pages.map(p => p.pageNum)).toEqual([3, 4, 5, 6, 7, 8, 9])
+    expect(result.trimmedTopPages).toEqual([1, 2])
+    expect(result.trimmedBottomPages).toEqual([])
+  })
+
+  it('trims furthest bottom pages when prepending beyond maxWindow', () => {
+    const pages = makePages([2, 3, 4, 5, 6, 7, 8, 9])
+    const result = trimContinuousWindow(pages, 4, 'prepend')
+
+    expect(result.pages.map(p => p.pageNum)).toEqual([2, 3, 4, 5, 6, 7, 8])
+    expect(result.trimmedTopPages).toEqual([])
+    expect(result.trimmedBottomPages).toEqual([9])
   })
 })

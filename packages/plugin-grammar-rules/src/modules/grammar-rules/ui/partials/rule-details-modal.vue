@@ -4,7 +4,7 @@ import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatMarkdown } from '~/01.shared/lib/markdown'
-import { KitBtn, KitDialog } from '~/02.kit'
+import { KitBtn, KitDialog, KitSafeHtml } from '~/02.kit'
 
 interface Props {
   rule: Rule | null
@@ -116,8 +116,7 @@ function categoryLabel(cat?: string) {
 
       <!-- Content Area -->
       <div v-else-if="explanation" class="explanation-content">
-        <!-- eslint-disable-next-line vue/no-v-html -->
-        <div class="markdown-body" v-html="formattedExplanation" />
+        <KitSafeHtml class="markdown-body" mode="markdown" :html="formattedExplanation" />
       </div>
     </div>
 

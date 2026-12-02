@@ -1,7 +1,9 @@
-@import './palette.css';
+@import '@injurka/insight-book-theme/styles/theme-variables.css';
 
-@layer vuetify-core.reset {
-  * { margin: 0; padding: 0; box-sizing: border-box; }
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
 }
 
 body {
@@ -11,7 +13,9 @@ body {
   min-height: 100vh;
 }
 
-#app { min-height: 100vh; }
+#app {
+  min-height: 100vh;
+}
 
 .card {
   background: var(--bg-secondary-color);
@@ -21,24 +25,29 @@ body {
   margin-bottom: 16px;
 }
 
-@layer vuetify-core.base {
-  input, select {
-    padding: 8px 12px;
-    background: var(--bg-primary-color);
-    border: 1px solid var(--border-secondary-color);
-    border-radius: 6px;
-    color: var(--fg-primary-color);
-    font-size: 14px;
-    width: 100%;
-  }
-
-  input:focus, select:focus {
-    outline: none;
-    border-color: var(--border-focus-color);
-  }
+input,
+select,
+textarea {
+  padding: 8px 12px;
+  background: var(--bg-primary-color);
+  border: 1px solid var(--border-secondary-color);
+  border-radius: 6px;
+  color: var(--fg-primary-color);
+  font-size: 14px;
+  width: 100%;
 }
 
-table { width: 100%; border-collapse: collapse; }
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--border-focus-color);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
 
 th {
   text-align: left;
@@ -57,4 +66,6 @@ td {
   border-bottom: 1px solid var(--border-secondary-color);
 }
 
-tr:hover td { background: var(--bg-overlay-primary-color); }
+tr:hover td {
+  background: var(--bg-overlay-primary-color);
+}

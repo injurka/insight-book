@@ -1,4 +1,5 @@
 import os from 'node:os'
+import { ERROR_CODES } from '../constants/error-codes'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
 
@@ -6,28 +7,83 @@ interface Task {
   id: number
   type: string
   payload: unknown
+  timeoutMs: number
+  timer?: ReturnType<typeof setTimeout>
   resolve: (value: unknown) => void
   reject: (error: Error) => void
 }
 
-// 1. Узнаем, сколько логических ядер у текущего сервера/ПК
 const cpuCores = os.cpus().length
-
-// 2. Оставляем 1 ядро для главного потока (HTTP сервер, БД).
-// 3. Устанавливаем хард-лимит (например, 4), чтобы не съесть всю оперативную память (RAM)
-//    словарями NLP на многоядерных машинах. Можно переопределить через .env
-const MAX_WORKERS = Number.parseInt(process.env.WORKER_COUNT || '0')
+const MAX_WORKERS = Number.parseInt(process.env.WORKER_COUNT || '0', 10)
   || Math.min(Math.max(1, cpuCores - 1), 4)
 
-logger.info(`🚀 Worker Pool initialized with ${MAX_WORKERS} threads (CPU cores: ${cpuCores})`)
+const MAX_TASK_QUEUE_SIZE = 200
+const DEFAULT_TASK_TIMEOUT_MS = 120_000
+const CRASH_WINDOW_MS = 60_000
+const MAX_CRASHES_IN_WINDOW = 10
 
 const pool: Worker[] = []
 const taskQueue: Task[] = []
 const idleWorkers = new Set<Worker>()
 const workerCurrentTaskId = new Map<Worker, number>()
-
 const taskCallbacks = new Map<number, Task>()
+const respawnTimers = new Set<ReturnType<typeof setTimeout>>()
+const recentCrashTimestamps: number[] = []
+
 let taskIdSeq = 0
+let isTerminated = false
+
+function clearTaskTimer(task: Task): void {
+  if (task.timer) {
+    clearTimeout(task.timer)
+    task.timer = undefined
+  }
+}
+
+function removeWorkerFromPool(worker: Worker): void {
+  idleWorkers.delete(worker)
+  workerCurrentTaskId.delete(worker)
+  const index = pool.indexOf(worker)
+
+  if (index !== -1) {
+    pool.splice(index, 1)
+  }
+
+  try {
+    worker.terminate()
+  }
+  catch { }
+}
+
+function scheduleWorkerRespawn(): void {
+  if (isTerminated || pool.length >= MAX_WORKERS)
+    return
+
+  const now = Date.now()
+
+  while (recentCrashTimestamps.length > 0 && (now - recentCrashTimestamps[0]) > CRASH_WINDOW_MS) {
+    recentCrashTimestamps.shift()
+  }
+
+  recentCrashTimestamps.push(now)
+
+  if (recentCrashTimestamps.length > MAX_CRASHES_IN_WINDOW) {
+    logger.error({ crashesInWindow: recentCrashTimestamps.length }, '[Worker Pool] Crash loop detected; pausing automatic worker respawn')
+
+    return
+  }
+
+  const backoffMs = Math.min(10_000, 500 * (2 ** Math.min(recentCrashTimestamps.length - 1, 5)))
+  const timer = setTimeout(() => {
+    respawnTimers.delete(timer)
+
+    if (!isTerminated && pool.length < MAX_WORKERS && taskQueue.length > 0) {
+      createWorker()
+    }
+  }, backoffMs)
+
+  respawnTimers.add(timer)
+}
 
 function createWorker(): Worker {
   const worker = new Worker(new URL('./task.worker.ts', import.meta.url))
@@ -35,6 +91,12 @@ function createWorker(): Worker {
 
   worker.onmessage = (event: MessageEvent) => {
     if (event.data.ready === true) {
+      if (isTerminated) {
+        removeWorkerFromPool(worker)
+
+        return
+      }
+
       idleWorkers.add(worker)
       processNextTask()
 
@@ -49,12 +111,16 @@ function createWorker(): Worker {
       stack,
       appError,
     } = event.data
-    const task = taskCallbacks.get(id)
 
     if (id !== workerCurrentTaskId.get(worker))
       return
 
+    const task = taskCallbacks.get(id)
+
     if (task) {
+      clearTaskTimer(task)
+      taskCallbacks.delete(id)
+
       if (success) {
         task.resolve(data)
       }
@@ -68,19 +134,22 @@ function createWorker(): Worker {
             )
           : new Error(error)
 
-        // Подменяем стек на реальный стек из воркера,
-        // чтобы в логах было видно, где именно упала задача
         if (stack)
           err.stack = stack
 
         logger.error({ taskId: id, taskType: task.type, err }, `[Worker Task Failed] ${task.type}: ${error}`)
         task.reject(err)
       }
-
-      taskCallbacks.delete(id)
     }
 
     workerCurrentTaskId.delete(worker)
+
+    if (isTerminated) {
+      removeWorkerFromPool(worker)
+
+      return
+    }
+
     idleWorkers.add(worker)
     processNextTask()
   }
@@ -93,76 +162,117 @@ function createWorker(): Worker {
       const task = taskCallbacks.get(currentTaskId)
 
       if (task) {
+        clearTaskTimer(task)
+        taskCallbacks.delete(currentTaskId)
         const errMsg = err instanceof Error ? err.message : String(err)
         task.reject(new Error(`Worker crashed while processing task ${task.type}: ${errMsg}`))
-        taskCallbacks.delete(currentTaskId)
       }
-
-      workerCurrentTaskId.delete(worker)
     }
 
-    try {
-      worker.terminate()
-    }
-    catch { }
-
-    idleWorkers.delete(worker)
-    const index = pool.indexOf(worker)
-
-    if (index !== -1) {
-      pool.splice(index, 1)
-    }
-
-    createWorker()
-    processNextTask()
+    removeWorkerFromPool(worker)
+    scheduleWorkerRespawn()
   }
 
   return worker
 }
 
-function initPool() {
-  for (let i = 0; i < MAX_WORKERS; i++) {
-    createWorker()
-  }
+function dispatchToWorker(worker: Worker, task: Task): void {
+  idleWorkers.delete(worker)
+  workerCurrentTaskId.set(worker, task.id)
+  taskCallbacks.set(task.id, task)
+
+  task.timer = setTimeout(() => {
+    if (workerCurrentTaskId.get(worker) !== task.id)
+      return
+
+    taskCallbacks.delete(task.id)
+    logger.error({ taskId: task.id, taskType: task.type, timeoutMs: task.timeoutMs }, `[Worker Task Timeout] Terminating hung worker`)
+    removeWorkerFromPool(worker)
+    task.reject(new AppError(504, ERROR_CODES.SYSTEM.INTERNAL_SERVER_ERROR, `Worker task "${task.type}" timed out after ${task.timeoutMs}ms`))
+
+    if (!isTerminated && taskQueue.length > 0 && pool.length < MAX_WORKERS) {
+      createWorker()
+    }
+  }, task.timeoutMs)
+
+  worker.postMessage({ id: task.id, type: task.type, payload: task.payload })
 }
 
-function processNextTask() {
-  if (taskQueue.length === 0)
+function processNextTask(): void {
+  if (isTerminated || taskQueue.length === 0)
     return
 
   const availableWorker = idleWorkers.values().next().value
 
   if (availableWorker) {
     const task = taskQueue.shift()!
-    idleWorkers.delete(availableWorker)
-    workerCurrentTaskId.set(availableWorker, task.id)
-    taskCallbacks.set(task.id, task)
-    availableWorker.postMessage({ id: task.id, type: task.type, payload: task.payload })
+    dispatchToWorker(availableWorker, task)
+
+    return
+  }
+
+  // Lazily grow the pool up to MAX_WORKERS on demand instead of eagerly
+  // spawning idle workers at process startup.
+  if (pool.length < MAX_WORKERS) {
+    createWorker()
   }
 }
 
-initPool()
+export function getWorkerPoolStats() {
+  return {
+    maxWorkers: MAX_WORKERS,
+    activeWorkers: pool.length,
+    idleWorkers: idleWorkers.size,
+    queuedTasks: taskQueue.length,
+    inFlightTasks: taskCallbacks.size,
+  }
+}
 
 export function terminatePool(): void {
-  for (const worker of pool) {
-    try {
-      worker.terminate()
-    }
-    catch { }
+  isTerminated = true
+
+  for (const timer of respawnTimers) {
+    clearTimeout(timer)
   }
 
-  pool.length = 0
-  idleWorkers.clear()
-  workerCurrentTaskId.clear()
+  respawnTimers.clear()
+
+  const terminationError = new Error('Worker pool terminated')
+
+  while (taskQueue.length > 0) {
+    const queued = taskQueue.shift()!
+    clearTaskTimer(queued)
+    queued.reject(terminationError)
+  }
+
+  for (const task of taskCallbacks.values()) {
+    clearTaskTimer(task)
+    task.reject(terminationError)
+  }
+
+  taskCallbacks.clear()
+
+  for (const worker of [...pool]) {
+    removeWorkerFromPool(worker)
+  }
 }
 
-export function runWorkerTask<T = unknown>(type: string, payload: unknown): Promise<T> {
+export function runWorkerTask<T = unknown>(type: string, payload: unknown, timeoutMs = DEFAULT_TASK_TIMEOUT_MS): Promise<T> {
+  if (isTerminated) {
+    return Promise.reject(new Error('Worker pool has been terminated'))
+  }
+
+  if (taskQueue.length >= MAX_TASK_QUEUE_SIZE) {
+    return Promise.reject(new AppError(503, ERROR_CODES.SYSTEM.INTERNAL_SERVER_ERROR, 'Server worker queue is full, please retry shortly'))
+  }
+
   return new Promise((resolve, reject) => {
     const id = ++taskIdSeq
     taskQueue.push({
       id,
       type,
       payload,
+      timeoutMs,
       resolve: resolve as (value: unknown) => void,
       reject,
     })

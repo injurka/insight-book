@@ -54,12 +54,16 @@ export async function generateDeepDiveQuiz(
       return parsed
     }
     catch (e) {
+      if (e instanceof AppError)
+        throw e
+
       lastError = e as Error
       logger.warn({ err: lastError }, `[LLM] Failed with model [${model}]:`)
     }
   }
 
-  throw new AppError(500, ERROR_CODES.QUIZ.GENERATION_FAILED, `Quiz generation failed: ${lastError?.message || 'Unknown error'}`)
+  logger.error({ err: lastError }, '[LLM] Deep-dive quiz generation failed')
+  throw new AppError(500, ERROR_CODES.QUIZ.GENERATION_FAILED, 'Quiz generation failed')
 }
 
 function reconstructReorderOptions(questions: QuizQuestion[], language: string): QuizQuestion[] {
@@ -319,10 +323,14 @@ Output MUST be a valid JSON array of question objects, exactly matching the sche
       throw new Error('LLM did not return a valid quiz array')
     }
     catch (e) {
+      if (e instanceof AppError)
+        throw e
+
       lastError = e as Error
       logger.warn({ err: lastError }, `[LLM Quiz Generation] Failed with model [${model}]:`)
     }
   }
 
-  throw new AppError(500, ERROR_CODES.QUIZ.GENERATION_FAILED, `Quiz generation failed: ${lastError?.message || 'Unknown error'}`)
+  logger.error({ err: lastError }, '[LLM Quiz Generation] All models failed')
+  throw new AppError(500, ERROR_CODES.QUIZ.GENERATION_FAILED, 'Quiz generation failed')
 }

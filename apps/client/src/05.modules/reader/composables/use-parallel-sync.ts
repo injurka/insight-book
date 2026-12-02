@@ -1,10 +1,24 @@
 import type { Ref } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
+import { onUnmounted } from 'vue'
 import { useReaderStore } from '../store/reader.store'
 
 export function useParallelSync(readerViewRef: Ref<HTMLElement | null>, restoreScrollPosition: () => void) {
   const readerStore = useReaderStore()
   let rafId: number | null = null
+  const writeRafIds = new Set<number>()
+
+  function cancelPendingFrames() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId)
+      rafId = null
+    }
+
+    for (const id of writeRafIds)
+      cancelAnimationFrame(id)
+
+    writeRafIds.clear()
+  }
 
   function syncPanePair(leftPane: Element, rightPane: Element) {
     const selectors = 'p, h1, h2, h3, h4, h5, h6, blockquote, li, img'
@@ -45,7 +59,9 @@ export function useParallelSync(readerViewRef: Ref<HTMLElement | null>, restoreS
     }
 
     // Phase 3: Apply calculated heights in next frame (Write phase)
-    requestAnimationFrame(() => {
+    const writeId = requestAnimationFrame(() => {
+      writeRafIds.delete(writeId)
+
       for (let i = 0; i < minLen; i++) {
         if (heights[i] > 0) {
           if (leftNodes[i])
@@ -56,11 +72,11 @@ export function useParallelSync(readerViewRef: Ref<HTMLElement | null>, restoreS
         }
       }
     })
+    writeRafIds.add(writeId)
   }
 
   function syncHeights() {
-    if (rafId !== null)
-      cancelAnimationFrame(rafId)
+    cancelPendingFrames()
 
     rafId = requestAnimationFrame(() => {
       rafId = null
@@ -93,7 +109,6 @@ export function useParallelSync(readerViewRef: Ref<HTMLElement | null>, restoreS
 
   function performLayoutSync() {
     syncLayout()
-
     restoreScrollPosition()
   }
 
@@ -101,6 +116,8 @@ export function useParallelSync(readerViewRef: Ref<HTMLElement | null>, restoreS
     if (readerStore.isParallelView && !readerStore.isPageLoading)
       syncHeights()
   })
+
+  onUnmounted(cancelPendingFrames)
 
   return {
     performLayoutSync,

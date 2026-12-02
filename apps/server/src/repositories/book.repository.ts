@@ -1,6 +1,6 @@
 import type { SQL } from 'drizzle-orm'
 import type { IBookRepository } from './interfaces'
-import { and, desc, eq, inArray, isNotNull, like, or, sql } from 'drizzle-orm'
+import { and, desc, eq, exists, inArray, isNotNull, like, or, sql } from 'drizzle-orm'
 import { compressData, decompressData } from '~/utils/compression'
 import { isOldFormatAnalysis } from '~/utils/helpers'
 import { logger } from '~/utils/logger'
@@ -33,11 +33,9 @@ export class BookRepository implements IBookRepository {
     return db.select({
       book: bookColumns,
       stats: schema.bookStats,
-      progress: schema.readingProgress,
     })
       .from(schema.books)
       .leftJoin(schema.bookStats, eq(schema.books.id, schema.bookStats.bookId))
-      .leftJoin(schema.readingProgress, and(eq(schema.readingProgress.bookId, schema.books.id), sql`1=0`))
       .where(and(...conditions))
       .orderBy(desc(schema.books.createdAt))
       .limit(limit)
@@ -103,7 +101,9 @@ export class BookRepository implements IBookRepository {
 
   async getUserBooks(userId: number) {
     return db.query.books.findMany({
-      where: or(eq(schema.books.userId, userId), eq(schema.books.isPublic, true)),
+      where: or(eq(schema.books.userId, userId), and(eq(schema.books.isPublic, true), exists(db.select({ one: sql`1` })
+        .from(schema.readingProgress)
+        .where(and(eq(schema.readingProgress.bookId, schema.books.id), eq(schema.readingProgress.userId, userId)))))),
       columns: { toc: false },
       with: { progresses: { where: eq(schema.readingProgress.userId, userId), limit: 1 } },
       orderBy: [desc(schema.books.updatedAt)],
@@ -300,10 +300,12 @@ export class BookRepository implements IBookRepository {
   async upsertNlpCache(bookId: number, pageNum: number, data: string) {
     const compressed = compressData(data)
 
-    return db.transaction(async (tx) => {
-      await tx.delete(schema.nlpCache).where(and(eq(schema.nlpCache.bookId, bookId), eq(schema.nlpCache.pageNum, pageNum)))
-      await tx.insert(schema.nlpCache).values({ bookId, pageNum, data: compressed })
-    })
+    return db.insert(schema.nlpCache)
+      .values({ bookId, pageNum, data: compressed })
+      .onConflictDoUpdate({
+        target: [schema.nlpCache.bookId, schema.nlpCache.pageNum],
+        set: { data: compressed },
+      })
   }
 
   async getBookLangAndType(id: number) {
@@ -364,7 +366,19 @@ export class BookRepository implements IBookRepository {
   async findPendingPublic() {
     return db.query.books.findMany({
       where: and(eq(schema.books.publicStatus, 'pending'), eq(schema.books.isPublic, false)),
-      with: { user: true },
+      with: {
+        user: {
+          columns: {
+            id: true,
+            username: true,
+            email: true,
+            role: true,
+            avatarUrl: true,
+            subscriptionTier: true,
+            createdAt: true,
+          },
+        },
+      },
       orderBy: [desc(schema.books.createdAt)],
     })
   }
@@ -385,7 +399,19 @@ export class BookRepository implements IBookRepository {
     const [books, totalResult] = await Promise.all([
       db.query.books.findMany({
         where,
-        with: { user: true },
+        with: {
+          user: {
+            columns: {
+              id: true,
+              username: true,
+              email: true,
+              role: true,
+              avatarUrl: true,
+              subscriptionTier: true,
+              createdAt: true,
+            },
+          },
+        },
         columns: { toc: false },
         orderBy: [desc(schema.books.createdAt)],
         limit,

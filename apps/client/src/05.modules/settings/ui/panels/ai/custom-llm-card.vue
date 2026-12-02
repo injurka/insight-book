@@ -6,6 +6,7 @@ import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { useCustomModels } from '../../../composables/use-custom-models'
@@ -36,7 +37,12 @@ const { availableModels, isFetchingModels, fetchModels } = useCustomModels()
 
     <Transition name="fade">
       <div v-if="settingsStore.useCustomLlm" class="custom-llm-form">
-        <p class="hint" v-html="t('settings.customLlmHint')" />
+        <KitSafeHtml
+          tag="p"
+          class="hint"
+          mode="inline"
+          :html="t('settings.customLlmHint')"
+        />
 
         <div class="form-row">
           <div class="form-group flex-2">

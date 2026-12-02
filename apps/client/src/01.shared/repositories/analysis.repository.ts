@@ -1,10 +1,31 @@
 import type { LlmAnalysis } from '~/01.shared/types/models'
 import type { TtsCacheMetadata, TtsResult } from '~/01.shared/types/schemas/tts.schema'
+import { z } from 'zod'
 import { applyAcl } from '~/01.shared/lib/acl'
 import { api } from '~/01.shared/services/api.service'
 import { offlineService } from '~/01.shared/services/offline.service'
 import { LlmAnalysisSchema } from '~/01.shared/types/schemas/analysis.schema'
 import { TtsResultSchema } from '~/01.shared/types/schemas/tts.schema'
+
+const SentenceCacheResultsSchema = z.object({
+  results: z.array(z.object({
+    sentence: z.string(),
+    analysis: LlmAnalysisSchema,
+  })).default([]),
+})
+
+const AnalyzeBatchResponseSchema = z.object({
+  results: z.array(z.object({
+    id: z.string(),
+    analysis: LlmAnalysisSchema,
+  })).default([]),
+})
+
+const LookupWordResponseSchema = z.object({
+  transcription: z.string().default(''),
+  translation: z.string().default(''),
+  isUserDict: z.boolean().optional(),
+})
 
 export interface IAnalysisRepository {
   getAllCacheAll: (bookId: number, targetLang?: string) => Promise<{ results: { sentence: string, analysis: LlmAnalysis }[] }>
@@ -25,7 +46,9 @@ export interface IAnalysisRepository {
 
 export class DefaultAnalysisRepository implements IAnalysisRepository {
   async getAllCacheAll(bookId: number, targetLang?: string) {
-    return api.books.getAllCacheAll(bookId, targetLang)
+    const raw = await api.books.getAllCacheAll(bookId, targetLang)
+
+    return applyAcl(SentenceCacheResultsSchema, raw, `analysis.getAllCacheAll(${bookId})`)
   }
 
   async checkCache(
@@ -34,12 +57,14 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
     language: string,
     signal?: AbortSignal,
   ) {
-    return api.books.checkCache(
+    const raw = await api.books.checkCache(
       bookId,
       items,
       language,
       signal,
     )
+
+    return applyAcl(SentenceCacheResultsSchema, raw, `analysis.checkCache(${bookId})`)
   }
 
   async analyzeBatch(
@@ -48,12 +73,14 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
     language: string,
     signal?: AbortSignal,
   ) {
-    return api.books.analyzeBatch(
+    const raw = await api.books.analyzeBatch(
       bookId,
       items,
       language,
       signal,
     )
+
+    return applyAcl(AnalyzeBatchResponseSchema, raw, `analysis.analyzeBatch(${bookId})`)
   }
 
   async analyze(
@@ -96,12 +123,14 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
     signal?: AbortSignal,
     language?: string,
   ) {
-    return api.books.lookupWord(
+    const raw = await api.books.lookupWord(
       bookId,
       word,
       signal,
       language,
     )
+
+    return applyAcl(LookupWordResponseSchema, raw, `analysis.lookupWord(${word})`)
   }
 
   async generateTts(

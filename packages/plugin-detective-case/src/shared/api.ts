@@ -11,7 +11,7 @@ export function setActiveApi(api: InsightBookPluginApiFacade | null): void {
 }
 
 export function getActiveApi(): InsightBookPluginApiFacade {
-  const api = activeApi ?? getGlobalPluginApi()
+  const api = activeApi ?? getGlobalPluginApi('detective-case') ?? getGlobalPluginApi()
 
   if (!api) {
     throw new Error('API плагина ещё не подключён.')

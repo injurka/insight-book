@@ -1,6 +1,16 @@
 import type { LlmConfig } from '~/types'
-import { CORS_HEADERS } from '~/config'
+import { ERROR_CODES } from '../constants/error-codes'
 import { getAiConfig } from './ai-config'
+import { AppError } from './errors'
+
+export function safeDecodeUriComponent(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  }
+  catch {
+    throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'Malformed URL-encoded parameter')
+  }
+}
 
 // Валидация слов по письменности — общий модуль (packages/language-utils),
 // единый источник правды для server и client
@@ -84,6 +94,7 @@ export function extractLlmConfig(req: Request): LlmConfig {
       key: req.headers.get('x-custom-llm-key') || '',
       model: customModel,
       fallbackModel: customModel,
+      isCustom: true,
       ...media,
     }
   }
@@ -118,17 +129,6 @@ export function extractUniqueWordsFromHtml(html: string): string[] {
   }
 
   return Array.from(words)
-}
-
-export function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      ...CORS_HEADERS,
-      'Content-Type': 'application/json',
-      ...extraHeaders,
-    },
-  })
 }
 
 export function parseLlmJson<T = unknown>(raw: string): T {

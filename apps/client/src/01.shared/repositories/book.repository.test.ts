@@ -1,5 +1,6 @@
 import type { Book, PageDictEntry, PagePayload, TocItem } from '~/01.shared/types/models'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerAuthContext } from '~/01.shared/lib/auth-context'
 import { DefaultBookRepository } from './book.repository'
 
 const apiMocks = vi.hoisted(() => ({
@@ -52,10 +53,6 @@ vi.mock('~/01.shared/services/offline.service', () => ({
   offlineService: offlineMocks,
 }))
 
-vi.mock('~/01.shared/store/auth.store', () => ({
-  useAuthStore: () => authState,
-}))
-
 const rawBook = {
   id: 10,
   title: null,
@@ -84,7 +81,8 @@ const tocItem: TocItem = {
 }
 
 const pagePayload: PagePayload = {
-  page: 1,
+  bookId: 10,
+  pageNum: 1,
   totalPages: 10,
   content: 'Hello world.',
 }
@@ -105,6 +103,10 @@ describe('book repository', () => {
     vi.clearAllMocks()
     authState.user = { id: 1 }
     authState.isSingleMode = false
+    registerAuthContext(() => ({
+      userId: authState.user?.id ?? null,
+      isSingleMode: authState.isSingleMode,
+    }))
     setOnline(true)
     offlineMocks.saveBooksList.mockResolvedValue(undefined)
     offlineMocks.saveBookInfo.mockResolvedValue(undefined)

@@ -64,6 +64,7 @@ beforeAll(async () => {
     spyOn(db, 'insert').mockImplementation(database.insert.bind(database)),
     spyOn(db, 'delete').mockImplementation(database.delete.bind(database)),
     spyOn(db, 'select').mockImplementation(database.select.bind(database)),
+    spyOn(db, 'transaction').mockImplementation(database.transaction.bind(database)),
     spyOn(db.query.userDictionary, 'findMany').mockImplementation(database.query.userDictionary.findMany.bind(database.query.userDictionary)),
   )
 })

@@ -65,9 +65,9 @@ export class DictionaryRepository implements IDictionaryRepository {
       .where(eq(schema.wordToDeck.deckId, deckId))
   }
 
-  async deleteWords(wordIds: number[]) {
+  async deleteWords(wordIds: number[], userId: number) {
     if (wordIds.length > 0) {
-      await db.delete(schema.userDictionary).where(inArray(schema.userDictionary.id, wordIds))
+      await db.delete(schema.userDictionary).where(and(inArray(schema.userDictionary.id, wordIds), eq(schema.userDictionary.userId, userId)))
     }
   }
 
@@ -226,15 +226,25 @@ export class DictionaryRepository implements IDictionaryRepository {
     }).returning({ id: schema.userDictionary.id })
 
     if (upserted) {
-      await db.delete(schema.wordToDeck).where(eq(schema.wordToDeck.wordId, upserted.id))
+      const uniqueDeckIds = Array.from(new Set(data.deckIds))
+      const ownedDeckIds = uniqueDeckIds.length > 0
+        ? (await db.select({ id: schema.dictDecks.id })
+            .from(schema.dictDecks)
+            .where(and(eq(schema.dictDecks.userId, data.userId), inArray(schema.dictDecks.id, uniqueDeckIds))))
+            .map(d => d.id)
+        : []
 
-      if (data.deckIds.length > 0) {
-        const links = data.deckIds.map(did => ({
-          wordId: upserted.id,
-          deckId: did,
-        }))
-        await db.insert(schema.wordToDeck).values(links)
-      }
+      await db.transaction(async (tx) => {
+        await tx.delete(schema.wordToDeck).where(eq(schema.wordToDeck.wordId, upserted.id))
+
+        if (ownedDeckIds.length > 0) {
+          const links = ownedDeckIds.map(did => ({
+            wordId: upserted.id,
+            deckId: did,
+          }))
+          await tx.insert(schema.wordToDeck).values(links)
+        }
+      })
     }
 
     return upserted

@@ -2,12 +2,20 @@ import type { UserDictItem } from '../types'
 import { sendNotification, setVapidDetails } from 'web-push'
 import { getAiConfig } from '~/utils/ai-config'
 import { VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY, VAPID_SUBJECT } from '../config'
+import { ERROR_CODES } from '../constants/error-codes'
 import { getGeneralPushPrompt, getWordPushPrompt } from '../prompts'
+import { dictionaryRepository } from '../repositories/dictionary.repository'
 import { pushRepository } from '../repositories/push.repository'
+import { AppError } from '../utils/errors'
 import { parseLlmJson } from '../utils/helpers'
 import { callLlmJsonWithRetry } from '../utils/llm-api'
 import { logger } from '../utils/logger'
+import { assertSafeOutboundUrl } from '../utils/outbound-url'
 import { checkTokenLimit } from './limits.service'
+import { trackTokenUsage } from './token.service'
+
+const MAX_PUSH_COUNT = 10
+const HH_MM_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 
 if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
   setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY)
@@ -70,9 +78,13 @@ function getTargetUtcTimesForDate(dateObj: Date, user: { id: number, timezone?: 
   const dateStr = `${p.year}-${p.month}-${p.day}`
   const currentLocalMs = (Number(p.hour) * 60 * 60 + Number(p.minute) * 60 + Number(p.second)) * 1000
 
-  const timeStart = user.pushTimeStart || '10:00'
-  const timeEnd = user.pushTimeEnd || '21:00'
-  const count = user.pushCount || 1
+  const timeStart = HH_MM_RE.test(user.pushTimeStart || '') ? user.pushTimeStart! : '10:00'
+  const timeEnd = HH_MM_RE.test(user.pushTimeEnd || '') ? user.pushTimeEnd! : '21:00'
+  const rawCount = typeof user.pushCount === 'number' ? Math.floor(user.pushCount) : 1
+  const count = Math.min(Math.max(0, rawCount), MAX_PUSH_COUNT)
+
+  if (count === 0)
+    return []
 
   const [startH, startM] = timeStart.split(':').map(Number)
   const [endH, endM] = timeEnd.split(':').map(Number)
@@ -199,6 +211,17 @@ export async function sendDailyMotivations(customMessage?: string) {
               AbortSignal.timeout(15000),
               config,
               raw => parseLlmJson<{ message: string }>(raw),
+              (usage, rawText, messagesUsed) => {
+                trackTokenUsage(
+                  userId,
+                  'push_word',
+                  config.model,
+                  usage.promptTokens,
+                  usage.completionTokens,
+                  JSON.stringify(messagesUsed, null, 2),
+                  rawText,
+                )
+              },
             )
 
             if (parsed && parsed.message) {
@@ -223,6 +246,17 @@ export async function sendDailyMotivations(customMessage?: string) {
               AbortSignal.timeout(10000),
               config,
               raw => parseLlmJson<{ message: string }>(raw),
+              (usage, rawText, messagesUsed) => {
+                trackTokenUsage(
+                  userId,
+                  'push_general',
+                  config.model,
+                  usage.promptTokens,
+                  usage.completionTokens,
+                  JSON.stringify(messagesUsed, null, 2),
+                  rawText,
+                )
+              },
             )
 
             if (parsed && parsed.message) {
@@ -247,6 +281,7 @@ export async function sendDailyMotivations(customMessage?: string) {
 
       for (const sub of data.web) {
         try {
+          await assertSafeOutboundUrl(sub.endpoint, { label: 'Web Push endpoint' })
           const keys = JSON.parse(sub.keys)
           await sendNotification({
             endpoint: sub.endpoint,
@@ -280,10 +315,21 @@ export const pushService = {
   },
 
   async subscribeWebPush(userId: number, endpoint: string, keys: Record<string, string>) {
-    if (!endpoint || !keys)
-      throw new Error('Invalid subscription object')
+    if (!endpoint || !keys || typeof keys.p256dh !== 'string' || typeof keys.auth !== 'string')
+      throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'Invalid subscription object')
 
-    await pushRepository.upsertWebSubscription(userId, endpoint, keys)
+    await assertSafeOutboundUrl(endpoint, { label: 'Web Push endpoint' })
+
+    const existing = await pushRepository.findWebSubscriptionByEndpoint(endpoint)
+
+    if (existing && existing.userId !== userId) {
+      throw new AppError(403, ERROR_CODES.AUTH.FORBIDDEN, 'Push subscription belongs to another user')
+    }
+
+    await pushRepository.upsertWebSubscription(userId, endpoint, {
+      p256dh: keys.p256dh,
+      auth: keys.auth,
+    })
 
     return { success: true }
   },
@@ -306,11 +352,29 @@ export const pushService = {
       pushCount,
     } = settings
 
+    let validatedDeckId: number | null = null
+
+    if (typeof targetDeckId === 'number' && Number.isSafeInteger(targetDeckId) && targetDeckId > 0) {
+      const deck = await dictionaryRepository.getDeck(targetDeckId, userId)
+
+      if (!deck) {
+        throw new AppError(404, ERROR_CODES.DICTIONARY.DECK_NOT_FOUND, 'Deck not found')
+      }
+
+      validatedDeckId = deck.id
+    }
+
+    const safeStart = timeStart && HH_MM_RE.test(timeStart) ? timeStart : '10:00'
+    const safeEnd = timeEnd && HH_MM_RE.test(timeEnd) ? timeEnd : '21:00'
+    const safeCount = typeof pushCount === 'number' && Number.isFinite(pushCount)
+      ? Math.min(Math.max(0, Math.floor(pushCount)), MAX_PUSH_COUNT)
+      : 1
+
     await pushRepository.updatePushSettings(userId, {
-      pushTargetDeckId: targetDeckId === 'all' || !targetDeckId ? null : targetDeckId,
-      pushTimeStart: timeStart || '10:00',
-      pushTimeEnd: timeEnd || '21:00',
-      pushCount: typeof pushCount === 'number' ? pushCount : 1,
+      pushTargetDeckId: validatedDeckId,
+      pushTimeStart: safeStart,
+      pushTimeEnd: safeEnd,
+      pushCount: safeCount,
       timezone: timezone || 'UTC',
       uiLanguage: uiLanguage || 'ru',
     })

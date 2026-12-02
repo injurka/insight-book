@@ -31,3 +31,22 @@ pub struct SyncProgressNotificationPayload {
     pub body: String,
     pub progress: i32,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecureSecretKeyPayload {
+    pub key: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecureSecretWritePayload {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecureSecretReadResponse {
+    pub value: Option<String>,
+}

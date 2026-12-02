@@ -5,15 +5,27 @@ import { applyAcl } from '~/01.shared/lib/acl'
 import { setAuthQueryScope } from '~/01.shared/lib/query-keys'
 import { api } from '~/01.shared/services/api.service'
 import { acceptAuthSession, authSessionSnapshot } from '~/01.shared/services/auth-session.service'
-import { AuthLoginResponseSchema, AuthMeResponseSchema, AuthOAuthStatusSchema } from '~/01.shared/types/schemas/auth.schema'
+import {
+  AuthAvatarResponseSchema,
+  AuthLoginResponseSchema,
+  AuthMeResponseSchema,
+  AuthOAuthStatusSchema,
+  AuthSendCodeResponseSchema,
+  AuthUnlinkResponseSchema,
+  AuthUsernameResponseSchema,
+  AuthYandexLinkResponseSchema,
+  AuthYandexStartResponseSchema,
+} from '~/01.shared/types/schemas/auth.schema'
 
 export interface IAuthRepository {
   logout: () => Promise<void>
+  restoreSession?: (options?: { force?: boolean }) => Promise<boolean>
   acceptOAuthSession: (result: AuthOAuthStatusDomain, snapshot?: string) => void
   acceptLegacyToken: (token: string) => void
   me: () => Promise<{ user: UserData | null, mode: string }>
-  startYandexLink: (data: { sessionId?: string, locale: string }, options?: ApiRequestOptions) => Promise<{ redirectUrl: string }>
-  oauthStatus: (sessionId: string, options?: ApiRequestOptions) => Promise<AuthOAuthStatusDomain>
+  startYandexAuth: (data: { session: 'web' | 'desktop', lang: string }, options?: ApiRequestOptions) => Promise<{ sessionId: string, pollSecret: string, redirectUrl: string }>
+  startYandexLink: (data: { sessionId?: string, mode?: 'desktop' | 'web', locale: string }, options?: ApiRequestOptions) => Promise<{ redirectUrl: string, sessionId?: string, pollSecret?: string }>
+  oauthStatus: (sessionId: string, options?: ApiRequestOptions & { pollSecret?: string }) => Promise<AuthOAuthStatusDomain>
   login: (credentials: AuthLoginDto) => Promise<{ token: string, user: UserData }>
   updateAvatar: (file: File) => Promise<{ avatarUrl: string }>
   updateUsername: (username: string) => Promise<{ username: string }>
@@ -36,6 +48,10 @@ export class DefaultAuthRepository implements IAuthRepository {
     await api.auth.logout()
   }
 
+  async restoreSession(options?: { force?: boolean }) {
+    return api.auth.restoreSession(options)
+  }
+
   acceptOAuthSession(result: AuthOAuthStatusDomain, snapshot = authSessionSnapshot()) {
     if (authSessionSnapshot() !== snapshot) {
       api.auth.discardSession(result)
@@ -55,11 +71,19 @@ export class DefaultAuthRepository implements IAuthRepository {
     return applyAcl(AuthMeResponseSchema, raw, 'auth.me()')
   }
 
-  async startYandexLink(data: { sessionId?: string, locale: string }, options?: ApiRequestOptions) {
-    return api.auth.startYandexLink(data, options)
+  async startYandexAuth(data: { session: 'web' | 'desktop', lang: string }, options?: ApiRequestOptions) {
+    const raw = await api.auth.startYandexAuth(data, options)
+
+    return applyAcl(AuthYandexStartResponseSchema, raw, 'auth.startYandexAuth()')
   }
 
-  async oauthStatus(sessionId: string, options?: ApiRequestOptions) {
+  async startYandexLink(data: { sessionId?: string, mode?: 'desktop' | 'web', locale: string }, options?: ApiRequestOptions) {
+    const raw = await api.auth.startYandexLink(data, options)
+
+    return applyAcl(AuthYandexLinkResponseSchema, raw, 'auth.startYandexLink()')
+  }
+
+  async oauthStatus(sessionId: string, options?: ApiRequestOptions & { pollSecret?: string }) {
     const raw = await api.auth.oauthStatus(sessionId, options)
 
     return applyAcl(AuthOAuthStatusSchema, raw, 'auth.oauthStatus()')
@@ -80,7 +104,9 @@ export class DefaultAuthRepository implements IAuthRepository {
   }
 
   async sendCode(data: AuthSendCodeDto) {
-    return api.auth.sendCode(data)
+    const raw = await api.auth.sendCode(data)
+
+    return applyAcl(AuthSendCodeResponseSchema, raw, 'auth.sendCode()')
   }
 
   async register(data: AuthRegisterDto) {
@@ -98,15 +124,23 @@ export class DefaultAuthRepository implements IAuthRepository {
   }
 
   async updateAvatar(file: File) {
-    return api.auth.updateAvatar(file)
+    const raw = await api.auth.updateAvatar(file)
+    const parsed = applyAcl(AuthAvatarResponseSchema, raw, 'auth.updateAvatar()')
+
+    return { avatarUrl: parsed.avatarUrl }
   }
 
   async updateUsername(username: string) {
-    return api.auth.updateUsername(username)
+    const raw = await api.auth.updateUsername(username)
+    const parsed = applyAcl(AuthUsernameResponseSchema, raw, 'auth.updateUsername()')
+
+    return { username: parsed.username }
   }
 
   async unlinkProvider(provider: string, password?: string) {
-    return api.auth.unlinkProvider(provider, password)
+    const raw = await api.auth.unlinkProvider(provider, password)
+
+    return applyAcl(AuthUnlinkResponseSchema, raw, 'auth.unlinkProvider()')
   }
 }
 

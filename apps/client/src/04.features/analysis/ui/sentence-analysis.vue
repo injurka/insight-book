@@ -3,6 +3,7 @@ import type { AnalysisHistoryItem } from '~/01.shared/store/analysis/analysis.st
 import type { LlmAnalysis } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
 import { normalizeLanguageCode } from '@injurka/insight-book-language-utils'
+import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { computed, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { pluginManager } from '~/00.plugins/plugin-manager'
@@ -304,13 +305,18 @@ onUnmounted(() => stop())
             </KitTooltip>
 
             <template v-if="readerSentence">
-              <component
-                :is="widget.component"
+              <KitErrorBoundary
                 v-for="widget in sentenceActionWidgets"
-                :key="`${widget.id}:${readerSentence}`"
-                :sentence="readerSentence"
-                @open="stop"
-              />
+                :key="JSON.stringify([widget.pluginId, widget.id, readerSentence])"
+                :label="widget.pluginId"
+                compact
+              >
+                <component
+                  :is="widget.component"
+                  :sentence="readerSentence"
+                  @open="stop"
+                />
+              </KitErrorBoundary>
             </template>
 
             <KitTooltip

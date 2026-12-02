@@ -58,6 +58,13 @@ export function insightBookVueConfig({ ignores = [] }: InsightBookVueConfigOptio
       'vue/require-explicit-emits': 'error',
       'vue/component-api-style': ['error', ['script-setup']],
       'vue/no-ref-as-operand': 'error',
+      'vue/no-v-html': 'error',
+    },
+  }, {
+    files: ['**/kit-safe-html.vue'],
+    rules: {
+      'vue/no-v-html': 'off',
+      'vue/no-v-text-v-html-on-component': 'off',
     },
   }, {
     files: ['**/*.vue'],

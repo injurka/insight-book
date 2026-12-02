@@ -6,9 +6,7 @@ import { formatDuration } from '~/03.domain/user'
 interface Props {
   days: UserHeatmapDay[]
 }
-
 type ActivityLevel = 0 | 1 | 2 | 3 | 4
-
 interface CalendarCell {
   date: string
   level: ActivityLevel
@@ -21,8 +19,10 @@ const MS_PER_DAY = 86_400_000
 const DAYS_BACK = 181
 const MONTHS = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек']
 const WEEKDAY_LABELS = ['Пн', '', 'Ср', '', 'Пт', '', '']
-
 const hoveredCell = ref<CalendarCell | null>(null)
+
+const weeks = computed(() => buildWeeks(props.days))
+const monthLabels = computed(() => weeks.value.map((_, index) => monthLabelFor(weeks.value, index)))
 
 function resolveActivityLevel(entry: UserHeatmapDay | null): ActivityLevel {
   if (!entry)
@@ -30,18 +30,24 @@ function resolveActivityLevel(entry: UserHeatmapDay | null): ActivityLevel {
 
   if (entry.count >= 20)
     return 4
+
   if (entry.count >= 10)
     return 3
+
   if (entry.count >= 4)
     return 2
 
   return entry.count >= 1 || entry.activeSeconds > 0 ? 1 : 0
 }
-
 function buildWeeks(days: UserHeatmapDay[]): CalendarCell[][] {
   const byDate = new Map(days.map(d => [d.date, d]))
   const today = new Date()
-  today.setUTCHours(0, 0, 0, 0)
+  today.setUTCHours(
+    0,
+    0,
+    0,
+    0,
+  )
 
   const start = new Date(today.getTime() - DAYS_BACK * MS_PER_DAY)
   const mondayOffset = (start.getUTCDay() + 6) % 7
@@ -57,11 +63,9 @@ function buildWeeks(days: UserHeatmapDay[]): CalendarCell[][] {
 
   return Array.from({ length: Math.ceil(cells.length / 7) }, (_, w) => cells.slice(w * 7, w * 7 + 7))
 }
-
 function monthOf(week: CalendarCell[] | undefined): number | null {
   return week ? Number(week[0].date.slice(5, 7)) - 1 : null
 }
-
 function monthLabelFor(weeks: CalendarCell[][], index: number): string {
   const current = monthOf(weeks[index])
   const previous = index > 0 ? monthOf(weeks[index - 1]) : null
@@ -75,10 +79,6 @@ function monthLabelFor(weeks: CalendarCell[][], index: number): string {
 
   return MONTHS[current]
 }
-
-const weeks = computed(() => buildWeeks(props.days))
-const monthLabels = computed(() => weeks.value.map((_, index) => monthLabelFor(weeks.value, index)))
-
 function formatDateRu(dateStr: string): string {
   const [y, m, d] = dateStr.split('-')
 

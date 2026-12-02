@@ -55,7 +55,6 @@ export const queryKeys = {
     my: ['plugins', 'my'] as const,
     catalogApproved: ['plugins', 'catalog', 'approved'] as const,
     catalogMine: ['plugins', 'catalog', 'mine'] as const,
-    catalogPending: ['plugins', 'catalog', 'pending'] as const,
   },
 }
 

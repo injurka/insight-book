@@ -9,6 +9,7 @@ import { vLongPress } from '~/01.shared/directives/v-long-press'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { useAuthStore } from '~/01.shared/store/auth.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
@@ -201,7 +202,7 @@ function getStatusLabel(state: number) {
         <h4 class="section-title">
           <Icon icon="mdi:translate" /> {{ t('analysis.translation') }}
         </h4>
-        <div class="html-content" v-html="word.translation" />
+        <KitSafeHtml class="html-content" :html="word.translation" />
       </div>
 
       <div v-if="word.grammarNote || word.vocabularyNote" class="rule-sections">
@@ -209,13 +210,13 @@ function getStatusLabel(state: number) {
           <h4 class="section-title">
             <Icon icon="mdi:puzzle-outline" /> {{ t('analysis.grammar') }}
           </h4>
-          <div class="html-content" v-html="word.grammarNote" />
+          <KitSafeHtml class="html-content" :html="word.grammarNote" />
         </div>
         <div v-if="word.vocabularyNote" class="detail-section">
           <h4 class="section-title">
             <Icon icon="mdi:book-open-page-variant-outline" /> {{ t('analysis.vocabulary') }}
           </h4>
-          <div class="html-content" v-html="word.vocabularyNote" />
+          <KitSafeHtml class="html-content" :html="word.vocabularyNote" />
         </div>
       </div>
 
@@ -223,7 +224,7 @@ function getStatusLabel(state: number) {
         <h4 class="section-title">
           <Icon icon="mdi:note-text-outline" /> {{ t('dictionary.notesMnemonic') }}
         </h4>
-        <div class="html-content plain-text" v-html="word.notes" />
+        <KitSafeHtml class="html-content plain-text" :html="word.notes" />
       </div>
 
       <div v-if="word.encounters && word.encounters.length > 0" class="detail-section">

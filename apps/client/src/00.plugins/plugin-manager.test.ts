@@ -311,7 +311,7 @@ describe('usePluginManager - widgets registry', () => {
     vi.spyOn(console, 'error').mockImplementation(() => { })
   })
 
-  it('registerUIWidget replaces an existing widget with the same id', () => {
+  it('registerUIWidget replaces an existing widget with the same owner and id', () => {
     const manager = usePluginManager()
     const first = createTestComponent('First')
     const second = createTestComponent('Second')
@@ -323,7 +323,7 @@ describe('usePluginManager - widgets registry', () => {
       first,
     )
     manager.registerUIWidget(
-      'plugin-b',
+      'plugin-a',
       'reader:header-actions',
       'widget-1',
       second,
@@ -333,7 +333,7 @@ describe('usePluginManager - widgets registry', () => {
     expect(manager.uiWidgets).toHaveLength(1)
     // uiWidgets is a reactive array, so the component is wrapped in a reactive proxy
     expect(manager.uiWidgets[0].component.name).toBe('Second')
-    expect(manager.uiWidgets[0].pluginId).toBe('plugin-b')
+    expect(manager.uiWidgets[0].pluginId).toBe('plugin-a')
     expect(manager.uiWidgets[0].props).toEqual({ v: 2 })
   })
 
@@ -347,18 +347,19 @@ describe('usePluginManager - widgets registry', () => {
       createTestComponent('A'),
     )
     manager.registerUIWidget(
-      'plugin-a',
+      'plugin-b',
       'reader:header-actions',
-      'widget-2',
+      'widget-1',
       createTestComponent('B'),
     )
-    manager.unregisterUIWidget('widget-1')
+    expect(manager.uiWidgets).toHaveLength(2)
+    manager.unregisterUIWidget('plugin-a', 'widget-1')
 
     expect(manager.uiWidgets).toHaveLength(1)
-    expect(manager.uiWidgets[0].id).toBe('widget-2')
+    expect(manager.uiWidgets[0].pluginId).toBe('plugin-b')
 
     // Unregistering an unknown id is a no-op
-    manager.unregisterUIWidget('unknown')
+    manager.unregisterUIWidget('plugin-b', 'unknown')
     expect(manager.uiWidgets).toHaveLength(1)
   })
 })
@@ -662,5 +663,130 @@ describe('usePluginManager - api facade', () => {
 
     // Test client object presence
     expect(facade.client).toBe(api)
+  })
+})
+
+describe('plugin hardening - scoped context, cleanup, and error boundary', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => { })
+    vi.spyOn(console, 'warn').mockImplementation(() => { })
+  })
+
+  it('isolates plugin contexts by pluginId so installing plugin B does not clobber plugin A', async () => {
+    const {
+      clearPluginContext,
+      createPluginContextScope,
+      getPluginContext,
+      setPluginContext,
+    } = await import('@injurka/insight-book-plugin-api')
+    const manager = usePluginManager()
+    const router = createTestRouter()
+
+    const pluginA = createTestPlugin({
+      id: 'isolated-a',
+      activate(ctx: InsightBookPluginContext) {
+        setPluginContext(ctx)
+      },
+    })
+    const pluginB = createTestPlugin({
+      id: 'isolated-b',
+      activate(ctx: InsightBookPluginContext) {
+        setPluginContext(ctx)
+      },
+    })
+
+    await manager.install(null, router, [pluginA, pluginB])
+
+    const scopeA = createPluginContextScope('isolated-a')
+    const scopeB = createPluginContextScope('isolated-b')
+
+    expect(scopeA.getContext()?.pluginId).toBe('isolated-a')
+    expect(scopeB.getContext()?.pluginId).toBe('isolated-b')
+    expect(scopeA.getContext()).not.toBe(scopeB.getContext())
+
+    await manager.uninstall('isolated-a', router)
+    expect(getPluginContext('isolated-a')).toBeNull()
+    expect(getPluginContext('isolated-b')?.pluginId).toBe('isolated-b')
+
+    clearPluginContext('isolated-b')
+    expect(getPluginContext('isolated-b')).toBeNull()
+  })
+
+  it('cleans up scoped event listeners, i18n keys, and cached plugin records on uninstall', async () => {
+    const { i18n } = await import('~/00.plugins/i18n')
+    const { removeCachedPlugin } = await import('./plugin-storage')
+    const manager = usePluginManager()
+    const router = createTestRouter()
+    const eventSpy = vi.fn()
+
+    const plugin = createTestPlugin({
+      id: 'cleanup-plugin',
+      activate(ctx: InsightBookPluginContext) {
+        ctx.events.on('reader:page-changed', eventSpy)
+        ctx.registerTranslations({
+          en: { greeting: 'Hello from plugin' },
+          ru: { greeting: 'Привет от плагина' },
+        })
+      },
+    })
+
+    await manager.install(null, router, [plugin])
+
+    manager.events.emit('reader:page-changed', { page: 1 })
+    expect(eventSpy).toHaveBeenCalledTimes(1)
+
+    const enBefore = i18n.global.getLocaleMessage('en') as { plugins?: Record<string, unknown> }
+    expect(enBefore.plugins?.['cleanup-plugin']).toEqual({ greeting: 'Hello from plugin' })
+
+    await manager.uninstall('cleanup-plugin', router)
+
+    manager.events.emit('reader:page-changed', { page: 2 })
+    expect(eventSpy).toHaveBeenCalledTimes(1)
+
+    const enAfter = i18n.global.getLocaleMessage('en') as { plugins?: Record<string, unknown> }
+    expect(enAfter.plugins?.['cleanup-plugin']).toBeUndefined()
+    expect(removeCachedPlugin).toHaveBeenCalledWith('cleanup-plugin')
+  })
+
+  it('isolates a throwing plugin widget inside KitErrorBoundary without crashing the host', async () => {
+    const { mount } = await import('@vue/test-utils')
+    const { nextTick } = await import('vue')
+    const { KitErrorBoundary } = await import('@injurka/insight-book-ui-kit')
+
+    let shouldThrow = true
+    const BrokenWidget = defineComponent({
+      name: 'BrokenWidget',
+      setup() {
+        return () => {
+          if (shouldThrow)
+            throw new Error('Widget exploded')
+
+          return h('span', { class: 'widget-ok' }, 'Recovered!')
+        }
+      },
+    })
+
+    const HostWrapper = defineComponent({
+      setup() {
+        return () => h('div', [
+          h('div', { class: 'host-content' }, 'Host still alive'),
+          h(KitErrorBoundary, { label: 'broken-plugin', compact: true }, {
+            default: () => h(BrokenWidget),
+          }),
+        ])
+      },
+    })
+
+    const wrapper = mount(HostWrapper)
+    await nextTick()
+    expect(wrapper.find('.host-content').text()).toBe('Host still alive')
+    expect(wrapper.find('[role="alert"]').text()).toContain('broken-plugin')
+
+    shouldThrow = false
+    await wrapper.find('.kit-error-boundary__retry').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.widget-ok').text()).toBe('Recovered!')
+    wrapper.unmount()
   })
 })

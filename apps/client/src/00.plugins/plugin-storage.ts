@@ -1,5 +1,5 @@
 import type { InsightBookPluginManifest } from '@injurka/insight-book-plugin-api'
-import localForage from 'localforage'
+import { cloneForStorage, offlineDb } from '~/01.shared/services/offline-db'
 
 export interface CachedPluginRecord {
   pluginId: string
@@ -9,11 +9,6 @@ export interface CachedPluginRecord {
   updatedAt: number
 }
 
-const pluginStore = localForage.createInstance({
-  name: 'insight_book_plugins',
-  storeName: 'cached_plugins',
-})
-
 export async function saveCachedPlugin(
   pluginId: string,
   manifestUrl: string,
@@ -21,31 +16,43 @@ export async function saveCachedPlugin(
   remoteEntryUrl: string,
 ): Promise<void> {
   try {
-    const record: CachedPluginRecord = {
+    const base = {
       pluginId,
       manifestUrl,
-      manifest,
+      manifest: cloneForStorage(manifest),
       remoteEntryUrl,
       updatedAt: Date.now(),
     }
-    await pluginStore.setItem<CachedPluginRecord>(pluginId, record)
+
+    await offlineDb.cachedPlugins.put({ key: pluginId, ...base })
 
     // Keep a URL index as well: the manifest URL is what is available when
     // loading an offline plugin before its manifest can be read.
     if (manifestUrl !== pluginId)
-      await pluginStore.setItem<CachedPluginRecord>(manifestUrl, record)
+      await offlineDb.cachedPlugins.put({ key: manifestUrl, ...base })
   }
   catch (err) {
-    console.warn('[Plugin Storage] Failed to save plugin to localforage cache:', err)
+    console.warn('[Plugin Storage] Failed to save plugin to IndexedDB cache:', err)
   }
 }
 
-export async function getCachedPlugin(pluginId: string): Promise<CachedPluginRecord | null> {
+export async function getCachedPlugin(key: string): Promise<CachedPluginRecord | null> {
   try {
-    return await pluginStore.getItem<CachedPluginRecord>(pluginId)
+    const record = await offlineDb.cachedPlugins.get(key)
+
+    if (!record)
+      return null
+
+    return {
+      pluginId: record.pluginId,
+      manifestUrl: record.manifestUrl,
+      manifest: record.manifest,
+      remoteEntryUrl: record.remoteEntryUrl,
+      updatedAt: record.updatedAt,
+    }
   }
   catch (err) {
-    console.warn('[Plugin Storage] Failed to read plugin from localforage cache:', err)
+    console.warn('[Plugin Storage] Failed to read plugin from IndexedDB cache:', err)
 
     return null
   }
@@ -53,9 +60,9 @@ export async function getCachedPlugin(pluginId: string): Promise<CachedPluginRec
 
 export async function removeCachedPlugin(pluginId: string): Promise<void> {
   try {
-    await pluginStore.removeItem(pluginId)
+    await offlineDb.cachedPlugins.where('pluginId').equals(pluginId).delete()
   }
   catch (err) {
-    console.warn('[Plugin Storage] Failed to remove plugin from localforage cache:', err)
+    console.warn('[Plugin Storage] Failed to remove plugin from IndexedDB cache:', err)
   }
 }

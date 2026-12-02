@@ -139,6 +139,9 @@ function xhrFetch(
     xhr.open(requestMethod(input, init), input instanceof Request ? input.url : String(input))
     xhr.responseType = 'text'
 
+    if (init.credentials === 'include')
+      xhr.withCredentials = true
+
     if (timeout)
       xhr.timeout = timeout
 

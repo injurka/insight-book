@@ -253,4 +253,35 @@ outro`
       expect(formatMarkdown('```objective-c\nx\n```')).toContain('language-objective-c')
     })
   })
+
+  describe('security and ReDoS resilience', () => {
+    it('strips javascript: and data: links while preserving safe https links', () => {
+      const dangerous = formatMarkdown('[click](javascript:alert(1)) and [img](data:text/html,<script>1</script>)')
+      expect(dangerous).not.toContain('javascript:')
+      expect(dangerous).not.toContain('data:text/html')
+
+      const safe = formatMarkdown('[docs](https://example.com/guide)')
+      expect(safe).toContain('href="https://example.com/guide"')
+      expect(safe).toContain('rel="noopener noreferrer"')
+    })
+
+    it('handles pathological ReDoS-like repetition linearly without hanging', () => {
+      const payloads = [
+        `${'*'.repeat(15000)}x`,
+        `${'_'.repeat(15000)}x`,
+        `${'> '.repeat(4000)}quote`,
+        `${'| a '.repeat(4000)}\n${'|---'.repeat(4000)}`,
+        `${'`'.repeat(10000)}code`,
+      ]
+
+      const startedAt = performance.now()
+
+      for (const payload of payloads)
+        expect(typeof formatMarkdown(payload)).toBe('string')
+
+      const elapsedMs = performance.now() - startedAt
+
+      expect(elapsedMs).toBeLessThan(1500)
+    })
+  })
 })

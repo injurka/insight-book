@@ -1,16 +1,22 @@
 import type { Pinia } from 'pinia'
 import { addCollection } from '@iconify/vue'
-import { PiniaColada } from '@pinia/colada'
+import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { createHead } from '@vueuse/head'
 import { createPinia } from 'pinia'
 import { createApp, watch } from 'vue'
 import { defaultRepositories, REPOS_INJECTION_KEY } from '~/00.plugins/di'
 import { i18n, localePromise } from '~/00.plugins/i18n'
+import { setupClientErrorTracking } from '~/00.plugins/sentry'
+import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { vLongPress } from '~/01.shared/directives/v-long-press'
 import { vRipple } from '~/01.shared/directives/v-ripple'
 import { isTauri } from '~/01.shared/lib/env'
+import { queryKeys } from '~/01.shared/lib/query-keys'
 import router from '~/01.shared/lib/router'
 import { configureApi } from '~/01.shared/services/api.service'
+import { getAccessToken } from '~/01.shared/services/auth-session.service'
+import { configureOfflineService } from '~/01.shared/services/offline.service'
+import { configureOutboxService, outboxService } from '~/01.shared/services/outbox.service'
 import { useAuthStore } from '~/01.shared/store/auth.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useToastStore } from '~/01.shared/store/toast.store'
@@ -42,12 +48,45 @@ async function bootstrap() {
   authStore.init()
 
   configureApi({
-    getToken: () => localStorage.getItem('insight_token'),
+    getToken: () => getAccessToken(),
     getAppLanguage: () => settingsStore.appLanguage || null,
     getCustomLlm: () => settingsStore.customLlmConfig,
     onUnauthorized: () => authStore.expireSession(),
     onError: message => toastStore.error(message),
   })
+
+  configureOfflineService({
+    onQuotaExceeded: () => {
+      toastStore.error('Память устройства переполнена! Очистите кэш.', {
+        expire: 8000,
+        action: {
+          label: 'Очистить кэш',
+          onClick: () => {
+            void router.push(AppRoutePaths.Settings)
+          },
+        },
+      })
+    },
+  })
+
+  const queryCache = useQueryCache()
+
+  configureOutboxService({
+    onSynced: ({ touchedDomains }) => {
+      if (touchedDomains.includes('books'))
+        queryCache.invalidateQueries({ key: queryKeys.books.all })
+
+      if (touchedDomains.includes('dictionary')) {
+        queryCache.invalidateQueries({ key: queryKeys.dictionary.all })
+        queryCache.invalidateQueries({ key: queryKeys.decks.all })
+      }
+
+      if (touchedDomains.includes('highlights'))
+        queryCache.invalidateQueries({ key: queryKeys.highlights.all })
+    },
+  })
+
+  void outboxService.refreshPendingCount()
 
   setupMobileDevtools(settingsStore)
 
@@ -59,6 +98,7 @@ async function bootstrap() {
   // 4. Router & Mount. Optional plugins are initialized after the first paint
   // so a broken plugin chunk cannot leave the native preloader on screen.
   app.use(router)
+  setupClientErrorTracking(app, router)
   await Promise.all([router.isReady(), localePromise])
   app.mount('#app')
   document.getElementById('app-preloader')?.remove()

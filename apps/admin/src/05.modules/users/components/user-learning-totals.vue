@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { AdminUserDetailedAnalytics } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitPanel } from '@injurka/insight-book-ui-kit'
 import { computed } from 'vue'
-import KitPanel from '~/02.kit/organisms/kit-panel.vue'
 
 interface Props {
   totals: AdminUserDetailedAnalytics['totals']
@@ -11,12 +11,48 @@ interface Props {
 const props = defineProps<Props>()
 
 const items = computed(() => [
-  { key: 'books', icon: 'mdi:bookshelf', label: 'Книг', value: props.totals.booksCount, hint: '' },
-  { key: 'pages', icon: 'mdi:book-open-page-variant-outline', label: 'Страниц прочитано', value: props.totals.pagesRead, hint: '' },
-  { key: 'words', icon: 'mdi:book-alphabet', label: 'Слов в словаре', value: props.totals.totalWords, hint: `выучено ${props.totals.learnedWords}` },
-  { key: 'reviews', icon: 'mdi:cards-outline', label: 'Повторений', value: props.totals.wordsReviewed, hint: '' },
-  { key: 'highlights', icon: 'mdi:marker', label: 'Заметок', value: props.totals.highlightsCount, hint: '' },
-  { key: 'plugins', icon: 'mdi:puzzle-outline', label: 'Плагинов', value: props.totals.pluginsCount, hint: `push ${props.totals.pushEnabled ? 'вкл' : 'выкл'}` },
+  {
+    key: 'books',
+    icon: 'mdi:bookshelf',
+    label: 'Книг',
+    value: props.totals.booksCount,
+    hint: '',
+  },
+  {
+    key: 'pages',
+    icon: 'mdi:book-open-page-variant-outline',
+    label: 'Страниц прочитано',
+    value: props.totals.pagesRead,
+    hint: '',
+  },
+  {
+    key: 'words',
+    icon: 'mdi:book-alphabet',
+    label: 'Слов в словаре',
+    value: props.totals.totalWords,
+    hint: `выучено ${props.totals.learnedWords}`,
+  },
+  {
+    key: 'reviews',
+    icon: 'mdi:cards-outline',
+    label: 'Повторений',
+    value: props.totals.wordsReviewed,
+    hint: '',
+  },
+  {
+    key: 'highlights',
+    icon: 'mdi:marker',
+    label: 'Заметок',
+    value: props.totals.highlightsCount,
+    hint: '',
+  },
+  {
+    key: 'plugins',
+    icon: 'mdi:puzzle-outline',
+    label: 'Плагинов',
+    value: props.totals.pluginsCount,
+    hint: `push ${props.totals.pushEnabled ? 'вкл' : 'выкл'}`,
+  },
 ])
 </script>
 

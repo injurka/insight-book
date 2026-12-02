@@ -29,7 +29,6 @@ const PLUGIN_CONTENT_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.map': 'application/json; charset=utf-8',
-  '.html': 'text/html; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -41,6 +40,39 @@ const PLUGIN_CONTENT_TYPES: Record<string, string> = {
 }
 
 const PLUGIN_FILE_UPLOAD_CONCURRENCY = 8
+const PLUGIN_ID_RE = /^[a-z0-9][\w-]{0,63}$/i
+const PLUGIN_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9a-z.-]{1,40})?$/i
+const MAX_PLUGIN_ZIP_BYTES = 25 * 1024 * 1024 // 25 MB
+const MAX_PLUGIN_ENTRIES = 500
+const MAX_PLUGIN_ENTRY_BYTES = 10 * 1024 * 1024 // 10 MB
+const MAX_PLUGIN_TOTAL_UNCOMPRESSED_BYTES = 50 * 1024 * 1024 // 50 MB
+
+export function validateRelativePluginAssetPath(assetUrl: string, fieldName: string): string {
+  const trimmed = assetUrl.trim()
+
+  if (
+    !trimmed
+    || trimmed.includes('\0')
+    || trimmed.includes('\\')
+    || /^[a-z][a-z0-9+.-]*:/i.test(trimmed)
+    || trimmed.startsWith('//')
+    || trimmed.startsWith('/')
+  ) {
+    throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `manifest.json: field ${fieldName} must be a relative path inside the archive`)
+  }
+
+  const normalized = path.posix.normalize(trimmed.replace(/^\.\//, ''))
+
+  if (!normalized || normalized === '.' || normalized.startsWith('..') || normalized.split('/').includes('..')) {
+    throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `manifest.json: field ${fieldName} cannot escape archive root`)
+  }
+
+  return normalized
+}
+
+export function sanitizeDownloadFilename(filename: string): string {
+  return filename.replace(/[^\w.-]/g, '_')
+}
 
 export function getPluginContentType(filename: string): string {
   return PLUGIN_CONTENT_TYPES[path.extname(filename).toLowerCase()] || 'application/octet-stream'
@@ -150,16 +182,25 @@ export class CatalogPluginService {
       throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'Zip archive with plugin build expected')
     }
 
+    if (file.size > MAX_PLUGIN_ZIP_BYTES) {
+      throw new AppError(413, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'Plugin archive exceeds maximum size of 25 MB')
+    }
+
+    const archiveBuffer = Buffer.from(await file.arrayBuffer())
     let zip: AdmZip
 
     try {
-      zip = new AdmZip(Buffer.from(await file.arrayBuffer()))
+      zip = new AdmZip(archiveBuffer)
     }
     catch {
       throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'Failed to read zip archive')
     }
 
     const entries = zip.getEntries().filter(e => !e.isDirectory)
+
+    if (entries.length > MAX_PLUGIN_ENTRIES) {
+      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `Plugin archive exceeds maximum entry count (${MAX_PLUGIN_ENTRIES})`)
+    }
 
     // Ищем manifest.json (может лежать в корне архива или во вложенной папке dist/)
     const manifestEntry = entries
@@ -168,6 +209,10 @@ export class CatalogPluginService {
 
     if (!manifestEntry) {
       throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json not found in archive')
+    }
+
+    if (manifestEntry.header.size > 256 * 1024) {
+      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json is too large')
     }
 
     let manifest: PluginManifest
@@ -183,8 +228,12 @@ export class CatalogPluginService {
       throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: fields id, name, version, entryUrl are required')
     }
 
-    if (!/^[a-z0-9][\w-]*$/i.test(manifest.id)) {
+    if (typeof manifest.id !== 'string' || !PLUGIN_ID_RE.test(manifest.id)) {
       throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: invalid plugin id')
+    }
+
+    if (typeof manifest.version !== 'string' || !PLUGIN_VERSION_RE.test(manifest.version)) {
+      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: version must be a valid semver string (e.g. 1.0.0)')
     }
 
     if (pluginId !== undefined && manifest.id !== pluginId) {
@@ -196,6 +245,15 @@ export class CatalogPluginService {
         throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: field source must be an http(s) URL')
       }
     }
+
+    if (typeof manifest.entryUrl !== 'string') {
+      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: entryUrl must be a string')
+    }
+
+    const normalizedEntryPath = validateRelativePluginAssetPath(manifest.entryUrl, 'entryUrl')
+    const normalizedStylePath = manifest.styleUrl !== undefined
+      ? validateRelativePluginAssetPath(String(manifest.styleUrl), 'styleUrl')
+      : null
 
     // Проверяем авторство, если плагин с таким ID уже существует
     const existingPlugin = await this.catalogRepo.findOne(manifest.id)
@@ -219,25 +277,73 @@ export class CatalogPluginService {
     const basePrefix = path.posix.dirname(manifestEntry.entryName)
     const storagePrefix = `plugins/${manifest.id}/${manifest.version}`
 
-    // Удаляем старую версию этой же версии (перезапись), остальные версии сохраняем
-    await storageService.deleteFolder(storagePrefix)
+    let totalUncompressedBytes = 0
+    const relativePathSet = new Set<string>()
 
     const filesToUpload = entries.flatMap((entry) => {
       if (basePrefix !== '.' && !entry.entryName.startsWith(`${basePrefix}/`)) {
         return []
       }
 
-      const relativePath = basePrefix === '.'
+      const rawRelativePath = basePrefix === '.'
         ? entry.entryName
         : entry.entryName.slice(basePrefix.length + 1)
 
-      if (!relativePath || relativePath.includes('..'))
+      if (
+        !rawRelativePath
+        || rawRelativePath.includes('\0')
+        || rawRelativePath.includes('\\')
+        || rawRelativePath.startsWith('/')
+      ) {
         return []
+      }
 
-      const key = `${storagePrefix}/${relativePath}`
+      const segments = rawRelativePath.split('/')
 
-      return [{ entry, key, contentType: getPluginContentType(relativePath) }]
+      if (segments.some(seg => seg === '..' || seg === '.' || seg === '')) {
+        return []
+      }
+
+      const lowerName = rawRelativePath.toLowerCase()
+
+      if (lowerName.endsWith('.html') || lowerName.endsWith('.htm')) {
+        throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'HTML files are not permitted inside plugin archives')
+      }
+
+      const declaredSize = entry.header.size
+
+      if (declaredSize > MAX_PLUGIN_ENTRY_BYTES) {
+        throw new AppError(413, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `Archive entry "${rawRelativePath}" exceeds maximum file size`)
+      }
+
+      const data = entry.getData()
+
+      if (data.byteLength > MAX_PLUGIN_ENTRY_BYTES) {
+        throw new AppError(413, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `Archive entry "${rawRelativePath}" exceeds maximum uncompressed size`)
+      }
+
+      totalUncompressedBytes += data.byteLength
+
+      if (totalUncompressedBytes > MAX_PLUGIN_TOTAL_UNCOMPRESSED_BYTES) {
+        throw new AppError(413, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'Archive exceeds maximum total uncompressed size (50 MB)')
+      }
+
+      relativePathSet.add(rawRelativePath)
+      const key = `${storagePrefix}/${rawRelativePath}`
+
+      return [{ data, key, contentType: getPluginContentType(rawRelativePath) }]
     })
+
+    if (!relativePathSet.has(normalizedEntryPath)) {
+      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `manifest.json: entryUrl "${manifest.entryUrl}" was not found in the archive`)
+    }
+
+    if (normalizedStylePath && !relativePathSet.has(normalizedStylePath)) {
+      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `manifest.json: styleUrl "${manifest.styleUrl}" was not found in the archive`)
+    }
+
+    // Удаляем старую версию этой же версии (перезапись), остальные версии сохраняем
+    await storageService.deleteFolder(storagePrefix)
 
     logger.info(`[Catalog] Storing plugin "${manifest.id}" v${manifest.version}: ${filesToUpload.length} files from ${file.size} bytes`)
 
@@ -252,7 +358,7 @@ export class CatalogPluginService {
           return
 
         try {
-          await storageService.uploadFile(item.key, item.entry.getData(), item.contentType)
+          await storageService.uploadFile(item.key, item.data, item.contentType)
         }
         catch (error) {
           if (!hasUploadError) {
@@ -273,7 +379,7 @@ export class CatalogPluginService {
     const archiveKey = `${storagePrefix}.zip`
     logger.info(`[Catalog] Plugin "${manifest.id}" v${manifest.version}: assets stored; saving original archive`)
     await storageService.deleteFile(archiveKey).catch(() => {})
-    await storageService.uploadFile(archiveKey, Buffer.from(await file.arrayBuffer()), 'application/zip')
+    await storageService.uploadFile(archiveKey, archiveBuffer, 'application/zip')
 
     const manifestUrl = `/api/catalog/plugins/files/${manifest.id}/${manifest.version}/manifest.json`
 
@@ -346,7 +452,7 @@ export class CatalogPluginService {
       throw new AppError(404, ERROR_CODES.PLUGIN.NOT_FOUND, 'Plugin archive not found in storage')
     }
 
-    return { buffer: fileData.buffer, filename: `${plugin.id}-v${plugin.version}.zip` }
+    return { buffer: fileData.buffer, filename: sanitizeDownloadFilename(`${plugin.id}-v${plugin.version}.zip`) }
   }
 
   async deletePlugin(userId: number, pluginId: string) {
@@ -401,7 +507,7 @@ export class CatalogPluginService {
 
   /** Отдача файла плагина (manifest.json, remoteEntry.js, ассеты) */
   async getPluginFile(storageKey: string) {
-    if (storageKey.includes('..')) {
+    if (storageKey.includes('..') || storageKey.includes('\\') || storageKey.includes('\0')) {
       throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'Invalid path')
     }
 
@@ -409,8 +515,22 @@ export class CatalogPluginService {
     const pluginId = pathParts[1]
     const version = pathParts[2]
 
-    if (pathParts[0] !== 'plugins' || pathParts.length < 4 || !pluginId || !version) {
+    if (
+      pathParts[0] !== 'plugins'
+      || pathParts.length < 4
+      || !pluginId
+      || !version
+      || !PLUGIN_ID_RE.test(pluginId)
+      || !PLUGIN_VERSION_RE.test(version)
+      || pathParts.some(part => !part || part === '.' || part === '..')
+    ) {
       throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'Invalid plugin path')
+    }
+
+    const lowerKey = storageKey.toLowerCase()
+
+    if (lowerKey.endsWith('.html') || lowerKey.endsWith('.htm')) {
+      return null
     }
 
     const release = await this.catalogRepo.findVersion(pluginId, version)

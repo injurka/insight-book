@@ -109,7 +109,21 @@ export class UserRepository implements IUserRepository {
     const where = conditions.length > 0 ? and(...conditions) : undefined
 
     const [usersResult, totalResult] = await Promise.all([
-      db.select()
+      db.select({
+        id: schema.users.id,
+        username: schema.users.username,
+        role: schema.users.role,
+        subscriptionTier: schema.users.subscriptionTier,
+        tokenLimit: schema.users.tokenLimit,
+        bookLimit: schema.users.bookLimit,
+        usedTokens: schema.users.usedTokens,
+        periodStart: schema.users.periodStart,
+        createdAt: schema.users.createdAt,
+        lastActiveAt: schema.users.lastActiveAt,
+        avatarUrl: schema.users.avatarUrl,
+        email: schema.users.email,
+        yandexId: schema.users.yandexId,
+      })
         .from(schema.users)
         .where(where)
         .orderBy(desc(schema.users.createdAt))

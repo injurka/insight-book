@@ -54,9 +54,7 @@ export default defineConfig({
       // API-сервер: Bun + Elysia + SQLite, чистая БД на каждый прогон
       command: 'bun src/index.ts',
       cwd: path.resolve(E2E_DIR, '../apps/server'),
-      // NB: /health отдаёт 500 из-за глобального error-handler роутеров,
-      // поэтому readiness проверяем публичным /api/auth/me (200).
-      url: `${SERVER_URL}/api/auth/me`,
+      url: `${SERVER_URL}/health/ready`,
       reuseExistingServer: false,
       timeout: 120_000,
       env: {

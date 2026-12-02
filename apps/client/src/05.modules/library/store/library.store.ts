@@ -1,13 +1,17 @@
+import type { SyncProgressNotificationOptions } from '../model'
+import type { BookSyncOptions } from '../services/book-sync.service'
 import type { Book, BookStats } from '~/01.shared/types/models'
 import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
 import { useRepos } from '~/00.plugins/di'
 import { useTracking } from '~/01.shared/composables/use-tracking'
 import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
+import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
+import { registerLibraryAnalysisContext } from '~/01.shared/store/analysis/analysis-context'
 import { useAuthStore } from '~/01.shared/store/auth.store'
-import { attachCachedCovers } from '../services/book-cover.service'
+import { attachCachedCovers, revokeAllBookCoverUrls, revokeBookCoverUrl } from '../services/book-cover.service'
 import {
   cancelSync,
-  startWholeBookSync,
+  startWholeBookSync as runWholeBookSync,
   syncErrorCode,
   syncOptions,
   syncProgress,
@@ -32,12 +36,30 @@ export const useLibraryStore = defineStore('library', () => {
   const currentBookInfo = ref<Book | null>(null)
   const currentBookId = ref<number | null>(null)
 
+  registerLibraryAnalysisContext({
+    getCurrentBookInfo: () => currentBookInfo.value,
+  })
+
   /** Данные книги для текущего id получены из `/api/books/:id/info`. */
   const hasLoadedBookInfo = ref(false)
 
   const isInitialized = ref(false)
   const isAnalyzingBook = ref(false)
   const isAnalyzingVocab = ref(false)
+
+  const unregisterSessionCleanup = registerSessionCleanup(() => {
+    cancelSync()
+    books.value = []
+    publicBooks.value = []
+    publicTotal.value = 0
+    publicPage.value = 1
+    currentBookInfo.value = null
+    currentBookId.value = null
+    hasLoadedBookInfo.value = false
+    isInitialized.value = false
+    revokeAllBookCoverUrls()
+  })
+  onScopeDispose(unregisterSessionCleanup)
 
   // --- QUERY: Books List ---
   const {
@@ -56,6 +78,10 @@ export const useLibraryStore = defineStore('library', () => {
     if (newBooks) {
       books.value = [...newBooks]
       void attachCachedCovers(books.value)
+    }
+    else if (!user && !isSingleMode && !isAuthRefreshing) {
+      books.value = []
+      revokeAllBookCoverUrls()
     }
 
     const isQueryEnabled = !!user || isSingleMode
@@ -310,15 +336,20 @@ export const useLibraryStore = defineStore('library', () => {
   const { mutateAsync: updateBookCoverMutation, isLoading: isUpdatingCover } = useMutation({
     mutation: async ({ id, file }: { id: number, file: File }) => repos.book.updateCover(id, file),
     async onSuccess(res, { id }) {
+      revokeBookCoverUrl(id)
+
       if (currentBookInfo.value && currentBookInfo.value.id === id) {
         currentBookInfo.value.coverUrl = res.coverUrl
+        currentBookInfo.value.localCoverUrl = undefined
         await repos.book.saveLocalBookInfo(id, currentBookInfo.value)
       }
 
       const listBook = books.value.find(b => b.id === id)
 
-      if (listBook)
+      if (listBook) {
         listBook.coverUrl = res.coverUrl
+        listBook.localCoverUrl = undefined
+      }
 
       queryCache.invalidateQueries({ key: queryKeys.books.all })
       queryCache.invalidateQueries({ key: queryKeys.books(id) })
@@ -429,6 +460,7 @@ export const useLibraryStore = defineStore('library', () => {
   const { mutateAsync: deleteBookMutation, isLoading: isDeletingBook } = useMutation({
     mutation: async (id: number) => repos.book.delete(id),
     onSuccess(_, id) {
+      revokeBookCoverUrl(id)
       books.value = books.value.filter(b => b.id !== id)
 
       if (currentBookInfo.value?.id === id) {
@@ -443,6 +475,12 @@ export const useLibraryStore = defineStore('library', () => {
 
   async function deleteBook(id: number) {
     await deleteBookMutation(id)
+  }
+
+  async function startWholeBookSync(bookId: number, options: BookSyncOptions, notificationOptions?: SyncProgressNotificationOptions): Promise<void> {
+    const book = books.value.find(b => b.id === bookId) || currentBookInfo.value
+
+    await runWholeBookSync(book, options, notificationOptions)
   }
 
   // --- Global Loading State ---

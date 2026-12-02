@@ -1,10 +1,21 @@
 import { corsHeadersFor, MAX_REQUEST_BODY_SIZE, PORT } from './config'
+import { getRequestUserId } from './utils/auth'
 import { withCors } from './utils/cors'
 import { logger } from './utils/logger'
+import { decrementInFlight, incrementInFlight, recordHttpMetric } from './utils/metrics'
+import { setRequestRemoteIp } from './utils/rate-limit'
+import { resolveRequestId } from './utils/request-context'
+import { captureServerException } from './utils/telemetry'
 
 interface ElysiaApp {
   handle: (req: Request) => Promise<Response>
 }
+
+interface BunServerHandle {
+  stop: (closeActiveConnections?: boolean) => Promise<void> | void
+}
+
+let activeServer: BunServerHandle | null = null
 
 const IDLE_TIMEOUT = 255
 const DEFAULT_HTTP_SLOW_REQUEST_MS = 500
@@ -32,22 +43,55 @@ function handlePreflight(origin: string | null, requestHeaders: string | null): 
   })
 }
 
+function applyResponseHeaders(res: Response, requestId: string): Response {
+  const headers = new Headers(res.headers)
+  headers.set('X-Request-Id', requestId)
+
+  if (!headers.has('X-Content-Type-Options'))
+    headers.set('X-Content-Type-Options', 'nosniff')
+
+  if (!headers.has('Referrer-Policy'))
+    headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
+
+  if (!headers.has('X-Frame-Options'))
+    headers.set('X-Frame-Options', 'DENY')
+
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  })
+}
+
 function createFetchHandler(app: ElysiaApp) {
-  return (req: Request): Response | Promise<Response> => {
+  return (req: Request, server?: { requestIP?: (request: Request) => { address: string } | null }): Response | Promise<Response> => {
+    const remoteIp = server?.requestIP?.(req)?.address
+    setRequestRemoteIp(req, remoteIp)
+
     const origin = getOrigin(req)
     const requestHeaders = getRequestHeaders(req)
 
     if (req.method === 'OPTIONS')
       return handlePreflight(origin, requestHeaders)
 
+    const requestId = resolveRequestId(req)
     const startTime = performance.now()
+    incrementInFlight()
 
     return app.handle(req).then((res) => {
       const url = new URL(req.url).pathname
       const durationMs = performance.now() - startTime
+      recordHttpMetric(
+        req.method,
+        url,
+        res.status,
+        durationMs,
+      )
 
-      if (!url.startsWith('/health')) {
+      if (!url.startsWith('/health') && url !== '/metrics') {
         const fields = {
+          requestId,
+          userId: getRequestUserId(req),
           method: req.method,
           path: url,
           status: res.status,
@@ -68,24 +112,30 @@ function createFetchHandler(app: ElysiaApp) {
         }
       }
 
-      return withCors(res, origin, requestHeaders)
+      return applyResponseHeaders(withCors(res, origin, requestHeaders), requestId)
+    }).finally(() => {
+      decrementInFlight()
     })
   }
 }
 
 function createErrorHandler() {
   return (err: unknown): Response => {
-    logger.error(err, '[Server Error]')
+    logger.error({ err }, '[Server Error]')
+    captureServerException(err)
 
     return new Response('Internal Server Error', {
       status: 500,
-      headers: corsHeadersFor(null),
+      headers: {
+        ...corsHeadersFor(null),
+        'X-Content-Type-Options': 'nosniff',
+      },
     })
   }
 }
 
-export function createServer(app: ElysiaApp): void {
-  Bun.serve({
+export function createServer(app: ElysiaApp): BunServerHandle {
+  const server = Bun.serve({
     port: PORT,
     idleTimeout: IDLE_TIMEOUT,
     maxRequestBodySize: MAX_REQUEST_BODY_SIZE,
@@ -93,5 +143,23 @@ export function createServer(app: ElysiaApp): void {
     error: createErrorHandler(),
   })
 
+  activeServer = server
   logger.info(`✅ Server running on port ${PORT}`)
+
+  return server
+}
+
+export async function stopServer(): Promise<void> {
+  if (!activeServer)
+    return
+
+  const server = activeServer
+  activeServer = null
+
+  try {
+    await server.stop(false)
+  }
+  catch (err) {
+    logger.warn({ err }, '⚠️ Error while draining HTTP server')
+  }
 }

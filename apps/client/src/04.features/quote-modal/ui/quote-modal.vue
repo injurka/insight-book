@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitToggle } from '~/02.kit/molecules/kit-toggle/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 
@@ -169,7 +170,11 @@ function handleSave() {
           </div>
         </div>
 
-        <div v-if="previewTranslation" class="markdown-preview preview-box" v-html="form.translation || (isFetchingTranslation ? t('analysis.analyzing') : '')" />
+        <KitSafeHtml
+          v-if="previewTranslation"
+          class="markdown-preview preview-box"
+          :html="form.translation || (isFetchingTranslation ? t('analysis.analyzing') : '')"
+        />
         <textarea
           v-else
           v-model="form.translation"

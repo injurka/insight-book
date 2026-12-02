@@ -7,9 +7,7 @@ import { CatalogPluginRecordSchema } from '~/01.shared/types/schemas/catalog-plu
 export interface ICatalogPluginRepository {
   getApproved: () => Promise<CatalogPluginRecord[]>
   getMy: () => Promise<CatalogPluginRecord[]>
-  getPending: () => Promise<CatalogPluginRecord[]>
   upload: (file: File, pluginId?: string, onUploadProgress?: (progress: UploadProgress) => void) => Promise<CatalogPluginRecord>
-  updateStatus: (id: string, version: string, status: 'approved' | 'rejected') => Promise<CatalogPluginRecord>
   delete: (id: string) => Promise<{ success: boolean }>
   deleteVersion: (id: string, version: string) => Promise<{ success: boolean }>
 }
@@ -27,18 +25,8 @@ export class DefaultCatalogPluginRepository implements ICatalogPluginRepository 
     return applyAcl(z.array(CatalogPluginRecordSchema), raw, 'catalogPlugin.getMy()')
   }
 
-  async getPending() {
-    const raw = await api.catalogPlugins.getPending()
-
-    return applyAcl(z.array(CatalogPluginRecordSchema), raw, 'catalogPlugin.getPending()')
-  }
-
   async upload(file: File, pluginId?: string, onUploadProgress?: (progress: UploadProgress) => void) {
     return api.catalogPlugins.upload(file, pluginId, onUploadProgress)
-  }
-
-  async updateStatus(id: string, version: string, status: 'approved' | 'rejected') {
-    return api.catalogPlugins.updateStatus(id, version, status)
   }
 
   async delete(id: string) {

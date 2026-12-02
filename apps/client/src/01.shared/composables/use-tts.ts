@@ -78,11 +78,7 @@ export function useTts() {
     currentAudio = audio
     audio.playbackRate = settingsStore.ttsSpeed
 
-    audio.onplay = () => {
-      if (currentAudio === audio)
-        isPlaying.value = true
-    }
-    audio.onended = () => {
+    const cleanupPlayback = () => {
       if (currentAudio !== audio)
         return
 
@@ -96,6 +92,13 @@ export function useTts() {
       URL.revokeObjectURL(audioUrl)
       currentAudioUrl = null
     }
+
+    audio.onplay = () => {
+      if (currentAudio === audio)
+        isPlaying.value = true
+    }
+    audio.onended = cleanupPlayback
+    audio.onerror = cleanupPlayback
 
     trackEvent('tts_played', { lang, voice })
     await audio.play()

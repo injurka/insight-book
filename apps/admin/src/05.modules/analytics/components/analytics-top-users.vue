@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { TopEngagedUser } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import KitBadge from '~/02.kit/atoms/kit-badge.vue'
+import { KitBadge } from '@injurka/insight-book-ui-kit'
 import { formatCost, formatDuration, formatRelativeTime, getSegmentMeta } from '~/03.domain/user'
 
 interface Props {

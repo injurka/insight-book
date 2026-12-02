@@ -2,6 +2,7 @@
 import type { UserDictItem } from '~/01.shared/types/models'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 
 interface Props {
   card: UserDictItem
@@ -21,7 +22,7 @@ const emit = defineEmits<{
 
 <template>
   <div class="typing-mode">
-    <div class="translation-hint" v-html="props.card.translation" />
+    <KitSafeHtml class="translation-hint" :html="props.card.translation" />
     <div class="typing-area">
       <KitInput
         :model-value="props.typedAnswer"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PhoneticsAnalysis, SyllableTonePoint } from '../../model'
 import { Icon } from '@iconify/vue'
+import { AnalyzerAudioIcon } from '@injurka/insight-book-analyzer-core'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -8,7 +9,6 @@ import {
   splitRhythmIntoSentenceRows,
 } from '../../../../shared/lib/sentence-segmentation'
 import { getTonePitchTriplet } from '../../../../shared/lib/tone-utils'
-import AnalyzerAudioIcon from './analyzer-audio-icon.vue'
 
 interface Props {
   loadingAudioText?: string | null

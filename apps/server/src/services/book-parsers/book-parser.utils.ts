@@ -5,6 +5,7 @@ import { ERROR_CODES } from '../../constants/error-codes'
 import { db } from '../../db'
 import * as schema from '../../db/schema'
 import { AppError } from '../../utils/errors'
+import { rewriteBookAssetPlaceholders } from './book-asset.utils'
 
 // Таблица символов Windows-1251 для байтов 0x80..0xFF
 const CP1251_HIGH_BYTES = [
@@ -461,8 +462,9 @@ export async function insertParsedBookToDb(input: InsertParsedBookInput): Promis
     }).returning({ id: schema.books.id })
 
     const bId = insertedBook.id
+    const resolvedPages = rewriteBookAssetPlaceholders(input.pages, bId)
 
-    const pagesToInsert = input.pages.map((content, idx) => ({
+    const pagesToInsert = resolvedPages.map((content, idx) => ({
       bookId: bId,
       pageNum: idx + 1,
       content,

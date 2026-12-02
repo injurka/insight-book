@@ -1,10 +1,38 @@
-import { createClient } from '@libsql/client'
+import type { Client } from '@libsql/client'
+import { rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { eq } from 'drizzle-orm'
-import { DATABASE_AUTH_TOKEN, DATABASE_URL, DB_PATH, DUMP_MEDIA } from '../config'
-import { db } from '../db'
+import { CATALOG_DATABASE_URL, DATABASE_URL, DUMP_MEDIA } from '../config'
+import { client, db } from '../db'
+import { catalogClient } from '../db/catalog'
 import * as schema from '../db/schema'
 import { logger } from '../utils/logger'
 import { dumpStorageService, storageService } from './storage.service'
+
+async function snapshotAndUploadSqlite(
+  dbClient: Client,
+  remoteKey: string,
+  label: string,
+  log: (msg: string) => void,
+): Promise<void> {
+  const tmpPath = path.join(os.tmpdir(), `insight-book-dump-${crypto.randomUUID()}.sqlite`)
+
+  try {
+    log(`🗄️ Creating atomic SQLite snapshot for ${label} via VACUUM INTO...`)
+    await dbClient.execute({ sql: 'VACUUM INTO ?', args: [tmpPath] })
+    const snapshotFile = Bun.file(tmpPath)
+
+    if (await snapshotFile.exists()) {
+      const buffer = await snapshotFile.arrayBuffer()
+      await dumpStorageService.uploadFile(remoteKey, buffer, 'application/x-sqlite3')
+      log(`✅ Uploaded ${label} snapshot (${(buffer.byteLength / (1024 * 1024)).toFixed(2)} MB)`)
+    }
+  }
+  finally {
+    await rm(tmpPath, { force: true }).catch(() => {})
+  }
+}
 
 export async function executeDump(logCallback?: (msg: string) => void): Promise<void> {
   const log = logCallback || ((msg: string) => logger.info(`[Dump Service] ${msg}`))
@@ -21,28 +49,31 @@ export async function executeDump(logCallback?: (msg: string) => void): Promise<
   try {
     log(`📦 Creating dump: ${dumpPrefix}`)
 
-    // 2. Сбрасываем WAL в основной файл
-    log('🗄️ Checkpointing SQLite database...')
+    // 2. Атомарный консистентный снимок основной БД и каталога через VACUUM INTO
+    if (DATABASE_URL.startsWith('file:')) {
+      await snapshotAndUploadSqlite(
+        client,
+        `${dumpPrefix}/db/insight-book.sqlite`,
+        'main DB',
+        log,
+      )
+    }
+    else {
+      log('⏭️ Skipping local SQLite snapshot for main DB (remote DATABASE_URL)')
+    }
 
-    try {
-      const checkpointClient = createClient({ url: DATABASE_URL, authToken: DATABASE_AUTH_TOKEN })
-
+    if (CATALOG_DATABASE_URL.startsWith('file:')) {
       try {
-        await checkpointClient.execute('PRAGMA wal_checkpoint(PASSIVE)')
+        await snapshotAndUploadSqlite(
+          catalogClient,
+          `${dumpPrefix}/db/catalog.sqlite`,
+          'catalog DB',
+          log,
+        )
       }
-      finally {
-        checkpointClient.close()
+      catch (err) {
+        log(`⚠️ Skipping catalog DB snapshot: ${(err as Error).message}`)
       }
-    }
-    catch (e) {
-      log(`⚠️ Skipping WAL checkpoint: ${(e as Error).message}`)
-    }
-
-    const dbFile = Bun.file(DB_PATH)
-
-    if (await dbFile.exists()) {
-      const buffer = await dbFile.arrayBuffer()
-      await dumpStorageService.uploadFile(`${dumpPrefix}/db/insight-book.sqlite`, buffer)
     }
 
     if (DUMP_MEDIA) {

@@ -62,7 +62,7 @@ describe('query key factories', () => {
 
     expect(queryKeys.highlights(1)).toEqual(queryKeys.highlights.byBookId(1))
     expect(queryKeys.toc(1)).toEqual(queryKeys.toc.byBookId(1))
-    expect(new Set(Object.values(queryKeys.plugins).map(key => JSON.stringify(key))).size).toBe(4)
+    expect(new Set(Object.values(queryKeys.plugins).map(key => JSON.stringify(key))).size).toBe(3)
   })
   it('does not mutate the input when adding an auth scope', () => {
     const key = ['books', 1] as const

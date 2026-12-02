@@ -19,6 +19,10 @@ export interface ArchiveEntry {
   getData: () => Buffer
 }
 
+const MAX_ARCHIVE_ENTRIES = 2000
+const MAX_ARCHIVE_ENTRY_BYTES = 30 * 1024 * 1024 // 30 MB
+const MAX_ARCHIVE_TOTAL_BYTES = 500 * 1024 * 1024 // 500 MB
+
 export async function extractArchiveEntries(filePath: string, filename: string): Promise<ArchiveEntry[]> {
   const bytes = await Bun.file(filePath).bytes()
   const isRarMagic = bytes.length >= 4
@@ -33,9 +37,24 @@ export async function extractArchiveEntries(filePath: string, filename: string):
     const extractor = await createExtractorFromData({ data: arrayBuffer })
     const extracted = extractor.extract()
     const entries: ArchiveEntry[] = []
+    let totalBytes = 0
 
     for (const file of extracted.files) {
       if (!file.fileHeader.flags.directory && file.extraction) {
+        if (entries.length >= MAX_ARCHIVE_ENTRIES) {
+          throw unreadableBook(`Archive exceeds maximum entry count (${MAX_ARCHIVE_ENTRIES})`)
+        }
+
+        if (file.extraction.byteLength > MAX_ARCHIVE_ENTRY_BYTES) {
+          throw unreadableBook('Archive contains an excessively large file')
+        }
+
+        totalBytes += file.extraction.byteLength
+
+        if (totalBytes > MAX_ARCHIVE_TOTAL_BYTES) {
+          throw unreadableBook('Archive uncompressed size exceeds maximum limit')
+        }
+
         const fileData = Buffer.from(file.extraction)
         entries.push({
           name: file.fileHeader.name,
@@ -48,13 +67,46 @@ export async function extractArchiveEntries(filePath: string, filename: string):
   }
 
   const zip = new AdmZip(filePath)
+  const rawEntries = zip.getEntries().filter(entry => !entry.isDirectory)
 
-  return zip.getEntries()
-    .filter(entry => !entry.isDirectory)
-    .map(entry => ({
-      name: entry.entryName,
-      getData: () => entry.getData(),
-    }))
+  if (rawEntries.length > MAX_ARCHIVE_ENTRIES) {
+    throw unreadableBook(`Archive exceeds maximum entry count (${MAX_ARCHIVE_ENTRIES})`)
+  }
+
+  let declaredTotal = 0
+
+  for (const entry of rawEntries) {
+    if (entry.header.size > MAX_ARCHIVE_ENTRY_BYTES) {
+      throw unreadableBook('Archive contains an excessively large file')
+    }
+
+    declaredTotal += entry.header.size
+
+    if (declaredTotal > MAX_ARCHIVE_TOTAL_BYTES) {
+      throw unreadableBook('Archive uncompressed size exceeds maximum limit')
+    }
+  }
+
+  let extractedTotal = 0
+
+  return rawEntries.map(entry => ({
+    name: entry.entryName,
+    getData: () => {
+      const data = entry.getData()
+
+      if (data.byteLength > MAX_ARCHIVE_ENTRY_BYTES) {
+        throw unreadableBook('Archive entry exceeds uncompressed size limit')
+      }
+
+      extractedTotal += data.byteLength
+
+      if (extractedTotal > MAX_ARCHIVE_TOTAL_BYTES) {
+        throw unreadableBook('Archive uncompressed size exceeds maximum limit')
+      }
+
+      return data
+    },
+  }))
 }
 
 export async function processCbz(filePath: string, filename: string, userId: number): Promise<number> {
@@ -125,6 +177,27 @@ export async function processCbz(filePath: string, filename: string, userId: num
 
     const title = xmlTitle || filename.replace(/\.(cbz|cbr|zip|rar)$/i, '')
 
+    // Perform image decoding and storage I/O outside the SQLite write transaction
+    // so large manga archives never hold a database write lock while uploading.
+    const uploadedPages: { pageNum: number, imageUrl: string, imageWidth: number, imageHeight: number }[] = []
+
+    for (let idx = 0; idx < imageEntries.length; idx++) {
+      const entry = imageEntries[idx]
+      const pageNum = idx + 1
+      const ext = path.extname(entry.name).toLowerCase()
+      const buffer = entry.getData()
+      const dimensions = await readImageMetadata(buffer)
+      const key = `${storageFolder}/page_${pageNum}${ext}`
+      const imageUrl = await storageService.uploadFile(key, buffer, imageMime(ext))
+
+      uploadedPages.push({
+        pageNum,
+        imageUrl,
+        imageWidth: dimensions.width,
+        imageHeight: dimensions.height,
+      })
+    }
+
     const bookId = await db.transaction(async (tx) => {
       const [insertedBook] = await tx.insert(schema.books).values({
         userId,
@@ -134,31 +207,15 @@ export async function processCbz(filePath: string, filename: string, userId: num
         coverUrl,
         filePath: mangaDir,
         language,
-        totalPages: imageEntries.length,
+        totalPages: uploadedPages.length,
         toc: tocJson,
       }).returning({ id: schema.books.id })
 
       const bId = insertedBook.id
-
-      const pagesToInsert: { bookId: number, pageNum: number, imageUrl: string, imageWidth: number, imageHeight: number }[] = []
-
-      for (let idx = 0; idx < imageEntries.length; idx++) {
-        const entry = imageEntries[idx]
-        const pageNum = idx + 1
-        const ext = path.extname(entry.name).toLowerCase()
-        const buffer = entry.getData()
-        const dimensions = await readImageMetadata(buffer)
-        const key = `${storageFolder}/page_${pageNum}${ext}`
-        const imageUrl = await storageService.uploadFile(key, buffer, imageMime(ext))
-
-        pagesToInsert.push({
-          bookId: bId,
-          pageNum,
-          imageUrl,
-          imageWidth: dimensions.width,
-          imageHeight: dimensions.height,
-        })
-      }
+      const pagesToInsert = uploadedPages.map(page => ({
+        bookId: bId,
+        ...page,
+      }))
 
       const chunkSize = 1000
 
@@ -224,6 +281,21 @@ export async function appendMangaChapter(book: { id: number, filePath: string },
       pages.push({ imageUrl, imageWidth: width, imageHeight: height })
     }
 
+    const existingBook = await db.query.books.findFirst({ where: eq(schema.books.id, book.id) })
+
+    if (!existingBook)
+      throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
+
+    let preUploadedCoverUrl: string | null = null
+
+    if (existingBook.totalPages === 0 && !existingBook.coverUrl && sortedFiles.length > 0) {
+      const firstFile = sortedFiles[0]
+      const ext = path.extname(pages[0].imageUrl)
+      coverKey = `covers/${crypto.randomUUID()}${ext}`
+      await storageService.uploadFile(coverKey, await firstFile.bytes(), imageMime(ext))
+      preUploadedCoverUrl = `/api/uploads/${coverKey}`
+    }
+
     await db.transaction(async (tx) => {
       const currentBook = await tx.query.books.findFirst({ where: eq(schema.books.id, book.id) })
 
@@ -231,15 +303,7 @@ export async function appendMangaChapter(book: { id: number, filePath: string },
         throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
 
       const startPageNum = currentBook.totalPages + 1
-      let coverUrl = currentBook.coverUrl
-
-      if (startPageNum === 1 && !coverUrl) {
-        const firstFile = sortedFiles[0]
-        const ext = path.extname(pages[0].imageUrl)
-        coverKey = `covers/${crypto.randomUUID()}${ext}`
-        await storageService.uploadFile(coverKey, await firstFile.bytes(), imageMime(ext))
-        coverUrl = `/api/uploads/${coverKey}`
-      }
+      const coverUrl = currentBook.coverUrl || preUploadedCoverUrl
 
       const pagesToInsert = pages.map((page, index) => ({
         ...page,

@@ -6,6 +6,7 @@ import { catalogPluginRepository } from '../repositories/catalog-plugin.reposito
 import { userRepository } from '../repositories/user.repository'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
+import { authSessionService } from './auth-session.service'
 import { storageService } from './storage.service'
 
 export class AdminService {
@@ -127,8 +128,15 @@ export class AdminService {
 
     const updateData: Record<string, unknown> = {}
 
-    if (data.role !== undefined)
+    if (data.role !== undefined) {
+      const allowedRoles = Object.values(ROLES) as string[]
+
+      if (!allowedRoles.includes(data.role)) {
+        throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, `Invalid role: ${data.role}`)
+      }
+
       updateData.role = data.role
+    }
 
     if (data.subscriptionTier !== undefined)
       updateData.subscriptionTier = data.subscriptionTier
@@ -149,8 +157,19 @@ export class AdminService {
       updateData.username = data.username
     }
 
-    if (data.email !== undefined)
+    if (data.email !== undefined) {
+      if (data.email) {
+        const existingEmail = await userRepository.findByEmail(data.email)
+
+        if (existingEmail && existingEmail.id !== targetUserId) {
+          throw new AppError(400, ERROR_CODES.AUTH.EMAIL_ALREADY_EXISTS, 'Email already exists')
+        }
+      }
+
       updateData.email = data.email
+    }
+
+    const passwordChanged = Boolean(data.password)
 
     if (data.password !== undefined && data.password) {
       updateData.passwordHash = await Bun.password.hash(data.password)
@@ -161,6 +180,11 @@ export class AdminService {
     }
 
     const updated = await userRepository.updateUser(targetUserId, updateData as Parameters<typeof userRepository.updateUser>[1])
+
+    if (passwordChanged) {
+      await authSessionService.revokeAllForUser(targetUserId)
+    }
+
     logger.info(`[Admin] User ${targetUserId} updated by admin ${adminUserId}: ${Object.keys(updateData).join(', ')}`)
 
     return { success: true, user: updated ? { ...updated, passwordHash: undefined } : null }
@@ -223,8 +247,10 @@ export class AdminService {
       }
 
       if (book.coverUrl && book.coverUrl.startsWith('/api/uploads/covers/')) {
-        const coverFilename = book.coverUrl.split('/').pop()!
-        await storageService.deleteFile(`covers/${coverFilename}`)
+        const coverFilename = book.coverUrl.slice('/api/uploads/covers/'.length)
+
+        if (coverFilename && !coverFilename.includes('/') && !coverFilename.includes('..'))
+          await storageService.deleteFile(`covers/${coverFilename}`)
       }
     }
     catch (err: unknown) {
@@ -246,15 +272,16 @@ export class AdminService {
     }
 
     const newIsPublic = status === 'approved'
+    const storedStatus = newIsPublic ? 'public' : 'rejected'
 
     await bookRepository.updateBook(bookId, {
-      publicStatus: status,
+      publicStatus: storedStatus,
       isPublic: newIsPublic,
     })
 
-    logger.info(`[Admin] Book ${bookId} public status set to "${status}" by admin ${adminUserId}`)
+    logger.info(`[Admin] Book ${bookId} public status set to "${storedStatus}" by admin ${adminUserId}`)
 
-    return { success: true, bookId, publicStatus: status, isPublic: newIsPublic }
+    return { success: true, bookId, publicStatus: storedStatus, isPublic: newIsPublic }
   }
 }
 

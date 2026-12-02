@@ -1,4 +1,4 @@
-import type { Highlight } from '~/05.modules/reader'
+import type { Highlight } from '~/01.shared/types/models'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DefaultHighlightsRepository } from './highlights.repository'
 

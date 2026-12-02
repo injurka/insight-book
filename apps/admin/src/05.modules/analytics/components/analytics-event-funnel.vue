@@ -1,27 +1,24 @@
 <script setup lang="ts">
 import type { CustomFunnelStepResult, ProductEventCatalogItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitBtn, KitPanel, KitSelect, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitSkeleton from '~/02.kit/atoms/kit-skeleton.vue'
-import KitSelect from '~/02.kit/molecules/kit-select.vue'
-import KitPanel from '~/02.kit/organisms/kit-panel.vue'
 import { formatTransitionMinutes } from '~/03.domain/user'
 
 interface Props {
   catalog: ProductEventCatalogItem[]
   periodDays: number
 }
-
-const props = defineProps<Props>()
-const { admin } = useRepos()
-
 interface FunnelPreset {
   key: string
   label: string
   steps: string[]
 }
+
+const props = defineProps<Props>()
+
+const { admin } = useRepos()
 
 const PRESETS: FunnelPreset[] = [
   {
@@ -40,7 +37,6 @@ const PRESETS: FunnelPreset[] = [
     steps: ['public_book_search', 'public_book_downloaded', 'book_opened'],
   },
 ]
-
 const activePreset = ref<string>('reader-journey')
 const customMode = ref(false)
 const stepEvents = ref<string[]>([...PRESETS[0].steps])
@@ -51,8 +47,9 @@ const selectOptions = computed(() =>
   props.catalog.map(item => ({
     value: item.name,
     label: item.label,
-  })),
-)
+  })))
+
+watch(() => props.periodDays, () => loadFunnel())
 
 async function loadFunnel() {
   if (stepEvents.value.length < 2)
@@ -71,25 +68,21 @@ async function loadFunnel() {
     loading.value = false
   }
 }
-
 function choosePreset(preset: FunnelPreset) {
   activePreset.value = preset.key
   customMode.value = false
   stepEvents.value = [...preset.steps]
   loadFunnel()
 }
-
 function enableCustomMode() {
   activePreset.value = 'custom'
   customMode.value = true
 }
-
 function updateStep(index: number, newEvent: string) {
   stepEvents.value[index] = newEvent
   activePreset.value = 'custom'
   loadFunnel()
 }
-
 function addStep() {
   if (stepEvents.value.length >= 5 || props.catalog.length === 0)
     return
@@ -98,7 +91,6 @@ function addStep() {
   stepEvents.value.push(fallback)
   loadFunnel()
 }
-
 function removeStep(index: number) {
   if (stepEvents.value.length <= 2)
     return
@@ -107,7 +99,6 @@ function removeStep(index: number) {
   loadFunnel()
 }
 
-watch(() => props.periodDays, () => loadFunnel())
 onMounted(() => loadFunnel())
 </script>
 

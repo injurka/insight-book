@@ -7,6 +7,7 @@ import { useRepos } from '~/00.plugins/di'
 import { useTts } from '~/01.shared/composables/use-tts'
 import { normalizeString } from '~/01.shared/lib/helpers'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { QuoteModal } from '~/04.features/quote-modal'
 import { useHighlightsStore, useReaderStore } from '~/05.modules/reader'
 
@@ -269,7 +270,11 @@ onUnmounted(() => {
       </div>
 
       <div class="bubble-popover js-tooltip-selectable">
-        <div class="bubble-popover-text" v-html="box.html || box.text.replace(/\n+/g, '')" />
+        <KitSafeHtml
+          class="bubble-popover-text"
+          mode="manga"
+          :html="box.html || box.text.replace(/\n+/g, '')"
+        />
       </div>
     </div>
   </Transition>

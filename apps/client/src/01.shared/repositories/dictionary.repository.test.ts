@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerAuthContext } from '~/01.shared/lib/auth-context'
 import { DictDeckSchema, UserDictItemSchema } from '../types/schemas/dictionary.schema'
 import { DefaultDictionaryRepository } from './dictionary.repository'
 
@@ -57,7 +58,6 @@ const settingsState = vi.hoisted(() => ({
 
 vi.mock('~/01.shared/services/api.service', () => ({ api: { dictionary: apiMocks } }))
 vi.mock('~/01.shared/services/offline.service', () => ({ offlineService: offlineMocks }))
-vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => authState }))
 vi.mock('~/01.shared/store/settings.store', () => ({ useGlobalSettingsStore: () => settingsState }))
 
 const card = UserDictItemSchema.parse({
@@ -93,6 +93,10 @@ describe('dictionary repository offline links', () => {
     vi.resetAllMocks()
     authState.user = { id: 1 }
     authState.isSingleMode = false
+    registerAuthContext(() => ({
+      userId: authState.user?.id ?? null,
+      isSingleMode: authState.isSingleMode,
+    }))
     settingsState.appLanguage = 'ru'
     offlineMocks.getDictionaryWord.mockResolvedValue(card)
     offlineMocks.saveDictionaryWord.mockResolvedValue(undefined)

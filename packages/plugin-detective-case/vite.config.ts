@@ -25,7 +25,7 @@ export default defineConfig(({ command }) => ({
   ],
   build: {
     target: 'esnext',
-    minify: false,
+    minify: true,
     cssCodeSplit: false,
   },
   resolve: {

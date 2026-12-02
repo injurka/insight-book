@@ -329,7 +329,8 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
     const archive = await catalogPluginService.downloadPlugin(userId, params.id, params.version)
     set.headers = {
       'Content-Type': 'application/zip',
-      'Content-Disposition': `attachment; filename="${archive.filename}"`,
+      'Content-Disposition': `attachment; filename="${archive.filename.replace(/[^\w.-]/g, '_')}"`,
+      'X-Content-Type-Options': 'nosniff',
     }
 
     return Buffer.from(archive.buffer)
@@ -342,7 +343,8 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
     const archive = await catalogPluginService.downloadPlugin(userId, params.id)
     set.headers = {
       'Content-Type': 'application/zip',
-      'Content-Disposition': `attachment; filename="${archive.filename}"`,
+      'Content-Disposition': `attachment; filename="${archive.filename.replace(/[^\w.-]/g, '_')}"`,
+      'X-Content-Type-Options': 'nosniff',
     }
 
     return Buffer.from(archive.buffer)

@@ -11,7 +11,7 @@ export function setPluginApi(api: InsightBookPluginApiFacade) {
 }
 
 export function getPluginApi(): InsightBookPluginApiFacade | null {
-  return localPluginApi ?? getGlobalPluginApi()
+  return localPluginApi ?? getGlobalPluginApi('dialogue-trainer') ?? getGlobalPluginApi()
 }
 
 function extractLlmResult<T>(res: { success: boolean, data?: unknown, text?: string }, isJson?: boolean): T | null {

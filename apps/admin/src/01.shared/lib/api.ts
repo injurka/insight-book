@@ -24,7 +24,13 @@ import type {
   UserRow,
 } from '~/01.shared/types/models'
 import { ofetch } from 'ofetch'
-
+import {
+  clearAdminSession,
+  getAdminAccessToken,
+  isAdminTokenExpiringSoon,
+  logoutAdminSession,
+  refreshAdminSession,
+} from '~/01.shared/lib/auth-session'
 import { API_URL } from '~/01.shared/lib/env'
 
 export const BASE_API_URL = API_URL
@@ -46,34 +52,132 @@ export function resolveMediaUrl(url?: string | null): string | null {
 export interface ApiProviders {
   getToken?: () => string | null
   onUnauthorized?: () => void
+  fetchImpl?: typeof fetch
 }
 
 const providers: Required<ApiProviders> = {
-  getToken: () => localStorage.getItem('admin_token'),
+  getToken: () => getAdminAccessToken(),
   onUnauthorized: () => {},
+  fetchImpl: (...args) => globalThis.fetch(...args),
 }
+
+let unauthorizedDispatched = false
 
 export function configureApi(overrides: ApiProviders) {
   Object.assign(providers, overrides)
+  unauthorizedDispatched = false
+}
+
+function getRequestPathname(input: RequestInfo | URL): string {
+  const raw = typeof input === 'string'
+    ? input
+    : input instanceof URL
+      ? input.toString()
+      : input.url
+
+  try {
+    return new URL(raw, 'http://localhost').pathname
+  }
+  catch {
+    return raw
+  }
+}
+
+function isAuthCredentialEndpoint(pathname: string): boolean {
+  return pathname.endsWith('/api/auth/session/login')
+    || pathname.endsWith('/api/auth/session/refresh')
+    || pathname.endsWith('/api/auth/session/logout')
+    || pathname.endsWith('/api/auth/login')
+}
+
+function withAuthorizationHeader(init: RequestInit | undefined, token: string | null): RequestInit {
+  const headers = new Headers(init?.headers || {})
+
+  if (token)
+    headers.set('Authorization', `Bearer ${token}`)
+  else
+    headers.delete('Authorization')
+
+  return {
+    ...init,
+    headers,
+  }
+}
+
+async function authorizedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const pathname = getRequestPathname(input)
+  const isAuthRoute = isAuthCredentialEndpoint(pathname)
+
+  if (isAuthRoute) {
+    return providers.fetchImpl(input, {
+      ...init,
+      credentials: 'include',
+    })
+  }
+
+  if (providers.getToken() && isAdminTokenExpiringSoon())
+    await refreshAdminSession(BASE_API_URL, providers.fetchImpl)
+
+  const initialToken = providers.getToken()
+  const initialInit = withAuthorizationHeader(init, initialToken)
+  const response = await providers.fetchImpl(input, initialInit)
+
+  if (response.status !== 401) {
+    unauthorizedDispatched = false
+
+    return response
+  }
+
+  // Singleflight silent refresh via HttpOnly cookie + retry AT MOST ONCE
+  const refreshed = await refreshAdminSession(BASE_API_URL, providers.fetchImpl)
+
+  if (!refreshed) {
+    clearAdminSession()
+
+    return response
+  }
+
+  const freshToken = providers.getToken()
+
+  if (!freshToken) {
+    clearAdminSession()
+
+    return response
+  }
+
+  const retriedResponse = await providers.fetchImpl(input, withAuthorizationHeader(init, freshToken))
+
+  if (retriedResponse.status === 401)
+    clearAdminSession()
+  else
+    unauthorizedDispatched = false
+
+  return retriedResponse
 }
 
 // -- ofetch client --
 
 export const request = ofetch.create({
   baseURL: BASE_API_URL,
-  async onRequest({ options }) {
-    options.headers = new Headers(options.headers || {})
-    const token = providers.getToken()
-    if (token)
-      options.headers.set('Authorization', `Bearer ${token}`)
-  },
-  async onResponseError({ response, options }) {
-    const msg = response._data?.error || `HTTP ${response.status}`
+  async onResponseError({ request: req, response, options }) {
+    const msg = response._data?.error || response._data?.message || `HTTP ${response.status}`
     const opts = options as unknown as Record<string, unknown>
-    if (response.status === 401 && !opts.silentErrors)
-      providers.onUnauthorized()
+    const pathname = typeof req === 'string' ? getRequestPathname(req) : ''
+    const isAuthRoute = isAuthCredentialEndpoint(pathname)
+
+    if (response.status === 401 && !opts.silentErrors && !isAuthRoute) {
+      clearAdminSession()
+
+      if (!unauthorizedDispatched) {
+        unauthorizedDispatched = true
+        providers.onUnauthorized()
+      }
+    }
+
     throw new Error(msg)
   },
+}, {
+  fetch: authorizedFetch as typeof globalThis.fetch,
 })
 
 // -- raw API (используется ТОЛЬКО репозиториями) --
@@ -81,12 +185,18 @@ export const request = ofetch.create({
 export const api = {
   auth: {
     login: (login: string, password: string) =>
-      request<LoginResponse>('/api/auth/login', {
+      request<LoginResponse>('/api/auth/session/login', {
         method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ login, password }),
       }),
     me: () =>
       request<MeResponse>('/api/auth/me'),
+    refresh: () =>
+      refreshAdminSession(BASE_API_URL, providers.fetchImpl),
+    logout: () =>
+      logoutAdminSession(BASE_API_URL, providers.fetchImpl),
   },
   admin: {
     getSubscriptionTiers: () =>
@@ -172,7 +282,7 @@ export const api = {
       tokenLimit?: number
       bookLimit?: number
     }) =>
-      request<{ success: boolean, user: Record<string, unknown> }>('/api/admin/users', {
+      request<{ success: boolean, user: Record<string, unknown> | null }>('/api/admin/users', {
         method: 'POST',
         body: JSON.stringify(data),
         headers: { 'Content-Type': 'application/json' },
@@ -211,17 +321,17 @@ export const api = {
       request<CatalogPlugin[]>(status ? `/api/admin/plugins?status=${encodeURIComponent(status)}` : '/api/admin/plugins'),
 
     setPluginStatus: (id: string, version: string, status: 'approved' | 'rejected') =>
-      request<Record<string, unknown>>(`/api/admin/plugins/${id}/versions/${version}/status`, {
+      request<Record<string, unknown>>(`/api/admin/plugins/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ status }),
         headers: { 'Content-Type': 'application/json' },
       }),
 
     deletePlugin: (id: string) =>
-      request<{ success: boolean }>(`/api/admin/plugins/${id}`, { method: 'DELETE' }),
+      request<{ success: boolean }>(`/api/admin/plugins/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
     downloadPlugin: (id: string, version: string) =>
-      request<Blob, 'blob'>(`/api/admin/plugins/${id}/versions/${version}/download`, {
+      request<Blob, 'blob'>(`/api/admin/plugins/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/download`, {
         responseType: 'blob',
       }),
   },

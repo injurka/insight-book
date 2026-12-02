@@ -78,30 +78,38 @@ async function fetchAndCacheSentenceAnalysis(
         continue
       }
 
-      const compressedAnalysis = compressData(JSON.stringify(parsed))
+      // Никогда не записываем ответы пользовательского BYOK LLM в глобальный общий кэш,
+      // чтобы исключить отравление кэша (cache poisoning) и межпользовательский XSS.
+      if (!config.isCustom) {
+        const compressedAnalysis = compressData(JSON.stringify(parsed))
 
-      await db.insert(schema.llmCache).values({
-        sentenceHash: hash,
-        language,
-        targetLanguage: targetLang,
-        sentence,
-        analysis: compressedAnalysis,
-      }).onConflictDoUpdate({
-        target: schema.llmCache.sentenceHash,
-        set: {
+        await db.insert(schema.llmCache).values({
+          sentenceHash: hash,
+          language,
+          targetLanguage: targetLang,
+          sentence,
           analysis: compressedAnalysis,
-        },
-      })
+        }).onConflictDoUpdate({
+          target: schema.llmCache.sentenceHash,
+          set: {
+            analysis: compressedAnalysis,
+          },
+        })
+      }
 
       return parsed
     }
     catch (e) {
+      if (e instanceof AppError)
+        throw e
+
       lastError = e as Error
       logger.warn({ err: lastError }, `[LLM] Failed with model [${model}]:`)
     }
   }
 
-  throw new AppError(500, `Не удалось получить валидный ответ от ИИ: ${lastError?.message || 'Unknown error'}`)
+  logger.error({ err: lastError }, '[LLM] All models failed for sentence analysis')
+  throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, 'Не удалось получить валидный ответ от ИИ')
 }
 
 export async function analyzeSentence(
@@ -147,7 +155,11 @@ export async function analyzeSentence(
     catch { }
   }
 
-  const parsed = await singleflight.do(`analysis:${hash}`, () =>
+  const flightKey = config.isCustom
+    ? `analysis:custom:${userId}:${hash}`
+    : `analysis:${hash}`
+
+  const parsed = await singleflight.do(flightKey, () =>
     fetchAndCacheSentenceAnalysis(
       userId,
       sentence,
@@ -158,7 +170,7 @@ export async function analyzeSentence(
       context,
     ))
 
-  if (bookId) {
+  if (bookId && !config.isCustom) {
     await db.insert(schema.bookLlmCache).values({
       bookId,
       sentenceHash: hash,
@@ -259,12 +271,16 @@ async function fetchWordExamples(
       return parsed
     }
     catch (e) {
+      if (e instanceof AppError)
+        throw e
+
       lastError = e as Error
       logger.warn({ err: lastError }, `[LLM] Failed with model [${model}]:`)
     }
   }
 
-  throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, `LLM error: ${lastError?.message || 'Unknown error'}`)
+  logger.error({ err: lastError }, '[LLM] All models failed for word examples')
+  throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, 'LLM error')
 }
 
 export async function generateWordExamples(
@@ -274,7 +290,8 @@ export async function generateWordExamples(
   targetLang: string,
   config: LlmConfig,
 ): Promise<GeneratedWordExamples> {
-  const flightKey = `word_examples:${(language || 'en').toLowerCase()}:${(targetLang || 'ru').toLowerCase()}:${word.trim().toLowerCase()}`
+  const scopePrefix = config.isCustom ? `custom:${userId}:` : ''
+  const flightKey = `word_examples:${scopePrefix}${(language || 'en').toLowerCase()}:${(targetLang || 'ru').toLowerCase()}:${word.trim().toLowerCase()}`
 
   return singleflight.do(flightKey, () => fetchWordExamples(
     userId,
@@ -330,12 +347,16 @@ async function fetchWordAutoFill(
       return parsed
     }
     catch (e) {
+      if (e instanceof AppError)
+        throw e
+
       lastError = e as Error
       logger.warn({ err: lastError }, `[LLM] Failed with model [${model}]:`)
     }
   }
 
-  throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, `LLM error: ${lastError?.message || 'Unknown error'}`)
+  logger.error({ err: lastError }, '[LLM] All models failed for word autofill')
+  throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, 'LLM error')
 }
 
 export async function generateWordAutoFill(
@@ -490,7 +511,7 @@ export async function analyzeBatch(
         results.push(res)
       }
 
-      if (llmCacheInserts.length > 0) {
+      if (llmCacheInserts.length > 0 && !config.isCustom) {
         await db.insert(schema.llmCache).values(llmCacheInserts).onConflictDoUpdate({
           target: schema.llmCache.sentenceHash,
           set: { analysis: sql`excluded.analysis` },
@@ -501,6 +522,9 @@ export async function analyzeBatch(
       return results
     }
     catch (e) {
+      if (e instanceof AppError)
+        throw e
+
       logger.warn(e, `[LLM Batch] Failed with model [${model}]:`)
     }
   }

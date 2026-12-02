@@ -1,16 +1,10 @@
 <script setup lang="ts">
 import type { AdminUserSortBy, UserLifecycleSegment, UserRow } from '~/03.domain/user'
 import { Icon } from '@iconify/vue'
+import { KitBadge, KitBtn, KitError, KitInput, KitPagination, KitSelect, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
-import KitBadge from '~/02.kit/atoms/kit-badge.vue'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitInput from '~/02.kit/atoms/kit-input.vue'
-import KitSkeleton from '~/02.kit/atoms/kit-skeleton.vue'
-import KitPagination from '~/02.kit/molecules/kit-pagination.vue'
-import KitSelect from '~/02.kit/molecules/kit-select.vue'
-import KitError from '~/02.kit/organisms/kit-error.vue'
 import {
   formatDuration,
   formatRelativeTime,
@@ -25,14 +19,6 @@ const route = useRoute()
 const router = useRouter()
 
 const VALID_SEGMENTS = new Set<SegmentFilter>(['all', 'active', 'cooling', 'inactive', 'never_activated'])
-
-function parseSegmentParam(raw: unknown): SegmentFilter {
-  if (typeof raw === 'string' && VALID_SEGMENTS.has(raw as SegmentFilter))
-    return raw as SegmentFilter
-
-  return 'all'
-}
-
 const users = ref<UserRow[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -42,7 +28,6 @@ const segment = ref<SegmentFilter>(parseSegmentParam(route.query.segment))
 const sortBy = ref<AdminUserSortBy>('lastActiveAt')
 const loading = ref(true)
 const error = ref('')
-
 const segmentPills: Array<{ value: SegmentFilter, label: string }> = [
   { value: 'all', label: 'Все' },
   { value: 'active', label: 'Активные' },
@@ -50,7 +35,6 @@ const segmentPills: Array<{ value: SegmentFilter, label: string }> = [
   { value: 'inactive', label: 'Неактивные' },
   { value: 'never_activated', label: 'Не активированы' },
 ]
-
 const sortOptions: Array<{ value: AdminUserSortBy, label: string }> = [
   { value: 'lastActiveAt', label: 'По последней активности' },
   { value: 'activeSeconds', label: 'По времени на сайте' },
@@ -58,7 +42,37 @@ const sortOptions: Array<{ value: AdminUserSortBy, label: string }> = [
   { value: 'usedTokens', label: 'По расходу токенов' },
   { value: 'createdAt', label: 'По дате регистрации' },
 ]
+let searchTimer: ReturnType<typeof setTimeout>
 
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
+
+watch(search, () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    page.value = 1
+    load()
+  }, 300)
+})
+watch(sortBy, () => {
+  page.value = 1
+  load()
+})
+watch(() => route.query.segment, (val) => {
+  const next = parseSegmentParam(val)
+
+  if (next !== segment.value) {
+    segment.value = next
+    page.value = 1
+    load()
+  }
+})
+
+function parseSegmentParam(raw: unknown): SegmentFilter {
+  if (typeof raw === 'string' && VALID_SEGMENTS.has(raw as SegmentFilter))
+    return raw as SegmentFilter
+
+  return 'all'
+}
 async function load() {
   loading.value = true
   error.value = ''
@@ -82,7 +96,6 @@ async function load() {
     loading.value = false
   }
 }
-
 async function handleDelete(user: UserRow) {
   if (!confirm(`Удалить пользователя "${user.username}"? Это действие необратимо.`))
     return
@@ -95,7 +108,6 @@ async function handleDelete(user: UserRow) {
     error.value = (e as Error).message
   }
 }
-
 function selectSegment(next: SegmentFilter) {
   if (segment.value === next)
     return
@@ -105,34 +117,6 @@ function selectSegment(next: SegmentFilter) {
   router.replace({ query: next === 'all' ? {} : { segment: next } })
   load()
 }
-
-const totalPages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
-
-let searchTimer: ReturnType<typeof setTimeout>
-
-watch(search, () => {
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {
-    page.value = 1
-    load()
-  }, 300)
-})
-
-watch(sortBy, () => {
-  page.value = 1
-  load()
-})
-
-watch(() => route.query.segment, (val) => {
-  const next = parseSegmentParam(val)
-
-  if (next !== segment.value) {
-    segment.value = next
-    page.value = 1
-    load()
-  }
-})
-
 function onPageChange(p: number) {
   page.value = p
   load()

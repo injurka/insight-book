@@ -1,4 +1,13 @@
-export type { ModelMessage } from 'ai'
+export interface ModelMessagePart {
+  type: string
+  text?: string
+  image_url?: { url: string }
+}
+
+export interface ModelMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string | ModelMessagePart[]
+}
 
 export interface LexicalWordData {
   word: string
@@ -233,6 +242,7 @@ export interface LlmConfig {
   ocrUrl?: string
   ocrKey?: string
   isAggregator?: boolean
+  isCustom?: boolean
 }
 
 export interface WordExample {

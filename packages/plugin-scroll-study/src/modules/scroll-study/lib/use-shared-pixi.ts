@@ -1,6 +1,5 @@
 import type { ApplicationOptions } from 'pixi.js'
 import type { InjectionKey, Ref, ShallowRef } from 'vue'
-import { initDevtools } from '@pixi/devtools'
 import { Application, Container } from 'pixi.js'
 import { inject, onMounted, onUnmounted, provide, ref, shallowRef } from 'vue'
 
@@ -60,6 +59,7 @@ export function providePixiApp(containerRef: Ref<HTMLElement | null>, options: P
     instance.stage.addChild(dragLayer)
 
     if (import.meta.env.DEV) {
+      const { initDevtools } = await import('@pixi/devtools')
       initDevtools({ app: instance })
     }
 

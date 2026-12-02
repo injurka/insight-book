@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import type { AnalysisHistoryItem, LexemeToken } from '../model'
 import { Icon } from '@iconify/vue'
+import {
+  AlternativesSection,
+  GrammarPatternsSection,
+  SentenceSwitcher,
+  UsagePragmaticsCard,
+} from '@injurka/insight-book-analyzer-core'
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -8,17 +14,13 @@ import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitActivityLoader } from '~/02.kit/molecules/kit-activity-loader/ui'
 import { useAnalyzerTts } from '../composables/use-analyzer-tts'
 import { useSentenceAnalyzer } from '../composables/use-sentence-analyzer'
-import AlternativesSection from './partials/alternatives-section.vue'
 import AnalyzerHeroInput from './partials/analyzer-hero-input.vue'
 import AnalyzerHistoryDrawer from './partials/analyzer-history-drawer.vue'
 import CachedChineseEntry from './partials/cached-chinese-entry.vue'
-import GrammarPatternsSection from './partials/grammar-patterns-section.vue'
 import NodeInspectorPanel from './partials/node-inspector-panel.vue'
 import PhoneticsToneFlowCard from './partials/phonetics-tone-flow-card.vue'
 import SentenceInteractiveCanvas from './partials/sentence-interactive-canvas.vue'
 import SentenceOverviewCard from './partials/sentence-overview-card.vue'
-import SentenceSwitcher from './partials/sentence-switcher.vue'
-import UsagePragmaticsCard from './partials/usage-pragmatics-card.vue'
 
 interface Props {
   initialSentence?: string
@@ -37,6 +39,28 @@ const { currentAnalysis, viewAnalysis } = analyzer
 const isHistoryOpen = ref(false)
 
 const loadingAudioText = computed(() => tts.isLoadingAudio.value ? tts.activeText.value : null)
+const switcherTabs = computed(() => analyzer.sentenceTabs.value.map(tab => ({
+  index: tab.index,
+  order: tab.order,
+  label: tab.hanzi,
+})))
+const grammarPatterns = computed(() => (viewAnalysis.value?.grammarPatterns ?? []).map(pat => ({
+  ...pat,
+  examples: pat.examples.map(ex => ({
+    displayText: ex.hanzi,
+    speakText: ex.hanzi,
+    subtext: ex.pinyin,
+    translation: ex.translation,
+  })),
+})))
+const alternativeItems = computed(() => (viewAnalysis.value?.alternatives ?? []).map(alt => ({
+  register: alt.register,
+  displayText: alt.hanzi,
+  speakText: alt.hanzi,
+  topSubtext: alt.pinyin,
+  translation: alt.translation,
+  nuance: alt.nuance,
+})))
 const cachePreviewText = computed(() => {
   if (analyzer.detectedLanguage.value !== 'zh')
     return ''
@@ -156,9 +180,10 @@ onUnmounted(() => {
     <div v-if="viewAnalysis" v-show="!analyzer.isAnalyzing.value" class="analysis-content">
       <!-- 0. Sentence Switcher (only for multi-sentence input) -->
       <SentenceSwitcher
-        v-if="analyzer.sentenceTabs.value.length > 0"
+        v-if="switcherTabs.length > 0"
         :model-value="analyzer.activeSentenceIndex.value"
-        :tabs="analyzer.sentenceTabs.value"
+        :tabs="switcherTabs"
+        i18n-prefix="plugins.chinese-analyzer"
         @update:model-value="analyzer.focusSentence"
       />
 
@@ -212,9 +237,10 @@ onUnmounted(() => {
 
       <!-- 4. Grammar Patterns & Constructions -->
       <GrammarPatternsSection
-        v-if="viewAnalysis.grammarPatterns.length > 0"
+        v-if="grammarPatterns.length > 0"
         class="analysis-section-divider"
-        :patterns="viewAnalysis.grammarPatterns"
+        :patterns="grammarPatterns"
+        i18n-prefix="plugins.chinese-analyzer"
         :loading-audio-text="loadingAudioText"
         @speak="tts.speakChinese"
         @analyze-query="analyzeAndScroll"
@@ -224,12 +250,14 @@ onUnmounted(() => {
       <UsagePragmaticsCard
         class="analysis-section-divider"
         :usage-context="viewAnalysis.usageContext"
+        i18n-prefix="plugins.chinese-analyzer"
       />
 
       <AlternativesSection
-        v-if="viewAnalysis.alternatives.length > 0"
+        v-if="alternativeItems.length > 0"
         class="analysis-section-divider"
-        :alternatives="viewAnalysis.alternatives"
+        :alternatives="alternativeItems"
+        i18n-prefix="plugins.chinese-analyzer"
         :loading-audio-text="loadingAudioText"
         @speak="tts.speakChinese"
         @analyze-variant="analyzeAndScroll"

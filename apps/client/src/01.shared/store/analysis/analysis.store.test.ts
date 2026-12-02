@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerLibraryAnalysisContext, registerReaderAnalysisContext } from './analysis-context'
 import { useAnalysisStore } from './analysis.store'
 
 const mocks = vi.hoisted(() => ({
@@ -27,14 +28,6 @@ vi.mock('~/00.plugins/di', () => ({
   useRepos: () => ({ analysis: mocks.analysisRepo }),
 }))
 
-vi.mock('~/05.modules/reader', () => ({
-  useReaderStore: () => mocks.readerStore,
-}))
-
-vi.mock('~/05.modules/library', () => ({
-  useLibraryStore: () => ({ currentBookInfo: mocks.readerStore.currentBook }),
-}))
-
 vi.mock('~/01.shared/composables/use-tracking', () => ({
   useTracking: () => ({ trackEvent: vi.fn() }),
 }))
@@ -47,6 +40,14 @@ describe('analysisStore page queue', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
+    registerReaderAnalysisContext({
+      getCurrentBook: () => mocks.readerStore.currentBook as never,
+      getCurrentPage: () => mocks.readerStore.currentPage as never,
+      getCurrentPageDictionary: () => ({}),
+    })
+    registerLibraryAnalysisContext({
+      getCurrentBookInfo: () => mocks.readerStore.currentBook as never,
+    })
     localStorage.clear()
     localStorage.setItem('global-app-language', 'ru')
     mocks.analysisRepo.getLocalAnalysis.mockResolvedValue(null)

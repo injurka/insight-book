@@ -2,6 +2,7 @@
 import type { UserDictItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
 import { useTts } from '~/01.shared/composables/use-tts'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { useTrainingStore } from '../../../store/training.store'
 import SrsCardToolbar from '../../partials/srs-card-toolbar.vue'
 
@@ -146,7 +147,7 @@ function dismissMatchedCard() {
           <div v-if="matchedCard.transcription" class="transcription-badge">
             {{ matchedCard.transcription }}
           </div>
-          <div class="translation-box" v-html="matchedCard.translation" />
+          <KitSafeHtml class="translation-box" :html="matchedCard.translation" />
 
           <div v-if="matchedCard.encounters?.[0]?.sentence" class="original-sentence">
             <Icon icon="mdi:format-quote-close" class="quote-icon" />

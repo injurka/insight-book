@@ -12,10 +12,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <v-app>
+  <div class="admin-app">
     <AdminLayout v-if="auth.user">
       <RouterView />
     </AdminLayout>
     <RouterView v-else />
-  </v-app>
+  </div>
 </template>

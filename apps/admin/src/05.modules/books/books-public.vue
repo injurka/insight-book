@@ -1,15 +1,10 @@
 <script setup lang="ts">
 import type { PublicBook } from '~/03.domain/book'
 import { Icon } from '@iconify/vue'
+import { KitBadge, KitBtn, KitError, KitInput, KitPagination, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { resolveMediaUrl } from '~/01.shared/lib/api'
-import KitBadge from '~/02.kit/atoms/kit-badge.vue'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitInput from '~/02.kit/atoms/kit-input.vue'
-import KitSkeleton from '~/02.kit/atoms/kit-skeleton.vue'
-import KitPagination from '~/02.kit/molecules/kit-pagination.vue'
-import KitError from '~/02.kit/organisms/kit-error.vue'
 
 const { admin } = useRepos()
 
@@ -24,6 +19,17 @@ const actionMsg = ref('')
 const deletingId = ref<number | null>(null)
 const updatingId = ref<number | null>(null)
 const failedCovers = ref<Set<number>>(new Set())
+let searchTimer: ReturnType<typeof setTimeout>
+
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
+
+watch(search, () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    page.value = 1
+    load()
+  }, 300)
+})
 
 function getBookCoverSrc(book: PublicBook): string | null {
   if (failedCovers.value.has(book.id))
@@ -31,17 +37,16 @@ function getBookCoverSrc(book: PublicBook): string | null {
 
   return resolveMediaUrl(book.coverUrl)
 }
-
 function markCoverFailed(bookId: number) {
   const next = new Set(failedCovers.value)
   next.add(bookId)
   failedCovers.value = next
 }
-
 async function load() {
   loading.value = true
   error.value = ''
   failedCovers.value = new Set()
+
   try {
     const res = await admin.listPublicBooks({ page: page.value, limit, search: search.value.trim() || undefined })
     books.value = res.data
@@ -54,13 +59,13 @@ async function load() {
     loading.value = false
   }
 }
-
 async function handleUnpublish(book: PublicBook) {
   if (!confirm(`Снять книгу "${book.title}" (ID: ${book.id}) с публикации? Книга останется у владельца, но перестанет быть публичной.`))
     return
 
   updatingId.value = book.id
   actionMsg.value = ''
+
   try {
     await admin.setBookStatus(book.id, 'rejected')
     actionMsg.value = `Книга "${book.title}" успешно снята с публикации`
@@ -73,16 +78,17 @@ async function handleUnpublish(book: PublicBook) {
     updatingId.value = null
   }
 }
-
 async function handleDelete(book: PublicBook) {
   if (!confirm(`Вы действительно хотите удалить публичную книгу "${book.title}" (ID: ${book.id})? Это действие необратимо и удалит все связанные файлы.`))
     return
 
   deletingId.value = book.id
   actionMsg.value = ''
+
   try {
     await admin.deleteBook(book.id)
     actionMsg.value = `Книга "${book.title}" успешно удалена`
+
     if (books.value.length === 1 && page.value > 1) {
       page.value--
     }
@@ -96,24 +102,10 @@ async function handleDelete(book: PublicBook) {
     deletingId.value = null
   }
 }
-
-const totalPages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
-
-let searchTimer: ReturnType<typeof setTimeout>
-
-watch(search, () => {
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {
-    page.value = 1
-    load()
-  }, 300)
-})
-
 function onPageChange(p: number) {
   page.value = p
   load()
 }
-
 function formatDate(dateStr: string) {
   return new Date(dateStr).toLocaleDateString('ru-RU', {
     day: '2-digit',

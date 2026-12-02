@@ -3,15 +3,20 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const publicDir = resolve(import.meta.dirname, '../../public')
-const weights = ['regular', 'medium', 'semibold']
+const weights = ['regular', 'medium', 'semibold'] as const
+const preloadWeights = ['regular'] as const
 
-export function criticalFontPaths(): string[] {
-  return weights.flatMap((weight) => {
+function fontPathsForWeights(targetWeights: readonly string[]): string[] {
+  return targetWeights.flatMap((weight) => {
     const directory = `fonts/split/${weight}`
     const css = readFileSync(resolve(publicDir, directory, 'result-critical.css'), 'utf8')
 
     return Array.from(css.matchAll(/url\(["']?\.\/([^"')]+\.woff2)["']?\)/g), match => `${directory}/${match[1]}`)
   })
+}
+
+export function criticalFontPaths(): string[] {
+  return fontPathsForWeights(weights)
 }
 
 export function fontPreloads(): Plugin {
@@ -26,7 +31,9 @@ export function fontPreloads(): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler() {
-        return criticalFontPaths().map(path => ({
+        // Preload only primary regular critical subsets in <head> so startup
+        // bandwidth is not saturated with 18 simultaneous font downloads.
+        return fontPathsForWeights(preloadWeights).map(path => ({
           tag: 'link',
           attrs: {
             rel: 'preload',

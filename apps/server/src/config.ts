@@ -1,52 +1,68 @@
 import path from 'node:path'
 import { z } from 'zod'
 
+const emptyToUndefined = (val: unknown) => (typeof val === 'string' && val.trim() === '' ? undefined : val)
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().int().positive().default(4444),
 
   // --- Authentication ---
   AUTH_MODE: z.enum(['single', 'multi']).default('single'),
-  JWT_SECRET: z.string().min(1).default('super-secret-local-key'),
+  AUTH_COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  JWT_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).default('super-secret-local-key')),
   YANDEX_CLIENT_ID: z.string().default(''),
   YANDEX_CLIENT_SECRET: z.string().default(''),
   UNISENDER_API_KEY: z.string().default(''),
-  FRONTEND_URL: z.string().url().default('http://localhost:5173'),
-  ADMIN_FRONTEND_URL: z.string().url().optional(),
+  FRONTEND_URL: z.preprocess(emptyToUndefined, z.string().url().default('http://localhost:5173')),
+  ADMIN_FRONTEND_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
 
   // --- Storage & DB Paths ---
-  DB_PATH: z.string().optional(),
-  CATALOG_DB_PATH: z.string().optional(),
-  UPLOADS_PATH: z.string().optional(),
+  DB_PATH: z.preprocess(emptyToUndefined, z.string().optional()),
+  CATALOG_DB_PATH: z.preprocess(emptyToUndefined, z.string().optional()),
+  UPLOADS_PATH: z.preprocess(emptyToUndefined, z.string().optional()),
+  DUMPS_PATH: z.preprocess(emptyToUndefined, z.string().optional()),
   UPLOAD_STORAGE: z.enum(['local', 's3']).default('local'),
 
   // --- Database Connection URLs ---
-  DATABASE_URL: z.string().optional(),
-  DATABASE_AUTH_TOKEN: z.string().optional(),
-  BUNNY_DATABASE_URL: z.string().optional(),
-  BUNNY_DATABASE_AUTH_TOKEN: z.string().optional(),
-  CATALOG_DATABASE_URL: z.string().optional(),
-  CATALOG_DATABASE_AUTH_TOKEN: z.string().optional(),
+  DATABASE_URL: z.preprocess(emptyToUndefined, z.string().optional()),
+  DATABASE_AUTH_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+  BUNNY_DATABASE_URL: z.preprocess(emptyToUndefined, z.string().optional()),
+  BUNNY_DATABASE_AUTH_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+  CATALOG_DATABASE_URL: z.preprocess(emptyToUndefined, z.string().optional()),
+  CATALOG_DATABASE_AUTH_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
 
   // --- Admin ---
-  ADMIN_USERNAME: z.string().default('admin'),
-  ADMIN_PASSWORD: z.string().default('admin'),
+  ADMIN_USERNAME: z.preprocess(emptyToUndefined, z.string().default('admin')),
+  ADMIN_PASSWORD: z.preprocess(emptyToUndefined, z.string().default('admin')),
 
   // --- Web Push ---
   VAPID_PUBLIC_KEY: z.string().default(''),
   VAPID_PRIVATE_KEY: z.string().default(''),
-  VAPID_SUBJECT: z.string().default('mailto:admin@insight-book.com'),
+  VAPID_SUBJECT: z.preprocess(emptyToUndefined, z.string().default('mailto:admin@insight-book.com')),
 
   // --- Limits ---
   MAX_DAILY_TOKENS: z.coerce.number().int().positive().default(100_000),
+  LLM_LOGS_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
+
+  // --- Proxy / Network ---
+  TRUSTED_PROXIES: z.string().default(''),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
+  ALLOW_PRIVATE_OUTBOUND_URLS: z.preprocess(val => val === 'true', z.boolean()).default(false),
 
   // --- Dump Storage (separate from media uploads) ---
   DUMP_STORAGE: z.enum(['local', 's3']).default('local'),
-  DUMP_S3_BUCKET: z.string().optional(),
-  DUMP_S3_REGION: z.string().default('default'),
-  DUMP_S3_ENDPOINT: z.string().optional(),
-  DUMP_S3_ACCESS_KEY: z.string().optional(),
-  DUMP_S3_SECRET_KEY: z.string().optional(),
+  DUMP_S3_BUCKET: z.preprocess(emptyToUndefined, z.string().optional()),
+  DUMP_S3_REGION: z.preprocess(emptyToUndefined, z.string().default('default')),
+  DUMP_S3_ENDPOINT: z.preprocess(emptyToUndefined, z.string().optional()),
+  DUMP_S3_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+  DUMP_S3_SECRET_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+
+  // --- Observability ---
+  SENTRY_DSN: z.preprocess(emptyToUndefined, z.string().url().optional()),
+  SENTRY_ENVIRONMENT: z.preprocess(emptyToUndefined, z.string().optional()),
+  METRICS_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+  APP_VERSION: z.preprocess(emptyToUndefined, z.string().optional()),
 
   // --- Extras ---
   CORS_EXTRA_ORIGINS: z.string().default(''),
@@ -62,14 +78,35 @@ if (!parsedEnv.success) {
 
 const env = parsedEnv.data
 
-if (env.NODE_ENV === 'production' && env.AUTH_MODE === 'multi' && env.JWT_SECRET === 'super-secret-local-key') {
-  throw new Error('JWT_SECRET must be provided in production when AUTH_MODE !== single')
+const INSECURE_JWT_SECRETS = new Set([
+  'super-secret-local-key',
+  'super-secret-key',
+  'changeme',
+  'secret',
+])
+
+const INSECURE_ADMIN_PASSWORDS = new Set([
+  'admin',
+  'password',
+  '123456',
+  'admin_super_password',
+])
+
+if (env.NODE_ENV === 'production' && env.AUTH_MODE === 'multi') {
+  if (INSECURE_JWT_SECRETS.has(env.JWT_SECRET) || env.JWT_SECRET.length < 32) {
+    throw new Error('JWT_SECRET must be at least 32 characters and non-default in production when AUTH_MODE !== single')
+  }
+
+  if (INSECURE_ADMIN_PASSWORDS.has(env.ADMIN_PASSWORD) || env.ADMIN_PASSWORD.length < 10) {
+    throw new Error('ADMIN_PASSWORD must be strong (at least 10 characters and non-default) in production when AUTH_MODE !== single')
+  }
 }
 
 // --- Dynamic Derived Paths ---
 export const DB_PATH = env.DB_PATH || path.resolve(process.cwd(), 'db', 'insight-book.sqlite')
 export const CATALOG_DB_PATH = env.CATALOG_DB_PATH || path.resolve(process.cwd(), 'db', 'catalog.sqlite')
 export const UPLOADS_PATH = env.UPLOADS_PATH || path.resolve(process.cwd(), 'uploads')
+export const DUMPS_PATH = env.DUMPS_PATH || path.resolve(process.cwd(), 'dumps')
 export const BOOKS_PATH = path.join(UPLOADS_PATH, 'books')
 export const COVERS_PATH = path.join(UPLOADS_PATH, 'covers')
 
@@ -82,6 +119,7 @@ export const {
   NODE_ENV,
   PORT,
   AUTH_MODE,
+  AUTH_COOKIE_SAMESITE,
   JWT_SECRET,
   YANDEX_CLIENT_ID,
   YANDEX_CLIENT_SECRET,
@@ -97,23 +135,31 @@ export const {
   VAPID_PRIVATE_KEY,
   VAPID_SUBJECT,
   MAX_DAILY_TOKENS,
+  LLM_LOGS_RETENTION_DAYS,
   DUMP_MEDIA,
   DUMP_STORAGE,
+  TRUST_PROXY_HOPS,
+  ALLOW_PRIVATE_OUTBOUND_URLS,
+  SENTRY_DSN,
+  SENTRY_ENVIRONMENT,
+  METRICS_TOKEN,
+  APP_VERSION,
 } = env
 
+export const TRUSTED_PROXIES = new Set(env.TRUSTED_PROXIES
+  .split(/[\s,]+/)
+  .map(ip => ip.trim())
+  .filter(Boolean))
+
 // --- Limits & Configs ---
-const DEFAULT_MAX_REQUEST_BODY_SIZE_MB = 512
+const DEFAULT_MAX_REQUEST_BODY_SIZE_MB = 150
 const configuredMaxRequestBodySizeMb = Number.parseInt(process.env.MAX_REQUEST_BODY_SIZE_MB || '', 10)
-export const MAX_REQUEST_BODY_SIZE_MB = configuredMaxRequestBodySizeMb > 0 && configuredMaxRequestBodySizeMb <= 1024
+export const MAX_REQUEST_BODY_SIZE_MB = configuredMaxRequestBodySizeMb > 0 && configuredMaxRequestBodySizeMb <= 512
   ? configuredMaxRequestBodySizeMb
   : DEFAULT_MAX_REQUEST_BODY_SIZE_MB
 export const MAX_REQUEST_BODY_SIZE = MAX_REQUEST_BODY_SIZE_MB * 1024 * 1024
 
 export const PAGE_SIZE_CHARS = 1500
-
-export const MIME_OVERRIDES: Record<string, string> = {
-  '.md': 'text/markdown; charset=utf-8',
-}
 
 // --- CORS Configuration ---
 const EXTRA_CORS_ORIGINS = env.CORS_EXTRA_ORIGINS
@@ -121,23 +167,48 @@ const EXTRA_CORS_ORIGINS = env.CORS_EXTRA_ORIGINS
   .map(o => o.trim())
   .filter(Boolean)
 
+const DEV_ORIGINS = env.NODE_ENV === 'production'
+  ? []
+  : [
+      'http://localhost:5173',
+      'http://localhost:5174',
+      'http://localhost:3334',
+      'http://localhost:3335',
+      'http://127.0.0.1:5173',
+      'http://127.0.0.1:5174',
+      'http://127.0.0.1:3334',
+      'http://127.0.0.1:3335',
+    ]
+
 export const ALLOWED_ORIGINS = new Set([
   FRONTEND_URL,
   ...(env.ADMIN_FRONTEND_URL ? [env.ADMIN_FRONTEND_URL] : []),
-  'http://localhost:5173',
-  'http://localhost:5174',
-  'http://localhost:3334',
-  'http://localhost:3335',
-  'http://127.0.0.1:5173',
-  'http://127.0.0.1:5174',
-  'http://127.0.0.1:3334',
-  'http://127.0.0.1:3335',
+  ...DEV_ORIGINS,
   'http://tauri.localhost', // Tauri Android
   'https://tauri.localhost', // Tauri iOS/macOS
   'tauri://localhost', // Tauri Windows/Linux
   'https://insight-book.b-cdn.net', // Bunny CDN web client
   ...EXTRA_CORS_ORIGINS,
 ])
+
+const ALLOWED_REQUEST_HEADERS_LIST = [
+  'Content-Type',
+  'Authorization',
+  'Accept',
+  'Cache-Control',
+  'X-Custom-Llm-Url',
+  'X-Custom-Llm-Key',
+  'X-Custom-Llm-Model',
+  'X-OAuth-Poll-Secret',
+  'X-Auth-Transport',
+  'traceparent',
+  'tracestate',
+  'baggage',
+  'X-Requested-With',
+  'X-App-Language',
+]
+
+const ALLOWED_REQUEST_HEADERS_LOWER = new Set(ALLOWED_REQUEST_HEADERS_LIST.map(h => h.toLowerCase()))
 
 export function isAllowedOrigin(origin: string | null): boolean {
   if (!origin)
@@ -150,14 +221,15 @@ export const CORS_HEADERS = {
   'Access-Control-Allow-Origin': FRONTEND_URL,
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, HEAD, OPTIONS, DELETE',
   // Previously released clients may still send trace propagation headers.
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept, X-Custom-Llm-Url, X-Custom-Llm-Key, X-Custom-Llm-Model, traceparent, tracestate, baggage, X-Requested-With, X-App-Language',
+  'Access-Control-Allow-Headers': ALLOWED_REQUEST_HEADERS_LIST.join(', '),
   'Access-Control-Expose-Headers': 'Content-Disposition, Content-Length',
   'Access-Control-Max-Age': '86400',
 }
 
 // CORS headers with Allow-Origin resolved against the request origin.
 export function corsHeadersFor(origin: string | null, requestHeaders?: string | null): Record<string, string> {
-  const allowOrigin = origin && isAllowedOrigin(origin) ? origin : FRONTEND_URL
+  const originAllowed = Boolean(origin && isAllowedOrigin(origin))
+  const allowOrigin = originAllowed && origin ? origin : FRONTEND_URL
 
   const headers: Record<string, string> = {
     ...CORS_HEADERS,
@@ -165,8 +237,19 @@ export function corsHeadersFor(origin: string | null, requestHeaders?: string | 
     'Vary': 'Origin',
   }
 
+  if (originAllowed) {
+    headers['Access-Control-Allow-Credentials'] = 'true'
+  }
+
   if (requestHeaders) {
-    headers['Access-Control-Allow-Headers'] = requestHeaders
+    const safeRequested = requestHeaders
+      .split(',')
+      .map(h => h.trim())
+      .filter(h => h && ALLOWED_REQUEST_HEADERS_LOWER.has(h.toLowerCase()))
+
+    if (safeRequested.length > 0) {
+      headers['Access-Control-Allow-Headers'] = safeRequested.join(', ')
+    }
   }
 
   return headers

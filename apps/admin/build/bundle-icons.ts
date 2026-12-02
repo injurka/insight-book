@@ -1,21 +1,27 @@
 /* eslint-disable no-console */
 import { getIcons } from '@iconify/utils'
 
-const SOURCE_DIR = `${import.meta.dir}/../src`
+const SOURCE_DIRS = [
+  `${import.meta.dir}/../src`,
+  `${import.meta.dir}/../../../packages/ui-kit/src`,
+]
 const OUTPUT_FILE = `${import.meta.dir}/../src/assets/icons-bundle.json`
 
 const ICON_REGEX = /\bmdi:[\w-]+/g
 
-async function scanFiles(dir: string): Promise<string[]> {
+async function scanFiles(dirs: string[]): Promise<string[]> {
   const icons = new Set<string>()
   // Нативный Bun Glob для быстрой фильтрации файлов
   const glob = new Bun.Glob('**/*.{vue,ts,js,json}')
 
-  for await (const file of glob.scan({ cwd: dir, absolute: true })) {
-    const content = await Bun.file(file).text()
-    const matches = content.match(ICON_REGEX)
-    if (matches)
-      matches.forEach(match => icons.add(match.replace('mdi:', '')))
+  for (const dir of dirs) {
+    for await (const file of glob.scan({ cwd: dir, absolute: true })) {
+      const content = await Bun.file(file).text()
+      const matches = content.match(ICON_REGEX)
+
+      if (matches)
+        matches.forEach(match => icons.add(match.replace('mdi:', '')))
+    }
   }
 
   return Array.from(icons)
@@ -23,7 +29,7 @@ async function scanFiles(dir: string): Promise<string[]> {
 
 async function bundle() {
   console.log('🔍 Сканирование иконок...')
-  const usedIcons = await scanFiles(SOURCE_DIR)
+  const usedIcons = await scanFiles(SOURCE_DIRS)
 
   if (usedIcons.length === 0) {
     console.warn('⚠️ Иконки не найдены. Проверьте путь сканирования или префикс.')
@@ -51,6 +57,7 @@ async function bundle() {
   }
   catch (error) {
     console.error('❌ Ошибка при сборке иконок:')
+
     if (error instanceof Error && error.message.includes('Cannot find package'))
       console.error('   Пакет @iconify-json/mdi не найден. Установите его: bun add -D @iconify-json/mdi')
 

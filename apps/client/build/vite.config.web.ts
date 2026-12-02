@@ -38,7 +38,6 @@ export default defineConfig({
       '@injurka/insight-book-plugin-dialogue-trainer': fileURLToPath(new URL('../../../packages/plugin-dialogue-trainer/src', import.meta.url)),
       '@injurka/insight-book-plugin-chinese-analyzer': fileURLToPath(new URL('../../../packages/plugin-chinese-analyzer/src', import.meta.url)),
       '@injurka/insight-book-plugin-russian-analyzer': fileURLToPath(new URL('../../../packages/plugin-russian-analyzer/src', import.meta.url)),
-      '@': fileURLToPath(new URL('../../../packages/plugin-dialogue-trainer/src', import.meta.url)),
     },
   },
 
@@ -104,22 +103,19 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           const getVendorChunk = (pathId: string) => {
-            if (pathId.includes('shiki') || pathId.includes('@shikijs'))
-              return undefined
-
             if (/[\\/]node_modules[\\/](?:vue|vue-router|pinia|@vueuse)[\\/]/.test(pathId))
               return 'vendor-core'
 
             if (pathId.includes('hanzi-writer'))
               return 'vendor-hanzi'
 
-            if (pathId.includes('dompurify'))
-              return 'vendor-dompurify'
+            if (pathId.includes('dompurify') || pathId.includes('marked'))
+              return 'vendor-html'
 
             if (pathId.includes('@floating-ui') || pathId.includes('@iconify'))
               return 'vendor-ui'
 
-            if (pathId.includes('localforage') || pathId.includes('workbox'))
+            if (pathId.includes('dexie') || pathId.includes('workbox'))
               return 'vendor-storage'
 
             return 'vendor-others'
@@ -127,15 +123,6 @@ export default defineConfig({
 
           if (id.includes('node_modules'))
             return getVendorChunk(id)
-
-          if (id.includes('/05.modules/reader/'))
-            return 'app-reader'
-
-          if (id.includes('/05.modules/dictionary/'))
-            return 'app-dictionary'
-
-          if (id.includes('/03.domain/analysis/'))
-            return 'app-analysis'
 
           if (id.includes('/01.shared/locales/'))
             return 'app-locales'

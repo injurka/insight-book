@@ -1,22 +1,19 @@
 <script setup lang="ts">
 import type { AdminUserEventsResponse, ProductEventCategory, ProductEventFeedItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitError, KitPagination, KitPanel, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
-import KitSkeleton from '~/02.kit/atoms/kit-skeleton.vue'
-import KitPagination from '~/02.kit/molecules/kit-pagination.vue'
-import KitError from '~/02.kit/organisms/kit-error.vue'
-import KitPanel from '~/02.kit/organisms/kit-panel.vue'
 import { EVENT_CATEGORY_META, formatEventMetaTags, formatRelativeTime, parseServerDate } from '~/03.domain/user'
 
 interface Props {
   userId: number
 }
+type CategoryFilter = ProductEventCategory | 'all'
 
 const props = defineProps<Props>()
-const { admin } = useRepos()
 
-type CategoryFilter = ProductEventCategory | 'all'
+const { admin } = useRepos()
 
 const items = ref<ProductEventFeedItem[]>([])
 const topEvents = ref<AdminUserEventsResponse['topEvents']>([])
@@ -27,7 +24,6 @@ const category = ref<CategoryFilter>('all')
 const activeEvent = ref<string>('all')
 const loading = ref(true)
 const error = ref('')
-
 const categoryPills: Array<{ value: CategoryFilter, label: string }> = [
   { value: 'all', label: 'Все' },
   { value: 'reader', label: 'Читалка' },
@@ -39,10 +35,16 @@ const categoryPills: Array<{ value: CategoryFilter, label: string }> = [
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
+watch(() => props.userId, () => {
+  page.value = 1
+  category.value = 'all'
+  activeEvent.value = 'all'
+  load()
+})
+
 function formatExactTime(iso: string): string {
   return parseServerDate(iso)?.toLocaleString('ru-RU') ?? iso
 }
-
 async function load() {
   loading.value = true
   error.value = ''
@@ -65,32 +67,22 @@ async function load() {
     loading.value = false
   }
 }
-
 function selectCategory(next: CategoryFilter) {
   category.value = next
   activeEvent.value = 'all'
   page.value = 1
   load()
 }
-
 function toggleTopEvent(eventName: string) {
   activeEvent.value = activeEvent.value === eventName ? 'all' : eventName
   category.value = 'all'
   page.value = 1
   load()
 }
-
 function onPageChange(p: number) {
   page.value = p
   load()
 }
-
-watch(() => props.userId, () => {
-  page.value = 1
-  category.value = 'all'
-  activeEvent.value = 'all'
-  load()
-})
 
 onMounted(() => load())
 </script>

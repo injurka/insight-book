@@ -1,8 +1,9 @@
 import type { Highlight, LlmAnalysis } from '~/01.shared/types/models'
 import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
-import { ref, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
+import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
 
 export type { Highlight }
 
@@ -124,6 +125,8 @@ export const useHighlightsStore = defineStore('highlights', () => {
     highlights.value = []
     currentBookId.value = null
   }
+
+  onScopeDispose(registerSessionCleanup(clear))
 
   return {
     highlights,

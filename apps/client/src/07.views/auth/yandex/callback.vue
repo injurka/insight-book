@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
 import { AppRouteNames } from '~/01.shared/constants/routes'
-import { claimWebOAuthAttempt, oauthErrorKey } from '~/01.shared/lib/oauth-flow'
+import { claimWebOAuthAttempt, claimWebOAuthPollSecret, oauthErrorKey } from '~/01.shared/lib/oauth-flow'
 import { hasOAuthSession } from '~/01.shared/lib/poll-oauth-status'
 import { authSessionIdentity, authSessionSnapshot } from '~/01.shared/services/auth-session.service'
 import { useAuthStore } from '~/01.shared/store/auth.store'
@@ -38,7 +38,8 @@ onMounted(async () => {
       return
     }
 
-    const result = await repos.auth.oauthStatus(sessionId, { signal: controller.signal })
+    const pollSecret = claimWebOAuthPollSecret(sessionStorage)
+    const result = await repos.auth.oauthStatus(sessionId, { signal: controller.signal, pollSecret })
 
     controller.signal.throwIfAborted()
 

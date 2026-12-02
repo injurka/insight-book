@@ -1,8 +1,8 @@
 import type { UploadedFontMeta } from '../types/models/custom-fonts'
 import { useLocalStorage } from '@vueuse/core'
-import localforage from 'localforage'
 import { onMounted, ref } from 'vue'
 import { useToast } from '~/01.shared/composables/use-toast'
+import { offlineDb } from '~/01.shared/services/offline-db'
 
 interface LocalFontData {
   family: string
@@ -14,7 +14,6 @@ interface WindowWithLocalFonts extends Window {
 
 export type { UploadedFontMeta } from '../types/models/custom-fonts'
 
-const FONTS_STORE_KEY_PREFIX = 'user_font_'
 const registeredFonts = new Map<string, FontFace>()
 const fontRevisions = new Map<string, number>()
 const pendingRestores = new Map<string, Promise<void>>()
@@ -31,12 +30,12 @@ function registerFont(family: string, font: FontFace) {
 
 async function restoreFont(family: string) {
   const revision = fontRevisions.get(family)
-  const buffer = await localforage.getItem<ArrayBuffer>(`${FONTS_STORE_KEY_PREFIX}${family}`)
+  const record = await offlineDb.customFonts.get(family)
 
-  if (!buffer)
+  if (!record?.buffer)
     return
 
-  const font = new FontFace(family, buffer)
+  const font = new FontFace(family, record.buffer)
   await font.load()
 
   if (fontRevisions.get(family) === revision)
@@ -143,8 +142,12 @@ export function useCustomFonts() {
       const fontFace = new FontFace(familyName, buffer)
       await fontFace.load()
 
-      // Сохраняем файл бинарно в IndexedDB
-      await localforage.setItem(`${FONTS_STORE_KEY_PREFIX}${familyName}`, buffer)
+      // Сохраняем файл бинарно в IndexedDB (Dexie)
+      await offlineDb.customFonts.put({
+        family: familyName,
+        buffer,
+        updatedAt: Date.now(),
+      })
       fontRevisions.set(familyName, (fontRevisions.get(familyName) ?? 0) + 1)
       registerFont(familyName, fontFace)
 
@@ -182,7 +185,7 @@ export function useCustomFonts() {
   async function removeUploadedFont(familyName: string) {
     try {
       fontRevisions.set(familyName, (fontRevisions.get(familyName) ?? 0) + 1)
-      await localforage.removeItem(`${FONTS_STORE_KEY_PREFIX}${familyName}`)
+      await offlineDb.customFonts.delete(familyName)
       const font = registeredFonts.get(familyName)
 
       if (font) {

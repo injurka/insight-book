@@ -1,16 +1,19 @@
+import type { UpdateBookDto, UpdateStatsDto } from '@injurka/insight-book-contracts'
 import type { IBookRepository } from '../repositories/interfaces'
 import type { LlmConfig, PagePayload } from '../types'
-import type { UpdateBookDto, UpdateStatsDto } from '../types/schemas'
 import path from 'node:path'
 import sharp from 'sharp'
 import { decompressData } from '~/utils/compression'
-import { extractUniqueWordsFromHtml, normalizeLanguageCode } from '~/utils/helpers'
+import { extractUniqueWordsFromHtml, normalizeLanguageCode, safeDecodeUriComponent } from '~/utils/helpers'
 import { ERROR_CODES } from '../constants/error-codes'
 import { bookRepository } from '../repositories/book.repository'
 import { AppError } from '../utils/errors'
+import { isSafePublicImageFilename, sanitizeImageUpload } from '../utils/image-upload'
 import { logger } from '../utils/logger'
+import { singleflight } from '../utils/singleflight'
 import { runWorkerTask } from '../workers/worker-client'
 import { activityService } from './activity.service'
+import { signBookAssetsInHtml } from './book-parsers/book-asset.utils'
 import { dictionaryService } from './dictionary.service'
 import { generateTts } from './llm.service'
 import { recognizeMangaPage } from './ocr.service'
@@ -35,14 +38,14 @@ export class BookService {
     const llmCounts = await this.bookRepo.getLlmCounts(bookIds, targetLang)
     const countMap = new Map(llmCounts.map((r: { bookId: number, count: number }) => [r.bookId, r.count]))
 
-    const data = rows.map((r: { book: { id: number, [key: string]: unknown }, stats?: { tags?: string | null, [key: string]: unknown } | null, progress?: { currentPage?: number | null, status?: string | null, isFavorite?: boolean | null, collection?: string | null, updatedAt?: string | null } | null }) => ({
+    const data = rows.map((r: { book: { id: number, [key: string]: unknown }, stats?: { tags?: string | null, [key: string]: unknown } | null }) => ({
       ...r.book,
       stats: r.stats ? { ...r.stats, tags: JSON.parse(r.stats.tags || '[]') } : null,
-      currentPage: r.progress?.currentPage ?? null,
-      status: r.progress?.status ?? 'reading',
-      isFavorite: r.progress?.isFavorite ?? false,
-      collection: r.progress?.collection ?? null,
-      progressUpdatedAt: r.progress?.updatedAt ?? null,
+      currentPage: null,
+      status: 'reading',
+      isFavorite: false,
+      collection: null,
+      progressUpdatedAt: null,
       analysesCount: countMap.get(r.book.id) || 0,
     }))
 
@@ -158,7 +161,7 @@ export class BookService {
     if (book.userId !== userId && !book.isPublic)
       throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
 
-    const metadataKeys = ['title', 'author', 'coverUrl', 'language', 'series', 'seriesNumber', 'createdAt', 'isPublic', 'publicStatus', 'textDirection'] as const
+    const metadataKeys = ['title', 'author', 'language', 'series', 'seriesNumber', 'createdAt', 'publicStatus', 'textDirection'] as const
     const hasMetadataChanges = metadataKeys.some((key) => {
       if (body[key] === undefined)
         return false
@@ -177,25 +180,25 @@ export class BookService {
       const {
         title,
         author,
-        coverUrl,
         language,
         series,
         seriesNumber,
         createdAt,
-        isPublic,
         publicStatus,
         textDirection,
       } = body
 
+      if (publicStatus !== undefined && publicStatus !== 'private' && publicStatus !== 'pending') {
+        throw new AppError(403, ERROR_CODES.AUTH.FORBIDDEN, 'Only administrators can publish books')
+      }
+
       await this.bookRepo.updateBook(id, {
         title,
         author,
-        coverUrl,
         language: language ? normalizeLanguageCode(language) : undefined,
         series,
         seriesNumber,
         createdAt,
-        isPublic,
         publicStatus,
         textDirection,
         updatedAt: new Date().toISOString(),
@@ -218,18 +221,19 @@ export class BookService {
     if (!oldBook || oldBook.userId !== userId)
       throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied')
 
-    const buffer = await file.arrayBuffer()
-    const ext = path.extname(file.name).toLowerCase() || '.jpg'
-    const filename = `${Date.now()}_cover${ext}`
+    const { buffer, ext, contentType } = await sanitizeImageUpload(file, { maxWidth: 1200, maxHeight: 1800 })
+    const filename = `${Date.now()}_${crypto.randomUUID().slice(0, 8)}_cover${ext}`
 
-    await storageService.uploadFile(`covers/${filename}`, buffer, `image/${ext.slice(1)}`)
+    await storageService.uploadFile(`covers/${filename}`, buffer, contentType)
     const coverUrl = `/api/uploads/covers/${filename}`
 
     await this.bookRepo.updateCoverUrl(id, coverUrl)
 
     if (oldBook.coverUrl && oldBook.coverUrl.startsWith('/api/uploads/covers/')) {
-      const oldFile = oldBook.coverUrl.split('/').pop()!
-      await storageService.deleteFile(`covers/${oldFile}`)
+      const oldFile = oldBook.coverUrl.slice('/api/uploads/covers/'.length)
+
+      if (isSafePublicImageFilename(oldFile))
+        await storageService.deleteFile(`covers/${oldFile}`)
     }
 
     return { success: true, coverUrl }
@@ -274,8 +278,10 @@ export class BookService {
       }
 
       if (book.coverUrl && book.coverUrl.startsWith('/api/uploads/covers/')) {
-        const coverFilename = book.coverUrl.split('/').pop()!
-        await storageService.deleteFile(`covers/${coverFilename}`)
+        const coverFilename = book.coverUrl.slice('/api/uploads/covers/'.length)
+
+        if (isSafePublicImageFilename(coverFilename))
+          await storageService.deleteFile(`covers/${coverFilename}`)
       }
     }
     catch (err: unknown) {
@@ -333,44 +339,50 @@ export class BookService {
       let ocrBlocks = pageRow.ocrData ? JSON.parse(pageRow.ocrData) : null
 
       if (ocrBlocks === null && pageRow.imageUrl) {
-        try {
-          const cleanKey = pageRow.imageUrl.replace(/^\/?(api\/)?uploads\//i, '').replace(/^\//, '')
-          const fileData = await storageService.getFile(cleanKey)
+        const ocrFlightKey = `ocr:${bookId}:${pageNum}:${config.isCustom ? `u:${userId}` : 'shared'}`
+        ocrBlocks = await singleflight.do(ocrFlightKey, async () => {
+          try {
+            const cleanKey = pageRow.imageUrl.replace(/^\/?(api\/)?uploads\//i, '').replace(/^\//, '')
+            const fileData = await storageService.getFile(cleanKey)
 
-          if (!fileData)
-            throw new Error('File not found')
+            if (!fileData)
+              throw new Error('File not found')
 
-          const fileBuffer = Buffer.from(fileData.buffer)
-          let base64 = ''
+            const fileBuffer = Buffer.from(fileData.buffer)
+            let base64 = ''
 
-          const ext = path.extname(cleanKey).toLowerCase()
-          const isSupportedOCR = ['.jpg', '.jpeg', '.png', '.pdf'].includes(ext)
-          const isTooLarge = fileBuffer.byteLength > 9.5 * 1024 * 1024
+            const ext = path.extname(cleanKey).toLowerCase()
+            const isSupportedOCR = ['.jpg', '.jpeg', '.png', '.pdf'].includes(ext)
+            const isTooLarge = fileBuffer.byteLength > 9.5 * 1024 * 1024
 
-          if (!isSupportedOCR || isTooLarge) {
-            const optimizedBuffer = await sharp(fileBuffer)
-              .resize({ width: 3000, height: 4000, fit: 'inside', withoutEnlargement: true })
-              .jpeg({ quality: 80 })
-              .toBuffer()
-            base64 = optimizedBuffer.toString('base64')
+            if (!isSupportedOCR || isTooLarge) {
+              const optimizedBuffer = await sharp(fileBuffer)
+                .resize({ width: 3000, height: 4000, fit: 'inside', withoutEnlargement: true })
+                .jpeg({ quality: 80 })
+                .toBuffer()
+              base64 = optimizedBuffer.toString('base64')
+            }
+            else {
+              base64 = fileBuffer.toString('base64')
+            }
+
+            const recognized = await recognizeMangaPage(
+              userId,
+              base64,
+              bookLang,
+              book.textDirection || undefined,
+              config,
+            )
+            await this.bookRepo.updateMangaPageOcr(pageRow.id, JSON.stringify(recognized))
+
+            return recognized
           }
-          else {
-            base64 = fileBuffer.toString('base64')
-          }
+          catch (e: unknown) {
+            logger.error(e as Error, 'OCR Error:')
 
-          ocrBlocks = await recognizeMangaPage(
-            userId,
-            base64,
-            bookLang,
-            book.textDirection || undefined,
-            config,
-          )
-          await this.bookRepo.updateMangaPageOcr(pageRow.id, JSON.stringify(ocrBlocks))
-        }
-        catch (e: unknown) {
-          logger.error(e as Error, 'OCR Error:')
-          ocrBlocks = []
-        }
+            return []
+          }
+        })
       }
 
       if (ocrBlocks && ocrBlocks.length > 0) {
@@ -378,10 +390,7 @@ export class BookService {
         ocrBlocks = processedBlocks
       }
 
-      const rawImageUrl = pageRow.imageUrl || ''
-      const imagePath = rawImageUrl.startsWith('http://') || rawImageUrl.startsWith('https://') || rawImageUrl.startsWith('/')
-        ? rawImageUrl
-        : `/api/uploads/${rawImageUrl}`
+      const imagePath = `/api/books/${bookId}/page/${pageNum}/image`
 
       return {
         bookId,
@@ -403,7 +412,10 @@ export class BookService {
         const parsed = JSON.parse(decompressData(cached.data)) as PagePayload
         delete parsed.pageDictionary
 
-        return parsed
+        return {
+          ...parsed,
+          content: signBookAssetsInHtml(parsed.content, bookId),
+        }
       }
       catch { }
     }
@@ -430,7 +442,10 @@ export class BookService {
 
     await this.bookRepo.upsertNlpCache(bookId, pageNum, JSON.stringify(payload))
 
-    return payload
+    return {
+      ...payload,
+      content: signBookAssetsInHtml(payload.content, bookId),
+    }
   }
 
   async getPageDictionary(
@@ -497,7 +512,7 @@ export class BookService {
 
     const lang = normalizeLanguageCode(book.language || 'en')
     const entry = await dictionaryService.lookupSingleWord(
-      decodeURIComponent(word),
+      safeDecodeUriComponent(word),
       lang,
       targetLang,
       userId,

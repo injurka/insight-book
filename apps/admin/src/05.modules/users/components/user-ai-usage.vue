@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { AdminUserDetailedAnalytics } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitPanel } from '@injurka/insight-book-ui-kit'
 import { computed, ref } from 'vue'
-import KitPanel from '~/02.kit/organisms/kit-panel.vue'
 import { formatCost, formatTokens } from '~/03.domain/user'
 
 interface Props {

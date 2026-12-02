@@ -1,26 +1,22 @@
 <script setup lang="ts">
 import type { ProductEventCatalogItem, ProductEventCategory, ProductEventFeedItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitPagination, KitPanel, KitSelect, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
-import KitSkeleton from '~/02.kit/atoms/kit-skeleton.vue'
-import KitPagination from '~/02.kit/molecules/kit-pagination.vue'
-import KitSelect from '~/02.kit/molecules/kit-select.vue'
-import KitPanel from '~/02.kit/organisms/kit-panel.vue'
 import { EVENT_CATEGORY_META, formatEventMetaTags, formatRelativeTime } from '~/03.domain/user'
 
 interface Props {
   catalog: ProductEventCatalogItem[]
   selectedEventFilter?: string
 }
+type CategoryFilter = ProductEventCategory | 'all'
 
 const props = withDefaults(defineProps<Props>(), {
   selectedEventFilter: 'all',
 })
 
 const { admin } = useRepos()
-
-type CategoryFilter = ProductEventCategory | 'all'
 
 const items = ref<ProductEventFeedItem[]>([])
 const total = ref(0)
@@ -29,7 +25,6 @@ const limit = 25
 const category = ref<CategoryFilter>('all')
 const eventFilter = ref<string>(props.selectedEventFilter || 'all')
 const loading = ref(true)
-
 const categoryPills: Array<{ value: CategoryFilter, label: string }> = [
   { value: 'all', label: 'Все' },
   { value: 'reader', label: 'Читалка' },
@@ -43,8 +38,16 @@ const eventOptions = computed(() => [
   { value: 'all', label: 'Все события' },
   ...props.catalog.map(c => ({ value: c.name, label: c.label })),
 ])
-
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
+
+watch(() => props.selectedEventFilter, (val) => {
+  if (val && val !== eventFilter.value) {
+    eventFilter.value = val
+    category.value = 'all'
+    page.value = 1
+    load()
+  }
+})
 
 async function load() {
   loading.value = true
@@ -63,35 +66,25 @@ async function load() {
     loading.value = false
   }
 }
-
 function selectCategory(next: CategoryFilter) {
   category.value = next
   eventFilter.value = 'all'
   page.value = 1
   load()
 }
-
 function onEventChange(val: string) {
   eventFilter.value = val
+
   if (val !== 'all')
     category.value = 'all'
+
   page.value = 1
   load()
 }
-
 function onPageChange(p: number) {
   page.value = p
   load()
 }
-
-watch(() => props.selectedEventFilter, (val) => {
-  if (val && val !== eventFilter.value) {
-    eventFilter.value = val
-    category.value = 'all'
-    page.value = 1
-    load()
-  }
-})
 
 onMounted(() => load())
 </script>

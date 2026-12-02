@@ -131,44 +131,35 @@ export const databaseReady = (async () => {
   process.exit(1)
 })
 
-// ============================================================================
-// 3. БЕЗОПАСНОЕ ЗАВЕРШЕНИЕ РАБОТЫ
-// ============================================================================
-let isShuttingDown = false
-
-async function shutdown() {
-  if (isShuttingDown)
-    return
-
-  isShuttingDown = true
-
-  if (isMainThread)
-    logger.info('\n🛑 Shutting down server... Closing databases...')
-
+async function closeDatabase(connection: typeof client, url: string, label: string): Promise<void> {
   try {
-    const { terminatePool } = await import('../workers/worker-client')
-    terminatePool()
-    await new Promise(resolve => setTimeout(resolve, 50))
+    if (url.startsWith('file:')) {
+      const { rows } = await connection.execute('PRAGMA wal_checkpoint(TRUNCATE)')
 
-    if (DATABASE_URL.startsWith('file:')) {
-      await client.execute('PRAGMA wal_checkpoint(TRUNCATE);')
-      await client.execute('PRAGMA journal_mode = DELETE;')
+      if (Number(rows[0]?.busy) !== 0)
+        throw new Error(`SQLite WAL checkpoint did not complete for ${label}`)
+
+      const journal = await connection.execute('PRAGMA journal_mode = DELETE')
+
+      if (journal.rows[0]?.journal_mode !== 'delete')
+        throw new Error(`SQLite journal mode could not switch to DELETE for ${label}`)
     }
-
-    if (CATALOG_DATABASE_URL.startsWith('file:')) {
-      await catalogClient.execute('PRAGMA wal_checkpoint(TRUNCATE);')
-      await catalogClient.execute('PRAGMA journal_mode = DELETE;')
-    }
-
-    client.close()
-    catalogClient.close()
   }
-  catch { }
-
-  process.exit(0)
+  finally {
+    connection.close()
+  }
 }
 
-if (isMainThread) {
-  process.on('SIGINT', shutdown)
-  process.on('SIGTERM', shutdown)
+export async function closeDatabases(): Promise<boolean> {
+  const results = await Promise.allSettled([
+    closeDatabase(client, DATABASE_URL, 'main DB'),
+    closeDatabase(catalogClient, CATALOG_DATABASE_URL, 'catalog DB'),
+  ])
+
+  for (const result of results) {
+    if (result.status === 'rejected')
+      logger.error(result.reason, 'Failed to checkpoint or close a database')
+  }
+
+  return results.every(result => result.status === 'fulfilled')
 }

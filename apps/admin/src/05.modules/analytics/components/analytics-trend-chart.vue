@@ -5,7 +5,6 @@ import { computed, ref } from 'vue'
 import { formatDuration } from '~/03.domain/user'
 
 type TrendMetric = 'activeUsers' | 'activeSeconds' | 'actions'
-
 interface Props {
   points: AnalyticsDailyPoint[]
 }
@@ -14,34 +13,24 @@ const props = defineProps<Props>()
 
 const metric = ref<TrendMetric>('activeUsers')
 const hoveredIndex = ref<number | null>(null)
-
 const metricTabs: Array<{ value: TrendMetric, label: string }> = [
   { value: 'activeUsers', label: 'Активные юзеры' },
   { value: 'activeSeconds', label: 'Время на сайте' },
   { value: 'actions', label: 'Страницы и слова' },
 ]
 
-function getPointValue(p: AnalyticsDailyPoint, m: TrendMetric): number {
-  if (m === 'activeUsers')
-    return p.activeUsers
-  if (m === 'activeSeconds')
-    return p.activeSeconds
-
-  return p.pagesRead + p.wordsAdded + p.wordsReviewed
-}
-
 const maxValue = computed(() => {
   let max = 0
 
   for (const p of props.points) {
     const v = getPointValue(p, metric.value)
+
     if (v > max)
       max = v
   }
 
   return max
 })
-
 const bars = computed(() =>
   props.points.map((point, index) => {
     const val = getPointValue(point, metric.value)
@@ -53,22 +42,13 @@ const bars = computed(() =>
       value: val,
       heightPercent,
     }
-  }),
-)
-
+  }))
 const activePoint = computed(() => {
   if (hoveredIndex.value !== null && props.points[hoveredIndex.value])
     return props.points[hoveredIndex.value]
 
   return props.points.length ? props.points[props.points.length - 1] : null
 })
-
-function formatShortDate(dateStr: string): string {
-  const [, m, d] = dateStr.split('-')
-
-  return `${d}.${m}`
-}
-
 const axisLabels = computed(() => {
   const len = props.points.length
 
@@ -82,6 +62,21 @@ const axisLabels = computed(() => {
 
   return idxs.map(i => formatShortDate(props.points[i].date))
 })
+
+function getPointValue(p: AnalyticsDailyPoint, m: TrendMetric): number {
+  if (m === 'activeUsers')
+    return p.activeUsers
+
+  if (m === 'activeSeconds')
+    return p.activeSeconds
+
+  return p.pagesRead + p.wordsAdded + p.wordsReviewed
+}
+function formatShortDate(dateStr: string): string {
+  const [, m, d] = dateStr.split('-')
+
+  return `${d}.${m}`
+}
 </script>
 
 <template>

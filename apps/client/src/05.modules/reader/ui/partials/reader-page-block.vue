@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { PagePayload } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { computed, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
@@ -31,7 +31,19 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const settingsStore = useGlobalSettingsStore()
 const blockRef = useTemplateRef<HTMLElement>('blockRef')
-const { leftPaneContent, translatedPageContent, pageTranslationProgress, isPageTranslating } = useReaderContent(() => props.page)
+const leftPaneRef = useTemplateRef<HTMLElement>('leftPaneRef')
+const rightPaneRef = useTemplateRef<HTMLElement>('rightPaneRef')
+const {
+  leftPaneBaseHtml,
+  rightPaneBaseHtml,
+  pageTranslationProgress,
+  isPageTranslating,
+  translationMap,
+  patchPaneTranslations,
+} = useReaderContent(() => props.page)
+
+const baseRenderVersion = ref(0)
+const translationPatchVersion = ref(0)
 
 const contentLayoutStyle = computed(() => {
   const widthPercent = settingsStore.readerContentWidthPercent
@@ -43,18 +55,57 @@ const contentLayoutStyle = computed(() => {
   }
 })
 
+watch([leftPaneRef, leftPaneBaseHtml], ([el, html]) => {
+  if (!el)
+    return
+
+  mountSanitizedHtml(el, html)
+  baseRenderVersion.value++
+}, { immediate: true, flush: 'post' })
+watch([rightPaneRef, rightPaneBaseHtml, () => props.isParallelView], async ([el, html, isParallel]) => {
+  if (!isParallel)
+    return
+
+  await nextTick()
+  const target = el ?? rightPaneRef.value
+
+  if (!target)
+    return
+
+  mountSanitizedHtml(target, html)
+  baseRenderVersion.value++
+}, { immediate: true, flush: 'post' })
+watch([
+  translationMap,
+  () => settingsStore.parallelBlurTranslation,
+  () => settingsStore.parallelShowGrammar,
+], () => {
+  const patchedLeft = patchPaneTranslations(leftPaneRef.value)
+  const patchedRight = props.isParallelView ? patchPaneTranslations(rightPaneRef.value) : 0
+
+  if (patchedLeft > 0 || patchedRight > 0)
+    translationPatchVersion.value++
+}, { flush: 'post' })
+
+function mountSanitizedHtml(el: HTMLElement | null, sanitizedHtml: string): void {
+  if (!el)
+    return
+
+  el.innerHTML = sanitizedHtml
+  patchPaneTranslations(el)
+}
+
 useParallelAlignment(
   blockRef,
   () => props.isParallelView,
-  [leftPaneContent, translatedPageContent],
+  [baseRenderVersion, translationPatchVersion],
   () => [
     settingsStore.readerFontSize,
     settingsStore.readerLineHeight,
     settingsStore.readerFontFamily,
   ],
 )
-
-useQuoteHighlights(blockRef, [leftPaneContent, translatedPageContent], () => props.page.pageNum)
+useQuoteHighlights(blockRef, [baseRenderVersion], () => props.page.pageNum)
 </script>
 
 <template>
@@ -94,6 +145,7 @@ useQuoteHighlights(blockRef, [leftPaneContent, translatedPageContent], () => pro
 
     <div class="reader-content-layout" :class="{ 'is-parallel': isParallelView }" :style="contentLayoutStyle">
       <div
+        ref="leftPaneRef"
         class="reader-content left-pane js-tooltip-selectable"
         :style="{
           fontSize: `${settingsStore.readerFontSize}rem`,
@@ -109,7 +161,6 @@ useQuoteHighlights(blockRef, [leftPaneContent, translatedPageContent], () => pro
         @mouseleave="emit('pointerUp', $event)"
         @pointerover="emit('sentenceHover', $event)"
         @pointerout="emit('sentenceOut', $event)"
-        v-html="leftPaneContent"
       />
 
       <div
@@ -122,6 +173,7 @@ useQuoteHighlights(blockRef, [leftPaneContent, translatedPageContent], () => pro
         }"
       >
         <div
+          ref="rightPaneRef"
           class="translated-content-wrapper"
           @click="emit('wordClick', $event)"
           @mousedown="emit('pointerDown', $event)"
@@ -132,7 +184,6 @@ useQuoteHighlights(blockRef, [leftPaneContent, translatedPageContent], () => pro
           @mouseleave="emit('pointerUp', $event)"
           @pointerover="emit('sentenceHover', $event)"
           @pointerout="emit('sentenceOut', $event)"
-          v-html="translatedPageContent"
         />
       </div>
     </div>

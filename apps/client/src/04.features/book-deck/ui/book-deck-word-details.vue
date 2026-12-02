@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { BookDeckWord } from '~/01.shared/types/schemas/book-deck.schema'
 import { isWordContentComplete, missingWordContentFields } from '@injurka/insight-book-language-utils'
-import DOMPurify from 'dompurify'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 
 interface Props { entry: BookDeckWord, busy: boolean, offline: boolean, showGenerate: boolean, current: string }
@@ -27,12 +27,6 @@ const forms = computed(() => {
     return true
   })
 })
-function formatContent(content: string) {
-  return DOMPurify.sanitize(content, {
-    ALLOWED_TAGS: ['b', 'strong', 'i', 'em', 'br', 'p', 'ul', 'ol', 'li', 'code', 'span'],
-    ALLOWED_ATTR: [],
-  })
-}
 </script>
 
 <template>
@@ -56,7 +50,7 @@ function formatContent(content: string) {
           </p>
           <span v-if="entry.content?.difficulty" class="difficulty-badge">{{ t('dictionary.difficulty') }}: <strong>{{ entry.content.difficulty }}</strong></span>
         </div>
-        <div v-if="entry.content?.translation" class="translation" v-html="formatContent(entry.content.translation)" />
+        <KitSafeHtml v-if="entry.content?.translation" class="translation" :html="entry.content.translation" />
         <p v-else class="translation">
           {{ t('bookDeck.noTranslation') }}
         </p>
@@ -75,10 +69,10 @@ function formatContent(content: string) {
       </section>
       <section v-if="entry.content?.grammarNote || entry.content?.vocabularyNote" class="notes-section">
         <div v-if="entry.content.grammarNote" class="note-block">
-          <h4>{{ t('dictionary.grammar') }}</h4><div class="formatted-content" v-html="formatContent(entry.content.grammarNote)" />
+          <h4>{{ t('dictionary.grammar') }}</h4><KitSafeHtml class="formatted-content" :html="entry.content.grammarNote" />
         </div>
         <div v-if="entry.content.vocabularyNote" class="note-block">
-          <h4>{{ t('dictionary.vocabulary') }}</h4><div class="formatted-content" v-html="formatContent(entry.content.vocabularyNote)" />
+          <h4>{{ t('dictionary.vocabulary') }}</h4><KitSafeHtml class="formatted-content" :html="entry.content.vocabularyNote" />
         </div>
       </section>
     </div>

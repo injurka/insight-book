@@ -1,73 +1,33 @@
+import type { PlainTextSentence } from '../services/nlp.service'
 import { Elysia, t } from 'elysia'
-import { tokenizeText } from '../services/lexical/tokenizers'
-import { splitIntoSentences } from '../services/sentence-splitter'
+import { authPlugin } from '../utils/auth'
 import { handleElysiaError } from '../utils/errors'
-import { normalizeLanguageCode } from '../utils/helpers'
+import { createRateLimiter, getClientIp } from '../utils/rate-limit'
+import { runWorkerTask } from '../workers/worker-client'
+
+const nlpTokenizeLimiter = createRateLimiter(60, 60_000)
 
 export const nlpController = new Elysia({ prefix: '/api/nlp' })
+  .use(authPlugin)
   .onError(handleElysiaError)
-  .post('/tokenize', async ({ body }) => {
-    const { text, language, baseSentId = 0 } = body as {
-      text: string
-      language: string
-      baseSentId?: number
-    }
+  .post('/tokenize', async ({ userId, body, request }) => {
+    nlpTokenizeLimiter(`nlp-tokenize:${userId}:${getClientIp(request)}`)
+
+    const { text, language, baseSentId = 0 } = body
 
     if (!text || !text.trim()) {
       return { sentences: [] }
     }
 
-    const lang = normalizeLanguageCode(language)
-    const rawSentences = splitIntoSentences(text, lang)
-    const isCjk = ['zh', 'ja'].includes(lang)
-
-    const sentences = []
-    let currentSentId = baseSentId
-
-    for (const raw of rawSentences) {
-      const trimmed = raw.trim()
-
-      if (!trimmed)
-        continue
-
-      const tokens = await tokenizeText(raw, lang)
-      const finalTokens = []
-      let wordIdx = 0
-
-      for (const t of tokens) {
-        if (/^\s+$/.test(t.word)) {
-          if (finalTokens.length > 0 && !isCjk) {
-            finalTokens[finalTokens.length - 1].spacingClass = 'add-space'
-          }
-
-          continue
-        }
-
-        const trimmedWord = t.word.trim()
-        const hadTrailingSpace = /\s$/.test(t.word)
-        const isWord = /[\p{L}\p{N}]/u.test(trimmedWord)
-
-        finalTokens.push({
-          word: trimmedWord,
-          pos: t.pos,
-          tokenIdx: isWord ? wordIdx++ : 0,
-          isPunct: !isWord,
-          spacingClass: (!isCjk && hadTrailingSpace) ? 'add-space' : '',
-        })
-      }
-
-      sentences.push({
-        sentId: currentSentId++,
-        rawSent: trimmed,
-        tokens: finalTokens,
-      })
-    }
-
-    return { sentences }
+    return await runWorkerTask<{ sentences: PlainTextSentence[] }>('tokenizePlainText', {
+      text,
+      language,
+      baseSentId,
+    })
   }, {
     body: t.Object({
-      text: t.String(),
-      language: t.String(),
+      text: t.String({ maxLength: 20_000 }),
+      language: t.String({ minLength: 1, maxLength: 32 }),
       baseSentId: t.Optional(t.Number()),
     }),
   })

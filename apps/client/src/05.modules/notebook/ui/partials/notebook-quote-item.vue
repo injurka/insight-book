@@ -3,6 +3,7 @@ import type { Book, Highlight } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { PronunciationCheck } from '~/04.features/pronunciation-check'
@@ -41,9 +42,15 @@ const { t } = useI18n()
     <div class="highlight-body">
       <div class="quote-content">
         <p class="highlight-text">
-          “<span v-html="highlightTextQuery(highlight.text, searchQuery)" />”
+          “<KitSafeHtml tag="span" mode="inline" :html="highlightTextQuery(highlight.text, searchQuery)" />”
         </p>
-        <p v-if="highlight.translation" class="highlight-translation" v-html="highlightTextQuery(highlight.translation, searchQuery)" />
+        <KitSafeHtml
+          v-if="highlight.translation"
+          tag="p"
+          class="highlight-translation"
+          mode="inline"
+          :html="highlightTextQuery(highlight.translation, searchQuery)"
+        />
       </div>
 
       <div v-if="highlight.note" class="highlight-note">

@@ -105,7 +105,7 @@ async function generateAndCacheTts(
     audioBuffer = await tryGenerate(primaryModel, voice, isPrimaryGemini)
   }
   catch (error: unknown) {
-    if ((error as Error).name === 'AbortError')
+    if ((error as Error).name === 'AbortError' || (error as Error).name === 'TimeoutError')
       throw error
 
     logger.warn(`[TTS] Primary model (${primaryModel}) failed for text: "${normalizedText.substring(0, 20)}". Error: ${(error as Error).message}`)
@@ -121,7 +121,7 @@ async function generateAndCacheTts(
         usedVoice = fallbackVoice
       }
       catch (fallbackError: unknown) {
-        if ((fallbackError as Error).name === 'AbortError')
+        if ((fallbackError as Error).name === 'AbortError' || (fallbackError as Error).name === 'TimeoutError')
           throw fallbackError
 
         logger.error(`[TTS] Fallback model (${fallbackModel}) also failed.`)
@@ -451,7 +451,7 @@ Output STRICT JSON ONLY. Never use backticks for strings.
     if (!(err instanceof Error))
       return
 
-    if (err.name === 'AbortError')
+    if (err.name === 'AbortError' || err.name === 'TimeoutError')
       return
 
     logger.error(err, '[Audio Service] Pronunciation Check Failed:')
@@ -467,6 +467,9 @@ export async function transcribeAudio(
 ): Promise<{ text: string }> {
   if (!config.url)
     throw new AppError(500, ERROR_CODES.TTS.NOT_CONFIGURED, 'LLM/STT API not configured')
+
+  if (audioFile.size > 20 * 1024 * 1024)
+    throw new AppError(413, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'Audio file exceeds maximum size of 20 MB')
 
   const arrayBuffer = await audioFile.arrayBuffer()
   const audioBuffer = Buffer.from(arrayBuffer)
@@ -551,10 +554,10 @@ export async function transcribeAudio(
     return { text: heardText }
   }
   catch (err: unknown) {
-    if (err instanceof Error && err.name === 'AbortError')
+    if (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError'))
       return { text: '' }
 
     logger.error(err, '[Audio Service] STT Transcription Failed:')
-    throw new AppError(500, ERROR_CODES.TTS.GENERATION_FAILED, err instanceof Error ? err.message : 'Transcription failed')
+    throw new AppError(500, ERROR_CODES.TTS.GENERATION_FAILED, 'Transcription failed')
   }
 }

@@ -8,6 +8,7 @@ import { useToast } from '~/01.shared/composables/use-toast'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitTabs } from '~/02.kit/molecules/kit-tabs/ui'
@@ -329,7 +330,7 @@ onMounted(() => {
                         <span class="w-text">{{ w.word }}</span>
                         <span v-if="w.transcription" class="w-tr">{{ w.transcription }}</span>
                       </div>
-                      <div class="w-trans" v-html="w.translation" />
+                      <KitSafeHtml class="w-trans" :html="w.translation" />
                     </div>
                   </div>
                 </KitScrollArea>

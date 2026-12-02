@@ -1,32 +1,10 @@
+import { QuizGenerateRequestSchema, QuizSubmitRequestSchema } from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
-import jwt from 'jsonwebtoken'
-import { AUTH_MODE, JWT_SECRET } from '../config'
-import { ERROR_CODES } from '../constants/error-codes'
 import { quizService } from '../services/quiz.service'
 import { userEventService } from '../services/user-event.service'
-import { AppError, handleElysiaError } from '../utils/errors'
+import { authPlugin } from '../utils/auth'
+import { handleElysiaError } from '../utils/errors'
 import { extractLlmConfig, normalizeLanguageCode } from '../utils/helpers'
-
-const authPlugin = new Elysia().derive({ as: 'scoped' }, ({ headers }) => {
-  if (AUTH_MODE === 'single')
-    return { userId: 1 }
-
-  const authHeader = headers.authorization
-
-  if (!authHeader || !authHeader.startsWith('Bearer '))
-    throw new AppError(401, ERROR_CODES.AUTH.UNAUTHORIZED, 'Unauthorized')
-
-  const token = authHeader.split(' ')[1]
-
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: number }
-
-    return { userId: decoded.userId }
-  }
-  catch {
-    throw new AppError(401, ERROR_CODES.AUTH.INVALID_TOKEN, 'Invalid token')
-  }
-})
 
 export const quizRouter = new Elysia({ prefix: '/api/quiz' })
   .use(authPlugin)
@@ -51,10 +29,7 @@ export const quizRouter = new Elysia({ prefix: '/api/quiz' })
       config,
     )
   }, {
-    body: t.Object({
-      language: t.String(),
-      levelValue: t.String(),
-    }),
+    body: QuizGenerateRequestSchema,
     query: t.Object({ targetLang: t.Optional(t.String()) }),
   })
   .post('/submit', async ({ userId, body }) => {
@@ -75,9 +50,5 @@ export const quizRouter = new Elysia({ prefix: '/api/quiz' })
 
     return result
   }, {
-    body: t.Object({
-      language: t.String(),
-      levelValue: t.String(),
-      score: t.Number(),
-    }),
+    body: QuizSubmitRequestSchema,
   })

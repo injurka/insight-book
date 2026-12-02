@@ -1,0 +1,644 @@
+import type {
+  BookProgressPayload,
+  DictionaryRemovePayload,
+  DictionaryReviewPayload,
+  DictionaryUpsertPayload,
+  HighlightCreatePayload,
+  HighlightDeletePayload,
+  HighlightUpdatePayload,
+  OutboxMutationPayload,
+  OutboxMutationRecord,
+  OutboxMutationType,
+} from './offline-db'
+import type { Book, Highlight, UserDictItem } from '~/01.shared/types/models'
+import { ref } from 'vue'
+import { applyAcl } from '~/01.shared/lib/acl'
+import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
+import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
+import { HighlightSchema } from '~/01.shared/types/schemas/highlight.schema'
+import { api } from './api.service'
+import { cloneForStorage, offlineDb } from './offline-db'
+import { getCacheScope, offlineService } from './offline.service'
+
+const MAX_OUTBOX_ATTEMPTS = 5
+const BASE_RETRY_DELAY_MS = 2000
+const MAX_RETRY_DELAY_MS = 5 * 60 * 1000
+
+export type OutboxSyncedDomain = 'books' | 'dictionary' | 'highlights'
+
+export interface OutboxFlushResult {
+  synced: number
+  failed: number
+  remaining: number
+  touchedDomains: OutboxSyncedDomain[]
+}
+
+export interface OutboxHandlers {
+  onSynced?: (result: OutboxFlushResult) => void
+}
+
+let outboxHandlers: OutboxHandlers = {}
+let activeFlushPromise: Promise<OutboxFlushResult> | null = null
+let retryTimer: ReturnType<typeof setTimeout> | undefined
+
+export const pendingOutboxCount = ref(0)
+export const isOutboxSyncing = ref(false)
+
+export function configureOutboxService(handlers: OutboxHandlers): void {
+  outboxHandlers = { ...outboxHandlers, ...handlers }
+}
+
+function getHttpStatus(error: unknown): number | null {
+  if (!error || typeof error !== 'object')
+    return null
+
+  const errObj = error as { status?: unknown, statusCode?: unknown, response?: { status?: unknown } }
+  const candidate = errObj.status ?? errObj.statusCode ?? errObj.response?.status
+
+  return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : null
+}
+
+function domainForMutation(type: OutboxMutationType): OutboxSyncedDomain {
+  if (type === 'book.progress')
+    return 'books'
+
+  if (type.startsWith('highlights.'))
+    return 'highlights'
+
+  return 'dictionary'
+}
+
+async function refreshPendingCountForScope(scope: string | null): Promise<number> {
+  if (!scope) {
+    pendingOutboxCount.value = 0
+
+    return 0
+  }
+
+  try {
+    const count = await offlineDb.outboxMutations
+      .where('[scope+status]')
+      .equals([scope, 'pending'])
+      .count()
+    pendingOutboxCount.value = count
+
+    return count
+  }
+  catch {
+    return pendingOutboxCount.value
+  }
+}
+
+async function upsertCoalescedMutation(
+  scope: string,
+  type: OutboxMutationType,
+  dedupeKey: string,
+  payload: OutboxMutationPayload,
+): Promise<void> {
+  const now = Date.now()
+  const existing = await offlineDb.outboxMutations
+    .where('[scope+dedupeKey]')
+    .equals([scope, dedupeKey])
+    .filter(item => item.status === 'pending')
+    .first()
+
+  if (existing?.id !== undefined) {
+    await offlineDb.outboxMutations.update(existing.id, {
+      payload: cloneForStorage(payload),
+      updatedAt: now,
+      nextRetryAt: 0,
+      attempts: 0,
+      revision: (existing.revision ?? 0) + 1,
+    })
+  }
+  else {
+    await offlineDb.outboxMutations.add({
+      scope,
+      type,
+      dedupeKey,
+      payload: cloneForStorage(payload),
+      status: 'pending',
+      attempts: 0,
+      nextRetryAt: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  }
+
+  await refreshPendingCountForScope(scope)
+}
+
+async function deletePendingByDedupeKey(scope: string, dedupeKey: string): Promise<number> {
+  const count = await offlineDb.outboxMutations
+    .where('[scope+dedupeKey]')
+    .equals([scope, dedupeKey])
+    .filter(item => item.status === 'pending')
+    .delete()
+
+  if (count > 0)
+    await refreshPendingCountForScope(scope)
+
+  return count
+}
+
+async function reconcileCreatedHighlightInCache(
+  bookId: number,
+  tempId: number,
+  created: Highlight,
+  edits?: HighlightCreatePayload['data'],
+): Promise<void> {
+  const cached = await offlineService.getHighlights(bookId)
+
+  if (!cached)
+    return
+
+  const highlight = edits
+    ? {
+        ...created,
+        color: edits.color,
+        note: edits.note === undefined ? created.note : edits.note,
+        translation: edits.translation === undefined ? created.translation : edits.translation,
+      }
+    : created
+  const updated = cached.map(item => item.id === tempId ? highlight : item)
+
+  if (!updated.some(item => item.id === created.id))
+    updated.push(highlight)
+
+  await offlineService.saveHighlights(bookId, updated).catch(() => {})
+}
+
+function matchingRevision(record: OutboxMutationRecord) {
+  return offlineDb.outboxMutations.where('id').equals(record.id!).filter(current => current.status === 'pending' && current.revision === record.revision)
+}
+
+async function completeHighlightCreation(record: OutboxMutationRecord, payload: HighlightCreatePayload, created: Highlight): Promise<void> {
+  const followup = await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
+    const current = await offlineDb.outboxMutations.get(record.id!)
+
+    if (current && current.revision === record.revision) {
+      await offlineDb.outboxMutations.delete(record.id!)
+
+      return { deleted: false }
+    }
+
+    if (!current) {
+      const now = Date.now()
+      await offlineDb.outboxMutations.add({
+        scope: record.scope,
+        type: 'highlights.delete',
+        dedupeKey: `highlights.delete:${created.id}`,
+        payload: { id: created.id },
+        status: 'pending',
+        attempts: 0,
+        nextRetryAt: 0,
+        createdAt: now,
+        updatedAt: now,
+      })
+
+      return { deleted: true }
+    }
+
+    const { data: edits } = current.payload as HighlightCreatePayload
+    await offlineDb.outboxMutations.update(record.id!, {
+      type: 'highlights.update',
+      dedupeKey: `highlights.update:${created.id}`,
+      payload: {
+        id: created.id,
+        data: { color: edits.color, note: edits.note, translation: edits.translation },
+      },
+      attempts: 0,
+      nextRetryAt: 0,
+      revision: (current.revision ?? 0) + 1,
+    })
+
+    return { deleted: false, edits }
+  })
+
+  if (!followup.deleted && getCacheScope() === record.scope) {
+    await reconcileCreatedHighlightInCache(
+      payload.data.bookId,
+      payload.tempId,
+      created,
+      followup.edits,
+    ).catch(() => {})
+  }
+}
+
+async function executeOutboxRecord(record: OutboxMutationRecord): Promise<void> {
+  switch (record.type) {
+    case 'book.progress': {
+      const payload = record.payload as BookProgressPayload
+      await api.books.updateInfo(payload.bookId, payload.data)
+
+      return
+    }
+    case 'dictionary.submitReview': {
+      const payload = record.payload as DictionaryReviewPayload
+      await api.dictionary.submitReview(payload.wordId, payload.grade)
+      await offlineService.invalidateDictionaryCache().catch(() => {})
+
+      return
+    }
+    case 'dictionary.upsert': {
+      const payload = record.payload as DictionaryUpsertPayload
+      await api.dictionary.upsert(payload.item)
+      await offlineService.invalidateDictionaryCache().catch(() => {})
+
+      return
+    }
+    case 'dictionary.remove': {
+      const payload = record.payload as DictionaryRemovePayload
+      await api.dictionary.remove(payload.word, payload.language)
+      await offlineService.invalidateDictionaryCache().catch(() => {})
+
+      return
+    }
+    case 'highlights.create': {
+      const payload = record.payload as HighlightCreatePayload
+      const raw = await api.highlights.create(payload.data)
+      const created = applyAcl(HighlightSchema, raw, 'outbox.highlights.create()')
+      await completeHighlightCreation(record, payload, created)
+
+      return
+    }
+    case 'highlights.update': {
+      const payload = record.payload as HighlightUpdatePayload
+      await api.highlights.update(payload.id, payload.data)
+
+      return
+    }
+    case 'highlights.delete': {
+      const payload = record.payload as HighlightDeletePayload
+      await api.highlights.delete(payload.id)
+    }
+  }
+}
+
+function isIgnorableMissingResourceError(record: OutboxMutationRecord, error: unknown): boolean {
+  const status = getHttpStatus(error)
+
+  return status === 404 && (record.type === 'highlights.delete' || record.type === 'dictionary.remove')
+}
+
+async function handleExecutionError(record: OutboxMutationRecord, error: unknown): Promise<'stop' | 'continue'> {
+  if (record.id === undefined)
+    return 'continue'
+
+  if (isIgnorableMissingResourceError(record, error)) {
+    await matchingRevision(record).delete()
+
+    return 'continue'
+  }
+
+  const nextAttempts = record.attempts + 1
+  const errorMessage = error instanceof Error ? error.message : String(error)
+
+  if (canUseOfflineFallback(error) && nextAttempts < MAX_OUTBOX_ATTEMPTS) {
+    const delay = Math.min(MAX_RETRY_DELAY_MS, BASE_RETRY_DELAY_MS * 2 ** (nextAttempts - 1))
+    const changed = await matchingRevision(record).modify({
+      attempts: nextAttempts,
+      nextRetryAt: Date.now() + delay,
+      lastError: errorMessage,
+      updatedAt: Date.now(),
+    })
+
+    return changed ? 'stop' : 'continue'
+  }
+
+  await matchingRevision(record).modify({
+    status: 'failed',
+    attempts: nextAttempts,
+    lastError: errorMessage,
+    updatedAt: Date.now(),
+  })
+
+  return 'continue'
+}
+
+async function processOutboxRecord(record: OutboxMutationRecord, touched: Set<OutboxSyncedDomain>): Promise<'synced' | 'dropped' | 'failed' | 'stop'> {
+  try {
+    await executeOutboxRecord(record)
+
+    if (record.id !== undefined && record.type !== 'highlights.create')
+      await matchingRevision(record).delete()
+
+    touched.add(domainForMutation(record.type))
+
+    return 'synced'
+  }
+  catch (err) {
+    const action = await handleExecutionError(record, err)
+
+    if (action === 'stop')
+      return 'stop'
+
+    return isIgnorableMissingResourceError(record, err) ? 'dropped' : 'failed'
+  }
+}
+
+async function canProcessRecord(record: OutboxMutationRecord, now: number): Promise<boolean> {
+  if (
+    isEffectivelyOffline()
+    || getCacheScope() !== record.scope
+    || record.nextRetryAt > now
+    || record.id === undefined
+  ) {
+    return false
+  }
+
+  const isCurrent = await matchingRevision(record).count()
+
+  return isCurrent > 0 && getCacheScope() === record.scope && !isEffectivelyOffline()
+}
+
+async function runFlush(scope: string): Promise<OutboxFlushResult> {
+  isOutboxSyncing.value = true
+  const touched = new Set<OutboxSyncedDomain>()
+  let synced = 0
+  let failed = 0
+
+  try {
+    const now = Date.now()
+    const rows = await offlineDb.outboxMutations
+      .where('[scope+status]')
+      .equals([scope, 'pending'])
+      .sortBy('createdAt')
+
+    for (const record of rows) {
+      if (!await canProcessRecord(record, now))
+        break
+
+      const outcome = await processOutboxRecord(record, touched)
+
+      if (outcome === 'stop')
+        break
+
+      if (outcome === 'synced')
+        synced++
+      else if (outcome === 'failed')
+        failed++
+    }
+  }
+  finally {
+    isOutboxSyncing.value = false
+  }
+
+  const remaining = await refreshPendingCountForScope(getCacheScope())
+  const result: OutboxFlushResult = {
+    synced,
+    failed,
+    remaining,
+    touchedDomains: [...touched],
+  }
+
+  if (synced > 0)
+    outboxHandlers.onSynced?.(result)
+
+  return result
+}
+
+function clearRetryTimer(): void {
+  clearTimeout(retryTimer)
+  retryTimer = undefined
+}
+
+async function scheduleNextFlush(scope: string, flush: () => Promise<OutboxFlushResult>): Promise<void> {
+  if (getCacheScope() !== scope || isEffectivelyOffline())
+    return
+
+  const rows = await offlineDb.outboxMutations
+    .where('[scope+status]')
+    .equals([scope, 'pending'])
+    .sortBy('createdAt')
+  const next = rows[0]
+
+  if (!next || getCacheScope() !== scope || isEffectivelyOffline())
+    return
+
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined
+
+    if (getCacheScope() === scope)
+      void flush().catch(() => {})
+  }, Math.max(0, next.nextRetryAt - Date.now()))
+}
+
+async function flush(): Promise<OutboxFlushResult> {
+  const scope = getCacheScope()
+
+  if (!scope || isEffectivelyOffline()) {
+    const remaining = await refreshPendingCountForScope(scope)
+
+    return { synced: 0, failed: 0, remaining, touchedDomains: [] }
+  }
+
+  if (activeFlushPromise)
+    return activeFlushPromise
+
+  clearRetryTimer()
+  activeFlushPromise = runFlush(scope).then(async (result) => {
+    await scheduleNextFlush(scope, flush)
+
+    return result
+  }).finally(() => {
+    activeFlushPromise = null
+  })
+
+  return activeFlushPromise
+}
+
+export const outboxService = {
+  pendingCount: pendingOutboxCount,
+  isSyncing: isOutboxSyncing,
+
+  async refreshPendingCount(): Promise<number> {
+    return refreshPendingCountForScope(getCacheScope())
+  },
+
+  resetRuntimeState(): void {
+    clearRetryTimer()
+    pendingOutboxCount.value = 0
+    isOutboxSyncing.value = false
+  },
+
+  async enqueueBookProgress(bookId: number, data: Partial<Book>): Promise<void> {
+    const scope = getCacheScope()
+
+    if (!scope)
+      return
+
+    await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
+      const dedupeKey = `book.progress:${bookId}`
+      const existing = await offlineDb.outboxMutations
+        .where('[scope+dedupeKey]')
+        .equals([scope, dedupeKey])
+        .filter(item => item.status === 'pending')
+        .first()
+
+      const prevData = existing ? (existing.payload as BookProgressPayload).data : {}
+      const merged: BookProgressPayload = {
+        bookId,
+        data: { ...prevData, ...data },
+      }
+
+      await upsertCoalescedMutation(
+        scope,
+        'book.progress',
+        dedupeKey,
+        merged,
+      )
+    })
+  },
+
+  async enqueueDictionaryReview(wordId: number, grade: number): Promise<void> {
+    const scope = getCacheScope()
+
+    if (!scope)
+      return
+
+    const now = Date.now()
+    const payload: DictionaryReviewPayload = { wordId, grade }
+
+    await offlineDb.outboxMutations.add({
+      scope,
+      type: 'dictionary.submitReview',
+      dedupeKey: `dictionary.review:${wordId}:${now}:${Math.random().toString(36).slice(2, 7)}`,
+      payload,
+      status: 'pending',
+      attempts: 0,
+      nextRetryAt: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+
+    await refreshPendingCountForScope(scope)
+  },
+
+  async enqueueDictionaryUpsert(item: Partial<UserDictItem>): Promise<void> {
+    const scope = getCacheScope()
+
+    if (!scope)
+      return
+
+    const lang = (item.language || 'en').toLowerCase()
+    const wordKey = (item.word || '').trim().toLowerCase()
+    await deletePendingByDedupeKey(scope, `dictionary.remove:${lang}:${wordKey}`)
+
+    const payload: DictionaryUpsertPayload = { item }
+    await upsertCoalescedMutation(
+      scope,
+      'dictionary.upsert',
+      `dictionary.upsert:${lang}:${wordKey}`,
+      payload,
+    )
+  },
+
+  async enqueueDictionaryRemove(word: string, language: string): Promise<void> {
+    const scope = getCacheScope()
+
+    if (!scope)
+      return
+
+    const lang = language.toLowerCase()
+    const wordKey = word.trim().toLowerCase()
+    await deletePendingByDedupeKey(scope, `dictionary.upsert:${lang}:${wordKey}`)
+
+    const payload: DictionaryRemovePayload = { word, language }
+    await upsertCoalescedMutation(
+      scope,
+      'dictionary.remove',
+      `dictionary.remove:${lang}:${wordKey}`,
+      payload,
+    )
+  },
+
+  async enqueueHighlightCreate(tempId: number, data: HighlightCreatePayload['data']): Promise<void> {
+    const scope = getCacheScope()
+
+    if (!scope)
+      return
+
+    const payload: HighlightCreatePayload = { tempId, data }
+    await upsertCoalescedMutation(
+      scope,
+      'highlights.create',
+      `highlights.create:${tempId}`,
+      payload,
+    )
+  },
+
+  async enqueueHighlightUpdate(id: number, data: Partial<Highlight>): Promise<void> {
+    const scope = getCacheScope()
+
+    if (!scope)
+      return
+
+    if (id < 0) {
+      const existingCreate = await offlineDb.outboxMutations
+        .where('[scope+dedupeKey]')
+        .equals([scope, `highlights.create:${id}`])
+        .filter(item => item.status === 'pending')
+        .first()
+
+      if (existingCreate?.id !== undefined) {
+        const prev = existingCreate.payload as HighlightCreatePayload
+        await offlineDb.outboxMutations.update(existingCreate.id, {
+          payload: cloneForStorage({
+            ...prev,
+            data: {
+              ...prev.data,
+              color: data.color ?? prev.data.color,
+              note: data.note !== undefined ? data.note : prev.data.note,
+              translation: data.translation !== undefined ? data.translation : prev.data.translation,
+            },
+          }),
+          updatedAt: Date.now(),
+          revision: (existingCreate.revision ?? 0) + 1,
+        })
+
+        return
+      }
+    }
+
+    const dedupeKey = `highlights.update:${id}`
+    const existing = await offlineDb.outboxMutations
+      .where('[scope+dedupeKey]')
+      .equals([scope, dedupeKey])
+      .filter(item => item.status === 'pending')
+      .first()
+    const prevData = existing ? (existing.payload as HighlightUpdatePayload).data : {}
+    const payload: HighlightUpdatePayload = { id, data: { ...prevData, ...data } }
+
+    await upsertCoalescedMutation(
+      scope,
+      'highlights.update',
+      dedupeKey,
+      payload,
+    )
+  },
+
+  async enqueueHighlightDelete(id: number): Promise<void> {
+    const scope = getCacheScope()
+
+    if (!scope)
+      return
+
+    if (id < 0) {
+      await deletePendingByDedupeKey(scope, `highlights.create:${id}`)
+
+      return
+    }
+
+    await deletePendingByDedupeKey(scope, `highlights.update:${id}`)
+    const payload: HighlightDeletePayload = { id }
+    await upsertCoalescedMutation(
+      scope,
+      'highlights.delete',
+      `highlights.delete:${id}`,
+      payload,
+    )
+  },
+
+  flush,
+}

@@ -5,14 +5,19 @@ import { createEmptyCard, FSRS, Rating, stateSchema } from 'ts-fsrs'
 import { ERROR_CODES } from '../constants/error-codes'
 import { db } from '../db'
 import { getDictionaryChatPrompt } from '../prompts'
+import { bookRepository } from '../repositories/book.repository'
 import { dictionaryRepository } from '../repositories/dictionary.repository'
 import { AppError } from '../utils/errors'
 import { normalizeLanguageCode } from '../utils/helpers'
 import { callLlmApi } from '../utils/llm-api'
 import { logger } from '../utils/logger'
 import { activityService } from './activity.service'
+import { checkTokenLimit } from './limits.service'
 import { generateWordAutoFill } from './llm.service'
 import { trackTokenUsage } from './token.service'
+
+const MAX_CSV_IMPORT_ROWS = 2000
+const MAX_CSV_AUTOFILL_WORDS = 100
 
 export class DictionaryService {
   constructor(private dictRepo: IDictionaryRepository = dictionaryRepository) { }
@@ -108,7 +113,7 @@ export class DictionaryService {
 
     if (mode === 'delete_all') {
       const wordsInDeck = await this.dictRepo.getWordsInDeck(deckId)
-      await this.dictRepo.deleteWords(wordsInDeck.map(w => w.id))
+      await this.dictRepo.deleteWords(wordsInDeck.map(w => w.id), userId)
     }
     else if (mode === 'delete_exclusive') {
       const wordsInDeck = await this.dictRepo.getWordsInDeck(deckId)
@@ -116,7 +121,7 @@ export class DictionaryService {
       const wordsWithOtherLinks = await this.dictRepo.getWordsWithOtherLinks(wordIds, deckId)
       const otherLinksSet = new Set(wordsWithOtherLinks.map(w => w.id))
       const wordsToDelete = wordIds.filter(id => !otherLinksSet.has(id))
-      await this.dictRepo.deleteWords(wordsToDelete)
+      await this.dictRepo.deleteWords(wordsToDelete, userId)
     }
 
     const res = await this.dictRepo.deleteDeck(deckId, userId)
@@ -190,11 +195,21 @@ export class DictionaryService {
     })
 
     if (item.contextSentence) {
+      let verifiedBookId: number | undefined
+
+      if (item.contextBookId) {
+        const book = await bookRepository.findFirstBook(item.contextBookId)
+
+        if (book && (book.userId === userId || book.isPublic)) {
+          verifiedBookId = book.id
+        }
+      }
+
       await this.dictRepo.upsertWordEncounter(
         userId,
         upserted.id,
         item.contextSentence,
-        item.contextBookId,
+        verifiedBookId,
       )
     }
 
@@ -381,6 +396,8 @@ export class DictionaryService {
     userPromptText?: string,
     config?: LlmConfig,
   ) {
+    await checkTokenLimit(userId)
+
     let systemPrompt = getDictionaryChatPrompt(uiLanguage)
 
     if (customPromptId) {
@@ -465,6 +482,10 @@ export class DictionaryService {
     autoFill?: boolean,
     config?: LlmConfig,
   ) {
+    if (rows.length > MAX_CSV_IMPORT_ROWS) {
+      throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, `CSV import exceeds maximum of ${MAX_CSV_IMPORT_ROWS} rows`)
+    }
+
     let targetDeckId = deckId
 
     if (newDeckName) {
@@ -475,6 +496,13 @@ export class DictionaryService {
         targetLang,
       )
       targetDeckId = newDeck.id
+    }
+    else if (targetDeckId !== undefined) {
+      const existingDeck = await this.dictRepo.getDeck(targetDeckId, userId)
+
+      if (!existingDeck) {
+        throw new AppError(404, ERROR_CODES.DICTIONARY.DECK_NOT_FOUND, 'Deck not found')
+      }
     }
 
     const wordsToFill: string[] = []
@@ -498,7 +526,7 @@ export class DictionaryService {
         language: normalizeLanguageCode(language || 'en'),
       }, userId, targetLang)
 
-      if (autoFill && !translation) {
+      if (autoFill && !translation && wordsToFill.length < MAX_CSV_AUTOFILL_WORDS) {
         wordsToFill.push(word)
       }
     }

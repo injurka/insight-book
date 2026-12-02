@@ -1,52 +1,97 @@
+import type { InjectionKey } from 'vue'
 import type { InsightBookPluginApiFacade, InsightBookPluginContext } from './types'
 
 export * from './types'
 
-let currentPluginContext: InsightBookPluginContext | null = null
-let currentPluginApi: InsightBookPluginApiFacade | null = null
+export const PluginContextInjectionKey: InjectionKey<InsightBookPluginContext> = Symbol('InsightBookPluginContext')
+
+const pluginContexts = new Map<string, InsightBookPluginContext>()
+const pluginApis = new Map<string, InsightBookPluginApiFacade>()
+
+let fallbackPluginContext: InsightBookPluginContext | null = null
+let fallbackPluginApi: InsightBookPluginApiFacade | null = null
 
 /**
- * Устанавливает активный контекст плагина.
- * Обычно вызывается внутри метода activate(ctx) плагина.
+ * Устанавливает контекст плагина в изолированный реестр по pluginId
+ * (с обратной совместимостью для вызовов без pluginId).
  */
-export function setPluginContext(ctx: InsightBookPluginContext): void {
-  currentPluginContext = ctx
+export function setPluginContext(ctx: InsightBookPluginContext, pluginId?: string): void {
+  const resolvedId = pluginId ?? ctx.pluginId
 
-  if (ctx.api) {
-    currentPluginApi = ctx.api
+  if (resolvedId) {
+    pluginContexts.set(resolvedId, ctx)
+
+    if (ctx.api)
+      pluginApis.set(resolvedId, ctx.api)
+  }
+
+  fallbackPluginContext = ctx
+
+  if (ctx.api)
+    fallbackPluginApi = ctx.api
+}
+
+/**
+ * Удаляет контекст и API-фасад плагина из реестра (вызывается при uninstall/deactivate).
+ */
+export function clearPluginContext(pluginId: string): void {
+  const removedContext = pluginContexts.get(pluginId)
+  const removedApi = pluginApis.get(pluginId)
+
+  pluginContexts.delete(pluginId)
+  pluginApis.delete(pluginId)
+
+  if (removedContext && fallbackPluginContext === removedContext) {
+    const remaining = [...pluginContexts.values()]
+    fallbackPluginContext = remaining.length > 0 ? remaining[remaining.length - 1] : null
+  }
+
+  if (removedApi && fallbackPluginApi === removedApi) {
+    const remainingApis = [...pluginApis.values()]
+    fallbackPluginApi = remainingApis.length > 0 ? remainingApis[remainingApis.length - 1] : null
   }
 }
 
 /**
- * Возвращает текущий активный контекст плагина (если установлен).
+ * Возвращает контекст конкретного плагина (или последний активный, если pluginId не указан).
  */
-export function getPluginContext(): InsightBookPluginContext | null {
-  return currentPluginContext
+export function getPluginContext(pluginId?: string): InsightBookPluginContext | null {
+  if (pluginId)
+    return pluginContexts.get(pluginId) ?? null
+
+  return fallbackPluginContext
 }
 
 /**
- * Устанавливает активный API фасад плагина.
+ * Устанавливает API фасад плагина.
  */
-export function setPluginApi(api: InsightBookPluginApiFacade): void {
-  currentPluginApi = api
+export function setPluginApi(api: InsightBookPluginApiFacade, pluginId?: string): void {
+  if (pluginId)
+    pluginApis.set(pluginId, api)
+
+  fallbackPluginApi = api
 }
 
 /**
- * Возвращает текущий активный API фасад плагина (если установлен).
+ * Возвращает API фасад конкретного плагина (или последний активный, если pluginId не указан).
  */
-export function getPluginApi(): InsightBookPluginApiFacade | null {
-  return currentPluginApi ?? currentPluginContext?.api ?? null
+export function getPluginApi(pluginId?: string): InsightBookPluginApiFacade | null {
+  if (pluginId)
+    return pluginApis.get(pluginId) ?? pluginContexts.get(pluginId)?.api ?? null
+
+  return fallbackPluginApi ?? fallbackPluginContext?.api ?? null
 }
 
 /**
  * Хук / геттер для получения API фасада в компонентах или логике плагина.
  * Выбрасывает ошибку, если API плагина ещё не был установлен.
  */
-export function usePluginApi(): InsightBookPluginApiFacade {
-  const api = getPluginApi()
+export function usePluginApi(pluginId?: string): InsightBookPluginApiFacade {
+  const api = getPluginApi(pluginId)
 
   if (!api) {
-    throw new Error('[insight-book-plugin] Plugin API is not initialized. Ensure setPluginContext(ctx) or setPluginApi(ctx.api) was called in activate(ctx).')
+    const scopeHint = pluginId ? ` for plugin "${pluginId}"` : ''
+    throw new Error(`[insight-book-plugin] Plugin API${scopeHint} is not initialized. Ensure setPluginContext(ctx) or setPluginApi(ctx.api) was called in activate(ctx).`)
   }
 
   return api
@@ -55,12 +100,28 @@ export function usePluginApi(): InsightBookPluginApiFacade {
 /**
  * Хук / геттер для получения контекста плагина.
  */
-export function usePluginContext(): InsightBookPluginContext {
-  const ctx = getPluginContext()
+export function usePluginContext(pluginId?: string): InsightBookPluginContext {
+  const ctx = getPluginContext(pluginId)
 
   if (!ctx) {
-    throw new Error('[insight-book-plugin] Plugin Context is not initialized. Ensure setPluginContext(ctx) was called in activate(ctx).')
+    const scopeHint = pluginId ? ` for plugin "${pluginId}"` : ''
+    throw new Error(`[insight-book-plugin] Plugin Context${scopeHint} is not initialized. Ensure setPluginContext(ctx) was called in activate(ctx).`)
   }
 
   return ctx
+}
+
+/**
+ * Создаёт изолированный scope-аксессор для конкретного плагина,
+ * исключая коллизии при одновременной активации нескольких MFE-плагинов.
+ */
+export function createPluginContextScope(pluginId: string) {
+  return {
+    setContext: (ctx: InsightBookPluginContext) => setPluginContext(ctx, pluginId),
+    clearContext: () => clearPluginContext(pluginId),
+    getContext: () => getPluginContext(pluginId),
+    getApi: () => getPluginApi(pluginId),
+    useContext: () => usePluginContext(pluginId),
+    useApi: () => usePluginApi(pluginId),
+  }
 }

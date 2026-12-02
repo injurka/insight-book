@@ -134,19 +134,36 @@ export const quizService = {
     levelValue: string,
     score: number,
   ) {
+    if (!Number.isFinite(score) || score < 0 || score > 100) {
+      throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'Score must be between 0 and 100')
+    }
+
+    const levelsList = this.getLevelsForLanguage(normalizedLang)
+    const currentIdx = levelsList.indexOf(levelValue)
+
+    if (currentIdx === -1) {
+      throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'Invalid quiz level for language')
+    }
+
+    const clampedScore = Math.round(score)
     let starsEarned = 0
-    const isPassed = score >= 80
+    const isPassed = clampedScore >= 80
 
     if (isPassed) {
-      if (score === 100)
+      if (clampedScore === 100)
         starsEarned = 3
-      else if (score >= 90)
+      else if (clampedScore >= 90)
         starsEarned = 2
       else starsEarned = 1
     }
 
     const currentProgress = await quizRepository.getProgressForLevel(userId, normalizedLang, levelValue)
-    const bestScore = currentProgress ? Math.max(currentProgress.bestScore, score) : score
+
+    if (currentIdx > 0 && !currentProgress?.unlocked) {
+      throw new AppError(403, ERROR_CODES.AUTH.FORBIDDEN, 'Quiz level is locked')
+    }
+
+    const bestScore = currentProgress ? Math.max(currentProgress.bestScore, clampedScore) : clampedScore
     const stars = currentProgress ? Math.max(currentProgress.stars, starsEarned) : starsEarned
 
     if (currentProgress) {
@@ -172,10 +189,7 @@ export const quizService = {
     let nextLevelValue: string | null = null
 
     if (isPassed) {
-      const levelsList = this.getLevelsForLanguage(normalizedLang)
-      const currentIdx = levelsList.indexOf(levelValue)
-
-      if (currentIdx !== -1 && currentIdx + 1 < levelsList.length) {
+      if (currentIdx + 1 < levelsList.length) {
         nextLevelValue = levelsList[currentIdx + 1]
         const nextProgress = await quizRepository.getProgressForLevel(userId, normalizedLang, nextLevelValue)
 
@@ -199,7 +213,7 @@ export const quizService = {
 
     return {
       success: true,
-      score,
+      score: clampedScore,
       starsEarned,
       isPassed,
       nextLevelUnlocked,

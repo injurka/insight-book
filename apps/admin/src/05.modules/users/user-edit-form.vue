@@ -2,14 +2,9 @@
 import type { SubscriptionTier } from '~/01.shared/types/models'
 import type { UserDetail } from '~/03.domain/user'
 import { Icon } from '@iconify/vue'
+import { KitBtn, KitError, KitFormGroup, KitInput, KitPanel, KitSelect } from '@injurka/insight-book-ui-kit'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitInput from '~/02.kit/atoms/kit-input.vue'
-import KitFormGroup from '~/02.kit/molecules/kit-form-group.vue'
-import KitSelect from '~/02.kit/molecules/kit-select.vue'
-import KitError from '~/02.kit/organisms/kit-error.vue'
-import KitPanel from '~/02.kit/organisms/kit-panel.vue'
 import { formatTierOptions, formatTokens, getTierDefaults } from '~/03.domain/user'
 
 interface Props {
@@ -18,7 +13,6 @@ interface Props {
 }
 
 const props = defineProps<Props>()
-
 const emit = defineEmits<{
   saved: []
   deleted: []
@@ -30,7 +24,6 @@ const saving = ref(false)
 const error = ref('')
 const success = ref('')
 const showCustomLimits = ref(false)
-
 const form = reactive({
   username: '',
   role: 'user',
@@ -40,13 +33,15 @@ const form = reactive({
   bookLimit: 3,
   password: '',
 })
-
 const roleOptions = [
   { value: 'user', label: 'User' },
   { value: 'admin', label: 'Admin' },
 ]
 
 const tierOptions = computed(() => formatTierOptions(props.tiers))
+const hasChanges = computed(() => Object.keys(buildPatch()).length > 0)
+
+watch(() => props.user, populateForm, { immediate: true })
 
 function onTierSelect(newTier: string) {
   form.subscriptionTier = newTier
@@ -54,7 +49,6 @@ function onTierSelect(newTier: string) {
   form.tokenLimit = defaults.tokenLimit
   form.bookLimit = defaults.bookLimit
 }
-
 function populateForm(data: UserDetail) {
   form.username = data.username
   form.role = data.role
@@ -64,31 +58,61 @@ function populateForm(data: UserDetail) {
   form.bookLimit = data.bookLimit ?? 3
   form.password = ''
 }
-
-function addIfChanged(patch: Record<string, unknown>, key: string, newVal: unknown, oldVal: unknown) {
+function addIfChanged(
+  patch: Record<string, unknown>,
+  key: string,
+  newVal: unknown,
+  oldVal: unknown,
+) {
   if (newVal !== oldVal)
     patch[key] = newVal
 }
-
 function buildPatch(): Record<string, unknown> {
   const patch: Record<string, unknown> = {}
   const u = props.user
 
-  addIfChanged(patch, 'username', form.username, u.username)
-  addIfChanged(patch, 'role', form.role, u.role)
-  addIfChanged(patch, 'email', form.email || null, u.email ?? '')
-  addIfChanged(patch, 'subscriptionTier', form.subscriptionTier, u.subscriptionTier)
-  addIfChanged(patch, 'tokenLimit', form.tokenLimit, u.tokenLimit)
-  addIfChanged(patch, 'bookLimit', form.bookLimit, u.bookLimit)
+  addIfChanged(
+    patch,
+    'username',
+    form.username,
+    u.username,
+  )
+  addIfChanged(
+    patch,
+    'role',
+    form.role,
+    u.role,
+  )
+  addIfChanged(
+    patch,
+    'email',
+    form.email || null,
+    u.email ?? '',
+  )
+  addIfChanged(
+    patch,
+    'subscriptionTier',
+    form.subscriptionTier,
+    u.subscriptionTier,
+  )
+  addIfChanged(
+    patch,
+    'tokenLimit',
+    form.tokenLimit,
+    u.tokenLimit,
+  )
+  addIfChanged(
+    patch,
+    'bookLimit',
+    form.bookLimit,
+    u.bookLimit,
+  )
 
   if (form.password)
     patch.password = form.password
 
   return patch
 }
-
-const hasChanges = computed(() => Object.keys(buildPatch()).length > 0)
-
 async function handleSave() {
   const patch = buildPatch()
 
@@ -114,7 +138,6 @@ async function handleSave() {
     saving.value = false
   }
 }
-
 async function handleDelete() {
   if (!confirm(`Удалить пользователя "${props.user.username}"? Это действие необратимо.`))
     return
@@ -127,8 +150,6 @@ async function handleDelete() {
     error.value = (e as Error).message
   }
 }
-
-watch(() => props.user, populateForm, { immediate: true })
 </script>
 
 <template>

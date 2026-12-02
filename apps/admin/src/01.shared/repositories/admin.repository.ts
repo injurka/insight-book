@@ -21,7 +21,36 @@ import type {
   UserLifecycleSegment,
   UserRow,
 } from '~/01.shared/types/models'
+import {
+  AdminAnalyticsOverviewSchema,
+  AdminCustomFunnelResponseSchema,
+  AdminEventsCleanupResultSchema,
+  AdminEventsOverviewSchema,
+  AdminEventStreamResponseSchema,
+  AdminSubscriptionTierSchema,
+  AdminSuccessResponseSchema,
+  AdminUserDetailedAnalyticsSchema,
+  AdminUserDetailSchema,
+  AdminUserEventsResponseSchema,
+  AdminUserMutationResponseSchema,
+  AdminUserRowSchema,
+  applyAcl,
+  CatalogPluginRecordSchema,
+  createPaginatedResponseSchema,
+  DashboardStatsSchema,
+  PendingBookSchema,
+  PendingPluginSchema,
+  PublicBookSchema,
+} from '@injurka/insight-book-contracts'
+import { z } from 'zod'
 import { api } from '~/01.shared/lib/api'
+
+const PaginatedUsersSchema = createPaginatedResponseSchema(AdminUserRowSchema)
+const PaginatedPublicBooksSchema = createPaginatedResponseSchema(PublicBookSchema)
+const SubscriptionTierListSchema = z.array(AdminSubscriptionTierSchema)
+const PendingBooksListSchema = z.array(PendingBookSchema)
+const PendingPluginsListSchema = z.array(PendingPluginSchema)
+const CatalogPluginsListSchema = z.array(CatalogPluginRecordSchema)
 
 export interface ListUsersQuery {
   page?: number
@@ -55,7 +84,7 @@ export interface IAdminRepository {
   getUser: (id: number) => Promise<UserDetail>
   getUserAnalytics: (id: number) => Promise<AdminUserDetailedAnalytics>
   getUserEvents: (id: number, opts?: Omit<ListEventsQuery, 'targetUserId'>) => Promise<AdminUserEventsResponse>
-  createUser: (data: { username: string, password: string, role?: string, email?: string | null, subscriptionTier?: string, tokenLimit?: number, bookLimit?: number }) => Promise<{ success: boolean, user: Record<string, unknown> }>
+  createUser: (data: { username: string, password: string, role?: string, email?: string | null, subscriptionTier?: string, tokenLimit?: number, bookLimit?: number }) => Promise<{ success: boolean, user: Record<string, unknown> | null }>
   updateUser: (id: number, data: Record<string, unknown>) => Promise<{ success: boolean, user: Record<string, unknown> | null }>
   deleteUser: (id: number) => Promise<{ success: boolean }>
   pendingBooks: () => Promise<PendingBook[]>
@@ -70,32 +99,109 @@ export interface IAdminRepository {
 }
 
 export class DefaultAdminRepository implements IAdminRepository {
-  async stats() { return api.admin.stats() }
-  async analyticsOverview(days?: number) { return api.admin.analyticsOverview(days) }
-  async analyticsEventsOverview(days?: number) { return api.admin.analyticsEventsOverview(days) }
-  async analyticsCustomFunnel(steps: string[], days?: number) { return api.admin.analyticsCustomFunnel(steps, days) }
-  async listAnalyticsEvents(opts?: ListEventsQuery) { return api.admin.listAnalyticsEvents(opts) }
-  async cleanupAnalyticsEvents(retentionDays?: number) { return api.admin.cleanupAnalyticsEvents(retentionDays) }
-  async getSubscriptionTiers() { return api.admin.getSubscriptionTiers() }
-  async createSubscriptionTier(data: SubscriptionTierInput) { return api.admin.createSubscriptionTier(data) }
-  async updateSubscriptionTier(id: string, data: SubscriptionTierInput) { return api.admin.updateSubscriptionTier(id, data) }
-  async deleteSubscriptionTier(id: string) { return api.admin.deleteSubscriptionTier(id) }
-  async listUsers(opts?: ListUsersQuery) { return api.admin.listUsers(opts) }
-  async getUser(id: number) { return api.admin.getUser(id) }
-  async getUserAnalytics(id: number) { return api.admin.getUserAnalytics(id) }
-  async getUserEvents(id: number, opts?: Omit<ListEventsQuery, 'targetUserId'>) { return api.admin.getUserEvents(id, opts) }
-  async createUser(data: Parameters<IAdminRepository['createUser']>[0]) { return api.admin.createUser(data) }
-  async updateUser(id: number, data: Record<string, unknown>) { return api.admin.updateUser(id, data) }
-  async deleteUser(id: number) { return api.admin.deleteUser(id) }
-  async pendingBooks() { return api.admin.pendingBooks() }
-  async listPublicBooks(opts?: { page?: number, limit?: number, search?: string }) { return api.admin.publicBooks(opts) }
-  async deleteBook(id: number) { return api.admin.deleteBook(id) }
-  async setBookStatus(id: number, status: 'approved' | 'rejected') { return api.admin.setBookStatus(id, status) }
-  async pendingPlugins() { return api.admin.pendingPlugins() }
-  async listPlugins(status?: string) { return api.admin.listPlugins(status) }
-  async setPluginStatus(id: string, version: string, status: 'approved' | 'rejected') { return api.admin.setPluginStatus(id, version, status) }
-  async deletePlugin(id: string) { return api.admin.deletePlugin(id) }
-  async downloadPlugin(id: string, version: string) { return api.admin.downloadPlugin(id, version) }
+  async stats() {
+    return applyAcl(DashboardStatsSchema, await api.admin.stats(), 'admin.stats')
+  }
+
+  async analyticsOverview(days?: number) {
+    return applyAcl(AdminAnalyticsOverviewSchema, await api.admin.analyticsOverview(days), 'admin.analyticsOverview')
+  }
+
+  async analyticsEventsOverview(days?: number) {
+    return applyAcl(AdminEventsOverviewSchema, await api.admin.analyticsEventsOverview(days), 'admin.analyticsEventsOverview')
+  }
+
+  async analyticsCustomFunnel(steps: string[], days?: number) {
+    return applyAcl(AdminCustomFunnelResponseSchema, await api.admin.analyticsCustomFunnel(steps, days), 'admin.analyticsCustomFunnel')
+  }
+
+  async listAnalyticsEvents(opts?: ListEventsQuery) {
+    return applyAcl(AdminEventStreamResponseSchema, await api.admin.listAnalyticsEvents(opts), 'admin.listAnalyticsEvents')
+  }
+
+  async cleanupAnalyticsEvents(retentionDays?: number) {
+    return applyAcl(AdminEventsCleanupResultSchema, await api.admin.cleanupAnalyticsEvents(retentionDays), 'admin.cleanupAnalyticsEvents')
+  }
+
+  async getSubscriptionTiers() {
+    return applyAcl(SubscriptionTierListSchema, await api.admin.getSubscriptionTiers(), 'admin.getSubscriptionTiers')
+  }
+
+  async createSubscriptionTier(data: SubscriptionTierInput) {
+    return applyAcl(AdminSubscriptionTierSchema, await api.admin.createSubscriptionTier(data), 'admin.createSubscriptionTier')
+  }
+
+  async updateSubscriptionTier(id: string, data: SubscriptionTierInput) {
+    return applyAcl(AdminSubscriptionTierSchema, await api.admin.updateSubscriptionTier(id, data), 'admin.updateSubscriptionTier')
+  }
+
+  async deleteSubscriptionTier(id: string) {
+    return applyAcl(AdminSuccessResponseSchema, await api.admin.deleteSubscriptionTier(id), 'admin.deleteSubscriptionTier')
+  }
+
+  async listUsers(opts?: ListUsersQuery) {
+    return applyAcl(PaginatedUsersSchema, await api.admin.listUsers(opts), 'admin.listUsers')
+  }
+
+  async getUser(id: number) {
+    return applyAcl(AdminUserDetailSchema, await api.admin.getUser(id), 'admin.getUser')
+  }
+
+  async getUserAnalytics(id: number) {
+    return applyAcl(AdminUserDetailedAnalyticsSchema, await api.admin.getUserAnalytics(id), 'admin.getUserAnalytics')
+  }
+
+  async getUserEvents(id: number, opts?: Omit<ListEventsQuery, 'targetUserId'>) {
+    return applyAcl(AdminUserEventsResponseSchema, await api.admin.getUserEvents(id, opts), 'admin.getUserEvents')
+  }
+
+  async createUser(data: Parameters<IAdminRepository['createUser']>[0]) {
+    return applyAcl(AdminUserMutationResponseSchema, await api.admin.createUser(data), 'admin.createUser')
+  }
+
+  async updateUser(id: number, data: Record<string, unknown>) {
+    return applyAcl(AdminUserMutationResponseSchema, await api.admin.updateUser(id, data), 'admin.updateUser')
+  }
+
+  async deleteUser(id: number) {
+    return applyAcl(AdminSuccessResponseSchema, await api.admin.deleteUser(id), 'admin.deleteUser')
+  }
+
+  async pendingBooks() {
+    return applyAcl(PendingBooksListSchema, await api.admin.pendingBooks(), 'admin.pendingBooks')
+  }
+
+  async listPublicBooks(opts?: { page?: number, limit?: number, search?: string }) {
+    return applyAcl(PaginatedPublicBooksSchema, await api.admin.publicBooks(opts), 'admin.listPublicBooks')
+  }
+
+  async deleteBook(id: number) {
+    return applyAcl(AdminSuccessResponseSchema, await api.admin.deleteBook(id), 'admin.deleteBook')
+  }
+
+  async setBookStatus(id: number, status: 'approved' | 'rejected') {
+    return applyAcl(AdminSuccessResponseSchema, await api.admin.setBookStatus(id, status), 'admin.setBookStatus')
+  }
+
+  async pendingPlugins() {
+    return applyAcl(PendingPluginsListSchema, await api.admin.pendingPlugins(), 'admin.pendingPlugins')
+  }
+
+  async listPlugins(status?: string) {
+    return applyAcl(CatalogPluginsListSchema, await api.admin.listPlugins(status), 'admin.listPlugins')
+  }
+
+  async setPluginStatus(id: string, version: string, status: 'approved' | 'rejected') {
+    return api.admin.setPluginStatus(id, version, status)
+  }
+
+  async deletePlugin(id: string) {
+    return applyAcl(AdminSuccessResponseSchema, await api.admin.deletePlugin(id), 'admin.deletePlugin')
+  }
+
+  async downloadPlugin(id: string, version: string) {
+    return api.admin.downloadPlugin(id, version)
+  }
 }
 
 export const adminRepository: IAdminRepository = new DefaultAdminRepository()

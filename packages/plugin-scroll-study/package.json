@@ -13,7 +13,6 @@
   "dependencies": {
     "@iconify/vue": "^5.0.1",
     "@injurka/insight-book-plugin-api": "workspace:*",
-    "@pixi/devtools": "^2.0.1",
     "pinia": "4.1.0",
     "pixi.js": "^8.20.1",
     "simplebar": "^6.3.3",
@@ -24,6 +23,7 @@
   "devDependencies": {
     "@injurka/insight-book-eslint-config": "workspace:*",
     "@module-federation/vite": "^1.21.2",
+    "@pixi/devtools": "^2.0.1",
     "@vitejs/plugin-vue": "^6.0.8",
     "eslint": "^10.9.1",
     "sass": "1.103.1",

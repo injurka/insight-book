@@ -1,18 +1,25 @@
 import type { UserDictItem } from '~/01.shared/types/models'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
+import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
 import { Flashcard } from '~/03.domain/entities/flashcard.entity'
-// Импортируем decks-store из модуля dictionary — однонаправленная зависимость допустима
-// (srs-training -> dictionary DAL, но не наоборот).
+// Импортируем leaf-сторы из модуля dictionary — однонаправленная зависимость допустима
+// (srs-training -> dictionary leaf stores, но не наоборот).
 // Доступ к decks нужен только для resolving language по deckId.
-import { useDecksStore, useDictionaryFiltersStore } from '~/05.modules/dictionary'
+import { useDecksStore } from '~/05.modules/dictionary/store/decks.store'
+import { useDictionaryFiltersStore } from '~/05.modules/dictionary/store/dictionary-filters.store'
 
 export const useTrainingStore = defineStore('training', () => {
   const repos = useRepos()
   const reviewQueue = ref<UserDictItem[]>([])
   const trainingMode = ref<'srs' | 'deep_dive' | 'cram' | 'match'>('srs')
   const isLoadingQueue = ref(false)
+
+  onScopeDispose(registerSessionCleanup(() => {
+    reviewQueue.value = []
+    isLoadingQueue.value = false
+  }))
 
   const newWordsQueueCount = computed(() => reviewQueue.value.filter(w => new Flashcard(w).isNew()).length)
   const learningWordsQueueCount = computed(() => reviewQueue.value.filter(w => new Flashcard(w).isLearning()).length)

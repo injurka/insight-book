@@ -2,19 +2,23 @@ import { addCollection } from '@iconify/vue'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { defaultRepositories, REPOS_INJECTION_KEY } from '~/00.plugins/di'
-import { vuetify } from '~/00.plugins/vuetify'
+import { setupAdminErrorTracking } from '~/00.plugins/sentry'
 import { configureApi } from '~/01.shared/lib/api'
+import { getAdminAccessToken } from '~/01.shared/lib/auth-session'
 import router from '~/01.shared/lib/router'
+import { useAuthStore } from '~/01.shared/store/auth.store'
 import App from './app.vue'
 import './assets/global.css'
 
 function createAuthProviders() {
   return {
-    getToken: () => localStorage.getItem('admin_token'),
+    getToken: () => getAdminAccessToken(),
     onUnauthorized: () => {
-      localStorage.removeItem('admin_token')
-      localStorage.removeItem('admin_user')
-      router.push({ name: 'login' })
+      const auth = useAuthStore()
+      auth.expireSession()
+
+      if (router.currentRoute.value.name !== 'login')
+        void router.push({ name: 'login' })
     },
   }
 }
@@ -24,7 +28,7 @@ const pinia = createPinia()
 
 app.use(pinia)
 app.use(router)
-app.use(vuetify)
+setupAdminErrorTracking(app, router)
 app.provide(REPOS_INJECTION_KEY, defaultRepositories)
 
 configureApi(createAuthProviders())

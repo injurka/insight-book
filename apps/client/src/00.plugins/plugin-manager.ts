@@ -12,13 +12,15 @@ import type {
 } from '@injurka/insight-book-plugin-api'
 import type { App, Component } from 'vue'
 import type { RouteComponent, Router } from 'vue-router'
+import { clearPluginContext } from '@injurka/insight-book-plugin-api'
+import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { init, loadRemote, registerRemotes } from '@module-federation/enhanced/runtime'
-import { markRaw, reactive } from 'vue'
+import { defineComponent, h, markRaw, reactive } from 'vue'
 import { z } from 'zod'
 import { defaultRepositories } from '~/00.plugins/di'
 import { i18n } from '~/00.plugins/i18n'
 import { api, BASE_API_URL, request } from '~/01.shared/services/api.service'
-import { getCachedPlugin, saveCachedPlugin } from './plugin-storage'
+import { getCachedPlugin, removeCachedPlugin, saveCachedPlugin } from './plugin-storage'
 
 export interface PluginNavItem {
   title: string
@@ -35,10 +37,11 @@ export interface ManagedUIWidget extends PluginUIWidget {
 export interface PluginManager {
   install: (app: App | null, router: Router, pluginInstances: InsightBookPlugin[]) => Promise<void>
   uninstall: (pluginId: string, router: Router) => Promise<void>
+  unloadRemotePlugins: (router: Router) => Promise<void>
   loadRemotePlugin: (manifestUrl: string, router: Router) => Promise<InsightBookPlugin | null>
   getWidgets: (position: UIPosition) => ManagedUIWidget[]
   registerUIWidget: (pluginId: string, position: UIPosition, id: string, component: Component, props?: Record<string, unknown>) => void
-  unregisterUIWidget: (id: string) => void
+  unregisterUIWidget: (pluginId: string, id: string) => void
   plugins: InsightBookPlugin[]
   navItems: PluginNavItem[]
   uiWidgets: ManagedUIWidget[]
@@ -143,8 +146,53 @@ export function usePluginManager(): PluginManager {
   const plugins = reactive<InsightBookPlugin[]>([])
   const navItems = reactive<PluginNavItem[]>([])
   const navItemsByPlugin = new Map<string, PluginNavItem[]>()
+  const eventListenersByPlugin = new Map<string, Array<{ event: string, callback: (data: unknown) => void }>>()
+  const styleElementsByPlugin = new Map<string, Set<HTMLLinkElement>>()
+  const translationLocalesByPlugin = new Map<string, Set<string>>()
   const installingPluginIds = new Set<string>()
+  const remotePluginIds = new Set<string>()
   const uiWidgets = reactive<ManagedUIWidget[]>([])
+
+  const createScopedEventBus = (pluginId: string): InsightBookPluginEventBus => ({
+    on(event: string, callback: (data: unknown) => void) {
+      globalEventBus.on(event, callback)
+      const list = eventListenersByPlugin.get(pluginId) ?? []
+      list.push({ event, callback })
+      eventListenersByPlugin.set(pluginId, list)
+    },
+    off(event: string, callback: (data: unknown) => void) {
+      globalEventBus.off(event, callback)
+      const list = eventListenersByPlugin.get(pluginId)
+
+      if (list) {
+        const filtered = list.filter(entry => !(entry.event === event && entry.callback === callback))
+
+        if (filtered.length > 0)
+          eventListenersByPlugin.set(pluginId, filtered)
+        else
+          eventListenersByPlugin.delete(pluginId)
+      }
+    },
+    emit(event: string, data?: unknown) {
+      globalEventBus.emit(event, data)
+    },
+  })
+
+  const createProtectedPluginRouteComponent = (pluginName: string, pageComponent: Component): RouteComponent => {
+    const rawPage = markRaw(pageComponent)
+
+    return defineComponent({
+      name: `PluginRouteBoundary_${pluginName.replace(/\W+/g, '_')}`,
+      setup(_, { attrs, slots }) {
+        return () => h(KitErrorBoundary, {
+          label: pluginName,
+          fallbackMessage: 'Plugin page encountered an unexpected error',
+        }, {
+          default: () => h(rawPage, attrs, slots),
+        })
+      },
+    })
+  }
 
   const createApiFacade = (): InsightBookPluginApiFacade => ({
     request: executePluginRequest,
@@ -211,7 +259,7 @@ export function usePluginManager(): PluginManager {
     component: Component,
     props?: Record<string, unknown>,
   ) => {
-    const existingIndex = uiWidgets.findIndex(widget => widget.id === id)
+    const existingIndex = uiWidgets.findIndex(widget => widget.pluginId === pluginId && widget.id === id)
     const widget: ManagedUIWidget = {
       id,
       position,
@@ -227,8 +275,8 @@ export function usePluginManager(): PluginManager {
       uiWidgets.push(widget)
   }
 
-  const unregisterUIWidget = (id: string) => {
-    const index = uiWidgets.findIndex(widget => widget.id === id)
+  const unregisterUIWidget = (pluginId: string, id: string) => {
+    const index = uiWidgets.findIndex(widget => widget.pluginId === pluginId && widget.id === id)
 
     if (index !== -1)
       uiWidgets.splice(index, 1)
@@ -247,7 +295,7 @@ export function usePluginManager(): PluginManager {
         router.addRoute({
           path: routePath,
           name: routeName,
-          component: component as RouteComponent,
+          component: createProtectedPluginRouteComponent(plugin.name, component),
           meta: {
             layout: plugin.immersive ? 'immersive' : 'default',
             orientation: plugin.orientation ?? null,
@@ -270,6 +318,53 @@ export function usePluginManager(): PluginManager {
     }
   }
 
+  const removePluginStyles = (pluginId: string) => {
+    const links = styleElementsByPlugin.get(pluginId)
+
+    if (!links)
+      return
+
+    for (const link of links)
+      link.remove()
+
+    styleElementsByPlugin.delete(pluginId)
+  }
+
+  const removePluginTranslations = (pluginId: string) => {
+    const locales = translationLocalesByPlugin.get(pluginId)
+
+    if (!locales)
+      return
+
+    for (const lang of locales) {
+      const currentMessages = i18n.global.getLocaleMessage(lang) as Record<string, unknown>
+      const currentPlugins = currentMessages.plugins
+
+      if (currentPlugins && typeof currentPlugins === 'object' && pluginId in currentPlugins) {
+        const nextPlugins = { ...(currentPlugins as Record<string, unknown>) }
+        delete nextPlugins[pluginId]
+        i18n.global.setLocaleMessage(lang, {
+          ...currentMessages,
+          plugins: nextPlugins,
+        })
+      }
+    }
+
+    translationLocalesByPlugin.delete(pluginId)
+  }
+
+  const removePluginEventListeners = (pluginId: string) => {
+    const listeners = eventListenersByPlugin.get(pluginId)
+
+    if (!listeners)
+      return
+
+    for (const { event, callback } of listeners)
+      globalEventBus.off(event, callback)
+
+    eventListenersByPlugin.delete(pluginId)
+  }
+
   const removePluginRegistrations = (pluginId: string) => {
     for (let i = uiWidgets.length - 1; i >= 0; i--) {
       if (uiWidgets[i].pluginId === pluginId)
@@ -284,6 +379,10 @@ export function usePluginManager(): PluginManager {
     }
 
     navItemsByPlugin.delete(pluginId)
+    removePluginEventListeners(pluginId)
+    removePluginTranslations(pluginId)
+    removePluginStyles(pluginId)
+    clearPluginContext(pluginId)
   }
 
   const install = async (_app: App | null, router: Router, pluginInstances: InsightBookPlugin[]) => {
@@ -296,6 +395,7 @@ export function usePluginManager(): PluginManager {
       logPluginInfo(`[Plugin Manager] Activating plugin "${plugin.id}" (v${plugin.version})...`)
 
       const ctx: InsightBookPluginContext = {
+        pluginId: plugin.id,
         notify: logPluginNotification,
         addNavigationItem: (item: PluginNavItem) => {
           const items = navItemsByPlugin.get(plugin.id) ?? []
@@ -321,17 +421,22 @@ export function usePluginManager(): PluginManager {
             props,
           )
         },
-        unregisterUIWidget,
-        events: globalEventBus,
+        unregisterUIWidget: id => unregisterUIWidget(plugin.id, id),
+        events: createScopedEventBus(plugin.id),
         locale: i18n.global.locale.value,
         registerTranslations: (messages) => {
+          const locales = translationLocalesByPlugin.get(plugin.id) ?? new Set<string>()
+
           for (const [lang, msgs] of Object.entries(messages)) {
+            locales.add(lang)
             i18n.global.mergeLocaleMessage(lang, {
               plugins: {
                 [plugin.id]: msgs as Record<string, unknown>,
               },
             })
           }
+
+          translationLocalesByPlugin.set(plugin.id, locales)
         },
         api: createApiFacade(),
       }
@@ -368,6 +473,7 @@ export function usePluginManager(): PluginManager {
 
   const uninstall = async (pluginId: string, router: Router) => {
     const index = plugins.findIndex(item => item.id === pluginId)
+    remotePluginIds.delete(pluginId)
 
     if (index === -1) {
       console.warn(`[Plugin Manager] Plugin "${pluginId}" is not installed.`)
@@ -381,11 +487,12 @@ export function usePluginManager(): PluginManager {
     try {
       if (plugin.deactivate) {
         const ctx: InsightBookPluginContext = {
+          pluginId: plugin.id,
           notify: logPluginNotification,
           addNavigationItem: () => { },
           registerUIWidget: () => { },
           unregisterUIWidget: () => { },
-          events: globalEventBus,
+          events: createScopedEventBus(plugin.id),
           locale: i18n.global.locale.value,
           registerTranslations: () => { },
           api: createApiFacade(),
@@ -399,6 +506,7 @@ export function usePluginManager(): PluginManager {
 
     removePluginRegistrations(pluginId)
     removePluginRoutes(plugin, router)
+    await removeCachedPlugin(pluginId)
 
     plugins.splice(index, 1)
     logPluginInfo(`[Plugin Manager] Plugin "${pluginId}" uninstalled.`)
@@ -473,17 +581,26 @@ export function usePluginManager(): PluginManager {
     try {
       if (manifest.styleUrl && typeof document !== 'undefined') {
         const styleUrl = new URL(manifest.styleUrl, resolveManifestBaseUrl(manifestUrl)).toString()
-        const existingStyle = document.querySelector(`link[rel="stylesheet"][href="${styleUrl}"]`)
+        const existingStyle = document.querySelector<HTMLLinkElement>(`link[rel="stylesheet"][href="${styleUrl}"]`)
 
         if (!existingStyle) {
+          const link = document.createElement('link')
+          link.rel = 'stylesheet'
+          link.href = styleUrl
+          link.dataset.pluginId = manifest.id
+
           await new Promise<void>((resolve, reject) => {
-            const link = document.createElement('link')
-            link.rel = 'stylesheet'
-            link.href = styleUrl
             link.onload = () => resolve()
-            link.onerror = () => reject(new Error(`Failed to load plugin stylesheet: ${styleUrl}`))
+            link.onerror = () => {
+              link.remove()
+              reject(new Error(`Failed to load plugin stylesheet: ${styleUrl}`))
+            }
             document.head.appendChild(link)
           })
+
+          const links = styleElementsByPlugin.get(manifest.id) ?? new Set<HTMLLinkElement>()
+          links.add(link)
+          styleElementsByPlugin.set(manifest.id, links)
         }
       }
 
@@ -500,18 +617,37 @@ export function usePluginManager(): PluginManager {
       const plugin = module.default
       await install(null, router, [plugin])
 
+      if (plugins.some(item => item.id === plugin.id))
+        remotePluginIds.add(plugin.id)
+
       return plugin
     }
     catch (err) {
+      removePluginStyles(manifest.id)
       console.error(`[Plugin Manager] Failed to load remote plugin via Module Federation from ${remoteEntryUrl}:`, err)
 
       return null
     }
   }
 
+  const unloadRemotePlugins = async (router: Router): Promise<void> => {
+    const ids = [...remotePluginIds]
+    remotePluginIds.clear()
+
+    for (const pluginId of ids) {
+      try {
+        await uninstall(pluginId, router)
+      }
+      catch (err) {
+        console.warn(`[Plugin Manager] Failed to unload remote plugin "${pluginId}" on session reset:`, err)
+      }
+    }
+  }
+
   return {
     install,
     uninstall,
+    unloadRemotePlugins,
     loadRemotePlugin,
     getWidgets,
     registerUIWidget,

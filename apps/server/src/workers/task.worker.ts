@@ -13,11 +13,13 @@ import {
   processSubtitle,
   processTxt,
 } from '../services/book-parsers'
-import { analyzeBookVocabulary, initNLP, tokenizeHtmlPage, tokenizeOcrBlocks } from '../services/nlp.service'
+import {
+  analyzeBookVocabulary,
+  tokenizeHtmlPage,
+  tokenizeOcrBlocks,
+  tokenizePlainText,
+} from '../services/nlp.service'
 import { AppError } from '../utils/errors'
-
-// eslint-disable-next-line antfu/no-top-level-await
-await initNLP()
 
 declare let self: DedicatedWorkerGlobalScope
 
@@ -63,6 +65,9 @@ self.onmessage = async (event: MessageEvent) => {
         break
       case 'tokenizeOcrBlocks':
         result = await tokenizeOcrBlocks(payload.blocks, payload.language)
+        break
+      case 'tokenizePlainText':
+        result = await tokenizePlainText(payload.text, payload.language, payload.baseSentId)
         break
       case 'extractBookDeckWords':
         result = await extractBookDeckWords(payload.bookId, payload.language)

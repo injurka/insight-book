@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import type { AdminUserDetailedAnalytics, SubscriptionTier, UserDetail } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitBtn, KitError, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitSkeleton from '~/02.kit/atoms/kit-skeleton.vue'
-import KitError from '~/02.kit/organisms/kit-error.vue'
 import { DEFAULT_SUBSCRIPTION_TIERS } from '~/03.domain/user'
 import UserEventsTimeline from './components/user-events-timeline.vue'
 import UserProfileHeader from './components/user-profile-header.vue'
@@ -14,19 +12,11 @@ import UserActivityPanel from './user-activity-panel.vue'
 import UserEditForm from './user-edit-form.vue'
 
 type UserDetailTab = 'activity' | 'events' | 'settings'
-
-const props = defineProps<Props>()
-
-function parseTabQuery(raw: unknown): UserDetailTab {
-  if (raw === 'settings' || raw === 'events')
-    return raw
-
-  return 'activity'
-}
-
 interface Props {
   id: string
 }
+
+const props = defineProps<Props>()
 
 const { admin } = useRepos()
 const route = useRoute()
@@ -38,13 +28,23 @@ const tiers = ref<SubscriptionTier[]>(DEFAULT_SUBSCRIPTION_TIERS)
 const activeTab = ref<UserDetailTab>(parseTabQuery(route.query.tab))
 const loading = ref(true)
 const error = ref('')
-
 const tabs: Array<{ value: UserDetailTab, label: string, icon: string }> = [
   { value: 'activity', label: 'Обзор и активность', icon: 'mdi:chart-timeline-variant' },
   { value: 'events', label: 'Лента событий', icon: 'mdi:timeline-text-outline' },
   { value: 'settings', label: 'Настройки аккаунта', icon: 'mdi:account-cog-outline' },
 ]
 
+watch(() => props.id, () => load())
+watch(() => route.query.tab, (val) => {
+  activeTab.value = parseTabQuery(val)
+})
+
+function parseTabQuery(raw: unknown): UserDetailTab {
+  if (raw === 'settings' || raw === 'events')
+    return raw
+
+  return 'activity'
+}
 function selectTab(tab: UserDetailTab) {
   if (activeTab.value === tab)
     return
@@ -52,7 +52,6 @@ function selectTab(tab: UserDetailTab) {
   activeTab.value = tab
   router.replace({ query: tab === 'activity' ? {} : { tab } })
 }
-
 async function load() {
   loading.value = true
   error.value = ''
@@ -86,15 +85,9 @@ async function load() {
     loading.value = false
   }
 }
-
 function handleDeleted() {
   router.push({ name: 'users' })
 }
-
-watch(() => props.id, () => load())
-watch(() => route.query.tab, (val) => {
-  activeTab.value = parseTabQuery(val)
-})
 
 onMounted(() => load())
 </script>

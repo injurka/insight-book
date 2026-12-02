@@ -6,15 +6,12 @@ import { pluginManager } from '~/00.plugins/plugin-manager'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
 import router from '~/01.shared/lib/router'
-import { useAuthStore } from '~/01.shared/store/auth.store'
 
 export const usePluginsStore = defineStore('settings-plugins', () => {
   const toast = useToast()
   const repos = useRepos()
-  const authStore = useAuthStore()
   const t = i18n.global.t
 
-  const isAdmin = computed(() => authStore.user?.role === 'admin')
   const isCatalogRequested = ref(false)
 
   // --- QUERY: Установленные пользователем динамические плагины ---
@@ -39,19 +36,6 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
     query: async () => repos.catalogPlugin.getMy(),
   })
   const myUploadedPlugins = computed(() => myUploadedPluginsData.value ?? [])
-
-  // --- QUERY: Плагины на модерации (только админ) ---
-  const {
-    data: pendingPluginsData,
-    isLoading: isPendingPluginsLoading,
-    error: pendingPluginsError,
-    refetch: refetchPendingPlugins,
-  } = useQuery<CatalogPluginRecord[]>({
-    key: () => scopedQueryKey(queryKeys.plugins.catalogPending),
-    query: async () => repos.catalogPlugin.getPending(),
-    enabled: () => isAdmin.value,
-  })
-  const pendingPlugins = computed(() => pendingPluginsData.value ?? [])
 
   // --- QUERY: Каталог одобренных плагинов (по запросу, при открытии модалки) ---
   const {
@@ -184,9 +168,6 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
     onSuccess() {
       toast.success(t('settings.uploadPluginSuccess', 'Плагин отправлен на рассмотрение'))
       refetchMyUploadedPlugins()
-
-      if (isAdmin.value)
-        refetchPendingPlugins()
     },
     onError(err) {
       console.error('Failed to upload plugin:', err)
@@ -214,9 +195,6 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
       toast.success(t('settings.catalogPluginDeleted', 'Плагин удалён из каталога'))
       refetchMyUploadedPlugins()
 
-      if (isAdmin.value)
-        refetchPendingPlugins()
-
       if (isCatalogRequested.value)
         refetchCatalogPlugins()
     },
@@ -233,43 +211,13 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
     catch { }
   }
 
-  // --- MUTATION: Модерация плагина каталога ---
-  const { mutateAsync: moderatePluginMutation } = useMutation({
-    mutation: async ({ id, version, status }: { id: string, version: string, status: 'approved' | 'rejected' }) =>
-      repos.catalogPlugin.updateStatus(id, version, status),
-    onSuccess() {
-      toast.success(t('settings.catalogPluginStatusUpdated', 'Статус плагина обновлён'))
-      refetchPendingPlugins()
-      refetchMyUploadedPlugins()
-
-      if (isCatalogRequested.value)
-        refetchCatalogPlugins()
-    },
-    onError(err) {
-      console.error('Failed to moderate plugin:', err)
-      toast.error(t('settings.catalogActionFailed', 'Не удалось выполнить действие'))
-    },
-  })
-
-  async function moderatePlugin(record: CatalogPluginRecord, status: 'approved' | 'rejected') {
-    try {
-      await moderatePluginMutation({ id: record.id, version: record.version, status })
-    }
-    catch { }
-  }
-
   return {
-    isAdmin,
     remotePlugins,
     isRemotePluginsLoading,
     myUploadedPlugins,
     isMyUploadedPluginsLoading,
     myUploadedPluginsError,
     refreshMyUploadedPlugins: refetchMyUploadedPlugins,
-    pendingPlugins,
-    isPendingPluginsLoading,
-    pendingPluginsError,
-    refreshPendingPlugins: refetchPendingPlugins,
     catalogPlugins,
     isCatalogLoading,
     isInstallingPlugin,
@@ -281,6 +229,5 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
     uninstallRemotePlugin,
     uploadPlugin,
     deleteCatalogPlugin,
-    moderatePlugin,
   }
 })

@@ -30,7 +30,7 @@ import { API_URL, isTauri } from '~/01.shared/lib/env'
 import { getMediaUrl } from '~/01.shared/lib/helpers'
 import { i18n } from '../../00.plugins/i18n'
 import { createApiFetch } from './api-transport.service'
-import { AuthSessionManager } from './auth-session.service'
+import { AuthSessionManager, getAccessToken } from './auth-session.service'
 
 declare module 'ofetch' {
   interface FetchOptions {
@@ -109,7 +109,7 @@ function readStoredLanguage(): string | null {
 }
 
 const providers: Required<ApiProviders> = {
-  getToken: () => localStorage.getItem('insight_token'),
+  getToken: () => getAccessToken(),
   getAppLanguage: readStoredLanguage,
   getCustomLlm: () => null,
   onUnauthorized: () => { },
@@ -269,6 +269,7 @@ export const api = {
   auth: {
     login: async (data: AuthLoginDto) => loginSession('login', data),
     logout: async () => getAuthSessionManager().logout(),
+    restoreSession: async (options?: { force?: boolean }) => getAuthSessionManager().restoreSession(options),
     discardSession: (value: unknown) => getAuthSessionManager().discard(value),
     sendCode: async (data: AuthSendCodeDto) => request<{ success: boolean, message: string }>('/api/auth/send-code', { method: 'POST', body: JSON.stringify(data) }),
     register: async (data: AuthRegisterDto) => loginSession('register', data),
@@ -279,14 +280,23 @@ export const api = {
         'Pragma': 'no-cache',
       },
     }),
-    startYandexLink: async (data: { sessionId?: string, locale: string }, options?: ApiRequestOptions) =>
-      request<{ redirectUrl: string }>('/api/auth/yandex/link', {
+    startYandexAuth: async (data: { session: 'web' | 'desktop', lang: string }, options?: ApiRequestOptions) =>
+      request<{ sessionId: string, pollSecret: string, redirectUrl: string }>('/api/auth/yandex/start', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
         signal: options?.signal,
         silentErrors: true,
       }),
-    oauthStatus: async (sessionId: string, options?: ApiRequestOptions) => request<unknown>(`/api/auth/status?session_id=${encodeURIComponent(sessionId)}`, {
+    startYandexLink: async (data: { sessionId?: string, mode?: 'desktop' | 'web', locale: string }, options?: ApiRequestOptions) =>
+      request<{ redirectUrl: string, sessionId?: string, pollSecret?: string }>('/api/auth/yandex/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+        signal: options?.signal,
+        silentErrors: true,
+      }),
+    oauthStatus: async (sessionId: string, options?: ApiRequestOptions & { pollSecret?: string }) => request<unknown>(`/api/auth/status?session_id=${encodeURIComponent(sessionId)}`, {
       timeout: REQUEST_TIMEOUT_MS,
       retry: 0,
       silentErrors: true,
@@ -294,6 +304,7 @@ export const api = {
       headers: {
         'Cache-Control': 'no-cache, no-store',
         'Pragma': 'no-cache',
+        ...(options?.pollSecret ? { 'X-OAuth-Poll-Secret': options.pollSecret } : {}),
       },
     }),
     updateAvatar: async (file: File) => {
@@ -301,7 +312,7 @@ export const api = {
       fd.append('file', file)
 
       return request<{ success: boolean, avatarUrl: string }>('/api/auth/me/avatar', {
-        method: 'PUT',
+        method: 'PATCH',
         body: fd,
       })
     },
@@ -489,12 +500,21 @@ export const api = {
       }),
 
     fetchImageBlob: async (path: string, options?: ApiRequestOptions) => {
+      // Защищённые страницы книг/манги (/api/books/...) требуют авторизации и идут на API, не на публичный CDN.
+      if (path.startsWith('/api/books/')) {
+        const apiUrl = new URL(path, BASE_API_URL || window.location.origin).toString()
+        const res = await fetchWithSession(apiUrl, options?.signal ? { signal: options.signal } : undefined)
+
+        if (!res.ok)
+          throw new Error(`Failed to fetch image: ${res.statusText}`)
+
+        return res.blob()
+      }
+
       const url = getMediaUrl(path)
 
-      // Медиа (/api/uploads/*) публичное и отдаётся BunnyCDN edge, который не
-      // разрешает кастомные заголовки в CORS (allow-headers без authorization).
-      // Authorization здесь не шлём: иначе префлайт падает, а `<img>` грузит
-      // те же URL вообще без заголовков — медиа публичное по дизайну.
+      // Публичные обложки/аватары (/api/uploads/covers|avatars/*) отдаются BunnyCDN edge,
+      // который не разрешает кастомные заголовки в CORS (allow-headers без authorization).
       const fetchImplementation = isTauri ? tauriFetch : globalThis.fetch
       const res = await fetchImplementation(url, options?.signal ? { signal: options.signal } : undefined)
 
@@ -802,7 +822,6 @@ export const api = {
   catalogPlugins: {
     getApproved: async () => request<CatalogPluginRecord[]>('/api/catalog/plugins'),
     getMy: async () => request<CatalogPluginRecord[]>('/api/catalog/plugins/my'),
-    getPending: async () => request<CatalogPluginRecord[]>('/api/catalog/plugins/pending'),
     upload: async (file: File, pluginId?: string, onUploadProgress?: (progress: UploadProgress) => void) => {
       const fd = new FormData()
       fd.append('file', file)
@@ -817,12 +836,6 @@ export const api = {
         onUploadProgress,
       })
     },
-    updateStatus: async (id: string, version: string, status: 'approved' | 'rejected') =>
-      request<CatalogPluginRecord>(`/api/catalog/plugins/${id}/versions/${version}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      }),
     delete: async (id: string) =>
       request<{ success: boolean }>(`/api/catalog/plugins/${id}`, { method: 'DELETE' }),
     deleteVersion: async (id: string, version: string) =>

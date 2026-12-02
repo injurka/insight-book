@@ -2,13 +2,17 @@
 import { useHead } from '@vueuse/head'
 import { useI18n } from 'vue-i18n'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
-import { BookReaderView, MangaReaderView, useHighlightsStore, useReaderStore } from '~/05.modules/reader'
+import { lazyComponent } from '~/01.shared/lib/lazy-component'
+import { useHighlightsStore, useReaderStore } from '~/05.modules/reader'
 
 const store = useReaderStore()
 const highlightsStore = useHighlightsStore()
 const router = useRouter()
 const route = useRoute()
 const { t } = useI18n()
+
+const BookReaderView = lazyComponent(() => import('~/05.modules/reader/ui/book-reader-view.vue'))
+const MangaReaderView = lazyComponent(() => import('~/05.modules/reader/ui/manga-reader-view.vue'))
 
 async function initBookSession(bookId: number, page?: number) {
   if (!store.currentBook || store.currentBook.id !== bookId) {

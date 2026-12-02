@@ -2,6 +2,37 @@ import { logger } from './logger'
 
 const FFMPEG_TIMEOUT_MS = 30_000
 const FFMPEG_MAX_OUTPUT_BYTES = 15 * 1024 * 1024
+const FFMPEG_MAX_INPUT_BYTES = 20 * 1024 * 1024
+const FFMPEG_MAX_CONCURRENCY = 2
+const FFMPEG_MAX_QUEUE = 16
+
+let activeFfmpegJobs = 0
+const ffmpegQueue: Array<() => void> = []
+
+async function acquireFfmpegSlot(): Promise<void> {
+  if (activeFfmpegJobs < FFMPEG_MAX_CONCURRENCY) {
+    activeFfmpegJobs += 1
+
+    return
+  }
+
+  if (ffmpegQueue.length >= FFMPEG_MAX_QUEUE) {
+    throw new Error('Audio processing queue is overloaded')
+  }
+
+  await new Promise<void>((resolve) => {
+    ffmpegQueue.push(resolve)
+  })
+  activeFfmpegJobs += 1
+}
+
+function releaseFfmpegSlot(): void {
+  activeFfmpegJobs = Math.max(0, activeFfmpegJobs - 1)
+  const next = ffmpegQueue.shift()
+
+  if (next)
+    next()
+}
 
 interface FfmpegResult {
   exitCode: number
@@ -42,21 +73,32 @@ export function isMp3Audio(inputBuffer: Buffer): boolean {
 }
 
 async function runFfmpeg(args: string[], inputBuffer: Buffer): Promise<FfmpegResult> {
-  const process = Bun.spawn(['ffmpeg', '-hide_banner', '-nostdin', ...args], {
-    stdin: inputBuffer,
-    stdout: 'pipe',
-    stderr: 'pipe',
-    timeout: FFMPEG_TIMEOUT_MS,
-    maxBuffer: FFMPEG_MAX_OUTPUT_BYTES,
-  })
+  if (inputBuffer.length > FFMPEG_MAX_INPUT_BYTES) {
+    throw new Error(`Audio buffer exceeds maximum allowed size (${FFMPEG_MAX_INPUT_BYTES} bytes)`)
+  }
 
-  const [exitCode, stdout, stderr] = await Promise.all([
-    process.exited,
-    new Response(process.stdout).arrayBuffer(),
-    new Response(process.stderr).text(),
-  ])
+  await acquireFfmpegSlot()
 
-  return { exitCode, stderr, stdout: Buffer.from(stdout) }
+  try {
+    const process = Bun.spawn(['ffmpeg', '-hide_banner', '-nostdin', ...args], {
+      stdin: inputBuffer,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      timeout: FFMPEG_TIMEOUT_MS,
+      maxBuffer: FFMPEG_MAX_OUTPUT_BYTES,
+    })
+
+    const [exitCode, stdout, stderr] = await Promise.all([
+      process.exited,
+      new Response(process.stdout).arrayBuffer(),
+      new Response(process.stderr).text(),
+    ])
+
+    return { exitCode, stderr, stdout: Buffer.from(stdout) }
+  }
+  finally {
+    releaseFfmpegSlot()
+  }
 }
 
 /**

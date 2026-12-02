@@ -5,6 +5,8 @@ import { useRepos } from '~/00.plugins/di'
 import { i18n } from '~/00.plugins/i18n'
 import { useTracking } from '~/01.shared/composables/use-tracking'
 import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
+import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
+import { registerReaderAnalysisContext } from '~/01.shared/store/analysis/analysis-context'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useToastStore } from '~/01.shared/store/toast.store'
@@ -22,11 +24,26 @@ export const useReaderStore = defineStore('reader', () => {
   const currentPageDictionary = shallowRef<Record<string, PageDictEntry>>({})
   const currentToc = shallowRef<TocItem[]>([])
 
+  registerReaderAnalysisContext({
+    getCurrentBook: () => currentBook.value,
+    getCurrentPage: () => currentPage.value,
+    getCurrentPageDictionary: () => currentPageDictionary.value,
+  })
+
   const isPageLoading = ref(false)
   const isParallelView = computed(() => useGlobalSettingsStore().parallelViewMode === 'split')
   const tocOpen = ref(false)
 
   const targetPageNum = ref<number | null>(null)
+
+  const unregisterSessionCleanup = registerSessionCleanup(() => {
+    currentPage.value = null
+    currentPageDictionary.value = {}
+    currentToc.value = []
+    tocOpen.value = false
+    targetPageNum.value = null
+  })
+  onScopeDispose(unregisterSessionCleanup)
 
   const displayPageNum = computed(() => {
     if (targetPageNum.value !== null)
@@ -210,14 +227,34 @@ export const useReaderStore = defineStore('reader', () => {
     }
   }
 
-  async function resolveMangaImage(page: PagePayload) {
-    if (page.type === 'manga' && page.imageUrl) {
-      const cachedBlob = await repos.book.getLocalImage(Number(page.bookId), Number(page.pageNum))
+  async function resolveMangaImage(page: PagePayload, signal?: AbortSignal) {
+    if (page.type !== 'manga' || !page.imageUrl)
+      return
 
-      if (cachedBlob) {
+    const cachedBlob = await repos.book.getLocalImage(Number(page.bookId), Number(page.pageNum))
+
+    if (cachedBlob) {
+      revokeActiveMangaBlobUrl()
+      activeMangaBlobUrl = URL.createObjectURL(cachedBlob)
+      page.localImageUrl = activeMangaBlobUrl
+
+      return
+    }
+
+    if (page.imageUrl.startsWith('/api/books/')) {
+      try {
+        const blob = await repos.book.fetchImageBlob(page.imageUrl, { signal })
+
+        if (signal?.aborted)
+          return
+
         revokeActiveMangaBlobUrl()
-        activeMangaBlobUrl = URL.createObjectURL(cachedBlob)
+        activeMangaBlobUrl = URL.createObjectURL(blob)
         page.localImageUrl = activeMangaBlobUrl
+      }
+      catch (err) {
+        if (!signal?.aborted)
+          console.warn('[Reader] Failed to load protected manga image:', err)
       }
     }
   }

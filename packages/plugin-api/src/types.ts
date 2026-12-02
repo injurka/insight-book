@@ -87,6 +87,8 @@ export interface InsightBookPluginApiFacade {
 }
 
 export interface InsightBookPluginContext {
+  /** Уникальный идентификатор плагина, которому выдан этот контекст */
+  pluginId?: string
   /** Показать уведомление пользователю */
   notify: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void
   /** Добавляет элемент в главное навигационное меню приложения */

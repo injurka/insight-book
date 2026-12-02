@@ -1,8 +1,10 @@
 import type { ErrorCode } from '../constants/error-codes'
 import { NotFoundError, ValidationError } from 'elysia'
-import { CORS_HEADERS } from '../config'
 import { ERROR_CODES } from '../constants/error-codes'
 import { logger } from '../utils/logger'
+import { getRequestUserId } from './auth'
+import { getRequestId } from './request-context'
+import { captureServerException } from './telemetry'
 
 export class AppError extends Error {
   public readonly code: ErrorCode
@@ -114,29 +116,47 @@ export function extractErrorInfo(error: unknown): ProcessedError {
   }
 }
 
-export function handleElysiaError({ error, set }: { error: unknown, set: { status?: number | string } }): ProcessedError {
+export function handleElysiaError({
+  error,
+  set,
+  request,
+}: {
+  error: unknown
+  set: { status?: number | string }
+  request?: Request
+}): ProcessedError {
   const processed = extractErrorInfo(error)
   set.status = processed.status
 
-  return processed
-}
+  if (processed.status >= 500) {
+    const requestId = getRequestId(request)
+    const userId = getRequestUserId(request)
+    let path: string | undefined
 
-export function apiWrapper(handler: (req: Request) => Promise<Response> | Response): (req: Request) => Promise<Response> {
-  return async (req: Request) => {
-    try {
-      return await handler(req)
-    }
-    catch (error: unknown) {
-      const processed = extractErrorInfo(error)
-
-      if (processed.status >= 500) {
-        logger.error({ err: error }, `[API Error] ${req.method} ${req.url}:`)
+    if (request) {
+      try {
+        path = new URL(request.url).pathname
       }
-
-      return new Response(JSON.stringify(processed), {
-        status: processed.status,
-        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-      })
+      catch { }
     }
+
+    logger.error({
+      err: error,
+      requestId,
+      userId,
+      method: request?.method,
+      path,
+      code: processed.code,
+    }, '[Unhandled API Error]')
+
+    captureServerException(error, {
+      requestId,
+      userId,
+      method: request?.method,
+      path,
+      extra: { code: processed.code },
+    })
   }
+
+  return processed
 }

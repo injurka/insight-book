@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import { computed, nextTick, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onUnmounted, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppWakeLock } from '~/01.shared/composables/use-app-wake-lock'
 import { useDelayedLoading } from '~/01.shared/composables/use-delayed-loading'
@@ -15,8 +15,6 @@ import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 import { useTextSelection } from '~/04.features/analysis'
 import { useFloatingAnalysisLayout } from '../composables/use-floating-analysis-layout'
 import { useParallelSync } from '../composables/use-parallel-sync'
-import { useQuoteHighlights } from '../composables/use-quote-highlights'
-import { useReaderContent } from '../composables/use-reader-content'
 import { useReaderContinuous } from '../composables/use-reader-continuous'
 import { useReaderDomHighlights } from '../composables/use-reader-dom-highlights'
 import { useReaderHotkeys } from '../composables/use-reader-hotkeys'
@@ -65,8 +63,8 @@ const {
 const { floating: isAnalysisFloating, offset: floatingOffset, dialogPosition, onDragEnd } = useFloatingAnalysisLayout(() => readerViewRef.value, () => analysisStore.sidebarOpen, () => `${readerStore.currentPage?.pageNum}:${readerStore.isPageLoading}:${readerStore.isParallelView}:${settingsStore.readerScrollMode}:${continuousPages.value.length}`)
 const { isHeaderVisible, onScroll } = useReaderScroll(savePaginatedScrollPosition, undefined, isRestoringScroll)
 const { performLayoutSync, syncLayout } = useParallelSync(readerViewRef, restoreScrollPosition)
-const { leftPaneContent, translatedPageContent, pageTranslationProgress } = useReaderContent()
 
+let layoutSyncTimer: ReturnType<typeof setTimeout> | null = null
 const PageAnalysisModal = lazyComponent(() => import('~/04.features/analysis/ui/modal/page-analysis-modal.vue'))
 const SelectionTooltip = lazyComponent(() => import('~/04.features/analysis/ui/selection-tooltip.vue'))
 const SentenceAnalysis = lazyComponent(() => import('~/04.features/analysis/ui/sentence-analysis.vue'))
@@ -74,9 +72,6 @@ const WordPopover = lazyComponent(() => import('~/04.features/analysis/ui/popove
 const GrammarPopover = lazyComponent(() => import('~/04.features/analysis/ui/popover/grammar-popover.vue'))
 
 const totalPages = computed(() => readerStore.currentBook?.totalPages ?? 0)
-const rightPaneContentForSync = computed(() => {
-  return pageTranslationProgress.value.isFullyTranslated ? translatedPageContent.value : leftPaneContent.value
-})
 
 watch([
   () => readerStore.currentPage,
@@ -94,25 +89,18 @@ watch([
   () => settingsStore.readerFontSize,
   () => settingsStore.readerLineHeight,
   () => settingsStore.readerContentWidthPercent,
-  rightPaneContentForSync,
 ], async () => {
   if (readerStore.isPageLoading)
     return
 
   await nextTick()
   await applyCodeHighlighting()
-
-  setTimeout(() => {
-    if (settingsStore.readerScrollMode === 'continuous')
-      syncLayout()
-    else
-      performLayoutSync()
-  }, 50)
+  scheduleLayoutSync()
 })
 watch(continuousPages, async () => {
   await nextTick()
   await applyCodeHighlighting()
-  setTimeout(syncLayout, 50)
+  scheduleLayoutSync(true)
 })
 watch(() => readerStore.isPageLoading, async (isLoading) => {
   if (isLoading && readerViewRef.value) {
@@ -122,14 +110,23 @@ watch(() => readerStore.isPageLoading, async (isLoading) => {
   if (!isLoading && readerStore.currentPage) {
     await nextTick()
     await applyCodeHighlighting()
-    setTimeout(() => {
-      if (settingsStore.readerScrollMode === 'continuous')
-        syncLayout()
-      else
-        performLayoutSync()
-    }, 50)
+    scheduleLayoutSync()
   }
 }, { immediate: true })
+
+function scheduleLayoutSync(continuousOnly = false) {
+  if (layoutSyncTimer)
+    clearTimeout(layoutSyncTimer)
+
+  layoutSyncTimer = setTimeout(() => {
+    layoutSyncTimer = null
+
+    if (continuousOnly || settingsStore.readerScrollMode === 'continuous')
+      syncLayout()
+    else
+      performLayoutSync()
+  }, 50)
+}
 
 async function handlePrev() {
   if (settingsStore.readerScrollMode === 'continuous') {
@@ -238,7 +235,13 @@ function handleReaderLayoutTransitionEnd(event: TransitionEvent) {
 useAppWakeLock(() => analysisStore.isManualPageAnalysisActive || analysisStore.isAutoPageAnalysisActive)
 useReadingSession()
 useReaderHotkeys(handlePrev, handleNext)
-useQuoteHighlights(readerViewRef, [leftPaneContent, translatedPageContent])
+
+onUnmounted(() => {
+  if (layoutSyncTimer) {
+    clearTimeout(layoutSyncTimer)
+    layoutSyncTimer = null
+  }
+})
 </script>
 
 <template>

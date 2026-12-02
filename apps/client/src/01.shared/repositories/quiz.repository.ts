@@ -2,7 +2,7 @@ import type { QuizLevelDomain } from '~/01.shared/types/schemas/quiz.schema'
 import { z } from 'zod'
 import { applyAcl } from '~/01.shared/lib/acl'
 import { api } from '~/01.shared/services/api.service'
-import { QuizLevelSchema, QuizQuestionsResponseSchema } from '~/01.shared/types/schemas/quiz.schema'
+import { QuizLevelSchema, QuizQuestionsResponseSchema, QuizSubmitResponseSchema } from '~/01.shared/types/schemas/quiz.schema'
 
 export type QuizQuestionsResponseDomain = z.infer<typeof QuizQuestionsResponseSchema>
 
@@ -25,7 +25,11 @@ export class DefaultQuizRepository implements IQuizRepository {
     return applyAcl(QuizQuestionsResponseSchema, raw, 'quiz.generate()')
   }
 
-  async submit(lang: string, level: string, scorePct: number) { return api.quiz.submit(lang, level, scorePct) }
+  async submit(lang: string, level: string, scorePct: number) {
+    const raw = await api.quiz.submit(lang, level, scorePct)
+
+    return applyAcl(QuizSubmitResponseSchema, raw, 'quiz.submit()')
+  }
 }
 
 export const quizRepository: IQuizRepository = new DefaultQuizRepository()

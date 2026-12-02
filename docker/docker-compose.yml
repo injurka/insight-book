@@ -8,8 +8,6 @@ services:
     environment:
       - VITE_API_URL=${VITE_API_URL:-}
       - VITE_CDN_URL=${VITE_CDN_URL:-}
-    volumes:
-      - ./configs:/usr/share/nginx/html/configs
     networks:
       - trip-net
     labels:
@@ -21,12 +19,14 @@ services:
       - "traefik.docker.network=trip-net"
 
   insight-book-server:
+    stop_grace_period: 30s
     build:
       context: ..
       dockerfile: docker/Dockerfile.server
     image: ${REGISTRY:-docker.io}/injurka/insight-book-server:${V_SERVER:-latest}
     restart: unless-stopped
     environment:
+      - NODE_ENV=${NODE_ENV:-production}
       - PORT=4445
       - DB_PATH=${DB_PATH:-/db/insight-book.sqlite}
       - CATALOG_DB_PATH=${CATALOG_DB_PATH:-/db/catalog.sqlite}
@@ -36,10 +36,12 @@ services:
       - CATALOG_DATABASE_AUTH_TOKEN=${CATALOG_DATABASE_AUTH_TOKEN:-}
       - AI_CONFIG_PATH=${AI_CONFIG_PATH:-/configs/ai-config.json}
       - UPLOADS_PATH=/uploads
-      - AUTH_MODE=${AUTH_MODE:-single}
-      - JWT_SECRET=${JWT_SECRET:-super-secret-key}
+      - DUMPS_PATH=/dumps
+      - AUTH_MODE=${AUTH_MODE:-multi}
+      - JWT_SECRET=${JWT_SECRET:-}
       - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
       - ENABLE_AUTO_DUMP=${ENABLE_AUTO_DUMP:-true}
       - DUMP_MEDIA=${DUMP_MEDIA:-false}
       - S3_BUCKET=${S3_BUCKET:-}
@@ -66,7 +68,8 @@ services:
     volumes:
       - ./db:/db
       - ./uploads:/uploads
-      - ./configs:/configs
+      - ./dumps:/dumps
+      - ./configs:/configs:ro
     networks:
       - trip-net
     labels:

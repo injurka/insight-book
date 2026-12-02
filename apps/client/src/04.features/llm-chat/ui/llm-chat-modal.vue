@@ -1,4 +1,3 @@
-<!-- eslint-disable regexp/no-super-linear-backtracking -->
 <script setup lang="ts">
 import type { PromptItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
@@ -9,6 +8,7 @@ import { useToast } from '~/01.shared/composables/use-toast'
 import { formatMarkdown } from '~/01.shared/lib/markdown'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
@@ -256,7 +256,11 @@ onMounted(() => {
             role="group"
           >
             <div class="message-bubble">
-              <div class="message-content" v-html="formatMarkdown(msg.text)" />
+              <KitSafeHtml
+                class="message-content"
+                mode="markdown"
+                :html="formatMarkdown(msg.text)"
+              />
             </div>
           </div>
           <div v-if="isAiLoading" class="chat-message ai">

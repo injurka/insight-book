@@ -1,12 +1,13 @@
 import type { IUserRepository } from '../repositories/interfaces'
-import path from 'node:path'
+import { randomInt } from 'node:crypto'
 import jwt from 'jsonwebtoken'
 import { z } from 'zod'
-import { AUTH_MODE, FRONTEND_URL, JWT_SECRET, UNISENDER_API_KEY, YANDEX_CLIENT_ID, YANDEX_CLIENT_SECRET } from '../config'
+import { AUTH_MODE, FRONTEND_URL, JWT_SECRET, NODE_ENV, UNISENDER_API_KEY, YANDEX_CLIENT_ID, YANDEX_CLIENT_SECRET } from '../config'
 import { ERROR_CODES } from '../constants/error-codes'
 import { ROLES } from '../constants/roles'
 import { userRepository } from '../repositories/user.repository'
 import { AppError } from '../utils/errors'
+import { isSafePublicImageFilename, sanitizeImageUpload } from '../utils/image-upload'
 import { logger } from '../utils/logger'
 import { storageService } from './storage.service'
 
@@ -95,7 +96,8 @@ export class AuthService {
     if (existingUser)
       throw new AppError(400, ERROR_CODES.AUTH.EMAIL_ALREADY_EXISTS, 'User with this email already exists')
 
-    const code = Math.floor(100000 + Math.random() * 900000).toString()
+    const code = randomInt(100000, 1000000).toString()
+    await this.userRepo.deleteEmailConfirmations(email)
     await this.userRepo.createEmailConfirmation(email, code)
 
     if (UNISENDER_API_KEY) {
@@ -144,8 +146,11 @@ export class AuthService {
         throw new AppError(500, ERROR_CODES.SYSTEM.EMAIL_SEND_FAILED, `Email send failed: ${errorMessage}`)
       }
     }
-    else {
+    else if (NODE_ENV !== 'production') {
       logger.warn(`[DEV] Registration code for ${email}: ${code}`)
+    }
+    else {
+      throw new AppError(503, ERROR_CODES.SYSTEM.EMAIL_SEND_FAILED, 'Email delivery service is not configured')
     }
 
     return { success: true, message: 'Код отправлен на почту' }
@@ -195,18 +200,17 @@ export class AuthService {
 
   async updateAvatar(userId: number, file: File) {
     const user = await this.userRepo.findById(userId)
-    const buffer = await file.arrayBuffer()
-    const ext = path.extname(file.name).toLowerCase() || '.jpg'
-    const filename = `${Date.now()}_avatar_${userId}${ext}`
+    const { buffer, ext, contentType } = await sanitizeImageUpload(file, { maxWidth: 512, maxHeight: 512 })
+    const filename = `${Date.now()}_${crypto.randomUUID().slice(0, 8)}_avatar_${userId}${ext}`
 
     if (user?.avatarUrl && user.avatarUrl.startsWith('/api/uploads/avatars/')) {
-      const oldFilename = user.avatarUrl.split('/').pop()
+      const oldFilename = user.avatarUrl.slice('/api/uploads/avatars/'.length)
 
-      if (oldFilename)
+      if (isSafePublicImageFilename(oldFilename))
         await storageService.deleteFile(`avatars/${oldFilename}`)
     }
 
-    await storageService.uploadFile(`avatars/${filename}`, buffer, `image/${ext.slice(1)}`)
+    await storageService.uploadFile(`avatars/${filename}`, buffer, contentType)
 
     const avatarUrl = `/api/uploads/avatars/${filename}`
     await this.userRepo.updateUser(userId, { avatarUrl })
@@ -215,9 +219,15 @@ export class AuthService {
   }
 
   async getAvatarImage(filename: string) {
-    const key = `avatars/${filename}`
+    if (!isSafePublicImageFilename(filename))
+      return null
 
-    return await storageService.getFile(key)
+    const fileData = await storageService.getFile(`avatars/${filename}`)
+
+    if (!fileData || !fileData.contentType.startsWith('image/'))
+      return null
+
+    return fileData
   }
 
   async updateUsername(userId: number, username: string) {

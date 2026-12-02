@@ -1,30 +1,7 @@
 import { Elysia, t } from 'elysia'
-import jwt from 'jsonwebtoken'
-import { AUTH_MODE, JWT_SECRET } from '../config'
-import { ERROR_CODES } from '../constants/error-codes'
 import { pushService } from '../services/push.service'
-import { AppError, handleElysiaError } from '../utils/errors'
-
-export const authPlugin = new Elysia().derive({ as: 'scoped' }, ({ headers }) => {
-  if (AUTH_MODE === 'single')
-    return { userId: 1 }
-
-  const authHeader = headers.authorization
-
-  if (!authHeader || !authHeader.startsWith('Bearer '))
-    throw new AppError(401, ERROR_CODES.AUTH.UNAUTHORIZED, 'Unauthorized')
-
-  const token = authHeader.split(' ')[1]
-
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: number }
-
-    return { userId: decoded.userId }
-  }
-  catch {
-    throw new AppError(401, ERROR_CODES.AUTH.INVALID_TOKEN, 'Invalid token')
-  }
-})
+import { authPlugin } from '../utils/auth'
+import { handleElysiaError } from '../utils/errors'
 
 export const pushRouter = new Elysia({ prefix: '/api/push' })
   .use(authPlugin)
@@ -36,8 +13,11 @@ export const pushRouter = new Elysia({ prefix: '/api/push' })
     return pushService.subscribeWebPush(userId, body.endpoint, body.keys)
   }, {
     body: t.Object({
-      endpoint: t.String(),
-      keys: t.Any(),
+      endpoint: t.String({ minLength: 1, maxLength: 2048 }),
+      keys: t.Object({
+        p256dh: t.String({ minLength: 1, maxLength: 512 }),
+        auth: t.String({ minLength: 1, maxLength: 512 }),
+      }),
     }),
   })
   .post('/unsubscribe', async ({ body, userId }) => {
@@ -64,7 +44,7 @@ export const pushRouter = new Elysia({ prefix: '/api/push' })
       timeStart: t.Optional(t.String()),
       timeEnd: t.Optional(t.String()),
       timezone: t.Optional(t.String()),
-      uiLanguage: t.Optional(t.String()),
-      pushCount: t.Optional(t.Number()),
+      uiLanguage: t.Optional(t.String({ maxLength: 16 })),
+      pushCount: t.Optional(t.Integer({ minimum: 0, maximum: 10 })),
     }),
   })

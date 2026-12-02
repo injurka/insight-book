@@ -1,42 +1,24 @@
 import type { ModelMessage } from '../types'
 import type { TokenUsage } from '../utils/llm-api'
 import { Elysia, t } from 'elysia'
-import jwt from 'jsonwebtoken'
-import { AUTH_MODE, JWT_SECRET } from '../config'
 import { ERROR_CODES } from '../constants/error-codes'
 import { checkTokenLimit } from '../services/limits.service'
 import { trackTokenUsage } from '../services/token.service'
 import { analyzeSentence } from '../services/word-analysis.service'
+import { authPlugin } from '../utils/auth'
 import { AppError, handleElysiaError } from '../utils/errors'
 import { extractLlmConfig, normalizeLanguageCode, parseLlmJson } from '../utils/helpers'
 import { callLlmApi, callLlmJsonWithRetry } from '../utils/llm-api'
 import { logger } from '../utils/logger'
+import { createRateLimiter, getClientIp } from '../utils/rate-limit'
 
-const authPlugin = new Elysia().derive({ as: 'scoped' }, ({ headers }) => {
-  if (AUTH_MODE === 'single')
-    return { userId: 1 }
-
-  const authHeader = headers.authorization
-
-  if (!authHeader || !authHeader.startsWith('Bearer '))
-    throw new AppError(401, ERROR_CODES.AUTH.UNAUTHORIZED, 'Unauthorized')
-
-  const token = authHeader.split(' ')[1]
-
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: number }
-
-    return { userId: decoded.userId }
-  }
-  catch {
-    throw new AppError(401, ERROR_CODES.AUTH.INVALID_TOKEN, 'Invalid token')
-  }
-})
+const llmLimiter = createRateLimiter(60, 60_000)
 
 export const llmController = new Elysia({ prefix: '/api/llm' })
   .use(authPlugin)
   .onError(handleElysiaError)
   .post('/generate', async ({ userId, body, request }) => {
+    llmLimiter(`llm:${userId}:${getClientIp(request)}`)
     await checkTokenLimit(userId)
     const config = extractLlmConfig(request)
 
@@ -126,12 +108,16 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
         }
       }
       catch (e) {
+        if (e instanceof AppError)
+          throw e
+
         lastError = e as Error
         logger.warn({ err: lastError }, `[LLM Generate Controller] Failed with model [${model}]:`)
       }
     }
 
-    throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, `LLM generation failed: ${lastError?.message || 'Unknown error'}`)
+    logger.error({ err: lastError }, '[LLM Generate Controller] All models failed')
+    throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, 'LLM generation failed')
   }, {
     body: t.Object({
       action: t.Optional(t.String()),
@@ -146,6 +132,7 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
     }),
   })
   .post('/analyze', async ({ userId, body, request }) => {
+    llmLimiter(`llm:${userId}:${getClientIp(request)}`)
     const {
       sentence,
       language,
@@ -173,10 +160,10 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
     )
   }, {
     body: t.Object({
-      sentence: t.String(),
-      language: t.String(),
-      targetLang: t.Optional(t.String()),
-      context: t.Optional(t.String()),
+      sentence: t.String({ minLength: 1, maxLength: 600 }),
+      language: t.String({ minLength: 1, maxLength: 32 }),
+      targetLang: t.Optional(t.String({ maxLength: 32 })),
+      context: t.Optional(t.String({ maxLength: 5000 })),
       type: t.Optional(t.Union([t.Literal('sentence'), t.Literal('word')])),
     }),
   })

@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import type { SubscriptionTier } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitBadge, KitBtn, KitError, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { onMounted, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
-import KitBadge from '~/02.kit/atoms/kit-badge.vue'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitSkeleton from '~/02.kit/atoms/kit-skeleton.vue'
-import KitError from '~/02.kit/organisms/kit-error.vue'
 
 const { admin } = useRepos()
 
@@ -17,6 +14,7 @@ const error = ref('')
 async function load() {
   loading.value = true
   error.value = ''
+
   try {
     tiers.value = await admin.getSubscriptionTiers()
   }
@@ -29,6 +27,7 @@ async function load() {
 async function handleDelete(tier: SubscriptionTier) {
   if (!confirm(`Удалить тариф "${tier.nameRu || tier.id}"?`))
     return
+
   try {
     await admin.deleteSubscriptionTier(tier.id)
     await load()

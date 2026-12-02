@@ -8,6 +8,7 @@ import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { useTts } from '~/01.shared/composables/use-tts'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { Flashcard } from '~/03.domain/entities/flashcard.entity.ts'
 import { PronunciationCheck } from '~/04.features/pronunciation-check'
 import { useDictionaryWords } from '../../../composables/use-dictionary-words'
@@ -456,7 +457,11 @@ function gradeCard(grade: number) {
         </div>
       </div>
 
-      <div v-if="currentMode !== 'choice' && currentMode !== 'choice-reverse' && currentMode !== 'typing'" class="translation-box fade-in" v-html="card.translation" />
+      <KitSafeHtml
+        v-if="currentMode !== 'choice' && currentMode !== 'choice-reverse' && currentMode !== 'typing'"
+        class="translation-box fade-in"
+        :html="card.translation"
+      />
 
       <div v-if="originalSentence" class="original-sentence fade-in">
         <Icon icon="mdi:format-quote-close" class="quote-icon" />

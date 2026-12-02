@@ -1,10 +1,16 @@
 import type { UserData } from '~/01.shared/types/models'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { acceptAuthSession, authSessionSnapshot } from '../services/auth-session.service'
+import {
+  acceptAuthSession,
+  authSessionSnapshot,
+  clearAuthSession,
+  getAccessToken,
+} from '../services/auth-session.service'
 import { useAuthStore } from './auth.store'
 
 const meMock = vi.fn()
+const restoreSessionMock = vi.fn()
 const getMyPluginsMock = vi.fn()
 const invalidateQueriesMock = vi.fn()
 
@@ -18,6 +24,7 @@ vi.mock('~/00.plugins/di', () => ({
   useRepos: () => ({
     auth: {
       logout: vi.fn().mockResolvedValue(undefined),
+      restoreSession: restoreSessionMock,
       me: meMock,
       updateAvatar: vi.fn(),
       updateUsername: vi.fn(),
@@ -59,14 +66,16 @@ function makeUser(overrides: Partial<UserData> = {}): UserData {
 describe('authStore - checkAuth', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    clearAuthSession({ broadcast: false })
     localStorage.clear()
     vi.clearAllMocks()
+    restoreSessionMock.mockResolvedValue(false)
     getMyPluginsMock.mockResolvedValue([])
   })
 
-  it('logs the user in when a token exists and the server responds successfully', async () => {
+  it('logs the user in when a RAM token exists and the server responds successfully', async () => {
     const user = makeUser()
-    localStorage.setItem('insight_token', 'token-123')
+    acceptAuthSession({ token: 'token-123' }, undefined, { broadcast: false })
     meMock.mockResolvedValue({ user, mode: 'multi' })
 
     const store = useAuthStore()
@@ -76,9 +85,30 @@ describe('authStore - checkAuth', () => {
     expect(store.user).toEqual(user)
     expect(store.isSingleMode).toBe(false)
     expect(store.isAuthReady).toBe(true)
+    expect(localStorage.getItem('insight_token')).toBeNull()
     expect(localStorage.getItem('insight_uid')).toBe(String(user.id))
     expect(localStorage.getItem('insight_user_data')).toBe(JSON.stringify(user))
     expect(localStorage.getItem('insight_auth_mode')).toBe('multi')
+  })
+
+  it('restores RAM session via cookie/keyring when auth hint exists after page reload', async () => {
+    const user = makeUser()
+    localStorage.setItem('insight_auth_active', '1')
+    restoreSessionMock.mockImplementation(async () => {
+      acceptAuthSession({ accessToken: 'restored-access', expiresIn: 900 }, undefined, { broadcast: false })
+
+      return true
+    })
+    meMock.mockResolvedValue({ user, mode: 'multi' })
+
+    const store = useAuthStore()
+    await store.checkAuth()
+
+    expect(restoreSessionMock).toHaveBeenCalledTimes(1)
+    expect(meMock).toHaveBeenCalledTimes(1)
+    expect(getAccessToken()).toBe('restored-access')
+    expect(store.user).toEqual(user)
+    expect(localStorage.getItem('insight_token')).toBeNull()
   })
 
   it('keeps a pending sign-in valid when startup confirms the browser is already signed out', async () => {
@@ -99,11 +129,11 @@ describe('authStore - checkAuth', () => {
     })
     meMock.mockReturnValueOnce(oldRequest).mockResolvedValueOnce({ user, mode: 'multi' })
 
-    localStorage.setItem('insight_token', 'old-token')
+    acceptAuthSession({ token: 'old-token' }, undefined, { broadcast: false })
     const store = useAuthStore()
     const oldRefresh = store.checkAuth()
 
-    localStorage.setItem('insight_token', 'yandex-token')
+    acceptAuthSession({ token: 'yandex-token' }, undefined, { broadcast: false })
     const newRefresh = store.checkAuth()
     await newRefresh
 
@@ -113,25 +143,25 @@ describe('authStore - checkAuth', () => {
     expect(meMock).toHaveBeenCalledTimes(2)
     expect(store.user).toEqual(user)
     expect(store.isAuthRefreshing).toBe(false)
-    expect(localStorage.getItem('insight_token')).toBe('yandex-token')
+    expect(getAccessToken()).toBe('yandex-token')
   })
 
   it('applies the user response after access-token rotation within the same session', async () => {
-    const pair = { accessToken: 'old-access', refreshToken: 'refresh-token-000000001', expiresIn: 900 }
-    acceptAuthSession(pair, 'stable-session')
+    const pair = { accessToken: 'old-access', expiresIn: 900 }
+    acceptAuthSession(pair, 'stable-session', { broadcast: false })
     meMock.mockImplementation(async () => {
-      acceptAuthSession({ ...pair, accessToken: 'new-access' }, 'stable-session')
+      acceptAuthSession({ ...pair, accessToken: 'new-access' }, 'stable-session', { broadcast: false })
 
       return { user: makeUser(), mode: 'multi' }
     })
     const store = useAuthStore()
     await store.checkAuth()
     expect(store.user).toEqual(makeUser())
-    expect(localStorage.getItem('insight_token')).toBe('new-access')
+    expect(getAccessToken()).toBe('new-access')
   })
 
   it('clears the token and user when the server returns no user', async () => {
-    localStorage.setItem('insight_token', 'stale-token')
+    acceptAuthSession({ token: 'stale-token' }, undefined, { broadcast: false })
     localStorage.setItem('insight_uid', '1')
     localStorage.setItem('insight_user_data', JSON.stringify(makeUser()))
     meMock.mockResolvedValue({ user: null, mode: 'multi' })
@@ -142,15 +172,15 @@ describe('authStore - checkAuth', () => {
     expect(store.user).toBeNull()
     expect(store.isSingleMode).toBe(false)
     expect(store.isAuthReady).toBe(true)
-    expect(localStorage.getItem('insight_token')).toBeNull()
+    expect(getAccessToken()).toBeNull()
     expect(localStorage.getItem('insight_uid')).toBeNull()
     expect(localStorage.getItem('insight_user_data')).toBeNull()
     expect(localStorage.getItem('insight_auth_mode')).toBe('multi')
   })
 
-  it('falls back to the cached user when the server request fails but a token and cached user exist', async () => {
+  it('falls back to the cached user when the server request fails but an active session and cached user exist', async () => {
     const cachedUser = makeUser({ id: 7, username: 'cached' })
-    localStorage.setItem('insight_token', 'token-123')
+    acceptAuthSession({ token: 'token-123' }, undefined, { broadcast: false })
     localStorage.setItem('insight_user_data', JSON.stringify(cachedUser))
     localStorage.setItem('insight_auth_mode', 'multi')
     meMock.mockRejectedValue(new Error('Network Error'))
@@ -164,7 +194,7 @@ describe('authStore - checkAuth', () => {
   })
 
   it('logs the user out when the server request fails and there is no cached user', async () => {
-    localStorage.setItem('insight_token', 'token-123')
+    acceptAuthSession({ token: 'token-123' }, undefined, { broadcast: false })
     meMock.mockRejectedValue(new Error('401 Unauthorized'))
 
     const store = useAuthStore()
@@ -176,7 +206,7 @@ describe('authStore - checkAuth', () => {
 
   it('logs the user out on 401 even when a cached user exists', async () => {
     const cachedUser = makeUser({ id: 7, username: 'cached' })
-    localStorage.setItem('insight_token', 'token-123')
+    acceptAuthSession({ token: 'token-123' }, undefined, { broadcast: false })
     localStorage.setItem('insight_user_data', JSON.stringify(cachedUser))
     const unauthorized = Object.assign(new Error('Unauthorized'), { status: 401 })
     meMock.mockRejectedValue(unauthorized)
@@ -185,7 +215,7 @@ describe('authStore - checkAuth', () => {
     await store.checkAuth()
 
     expect(store.user).toBeNull()
-    expect(localStorage.getItem('insight_token')).toBeNull()
+    expect(getAccessToken()).toBeNull()
     expect(localStorage.getItem('insight_user_data')).toBeNull()
   })
 
@@ -213,7 +243,7 @@ describe('authStore - checkAuth', () => {
   })
 
   it('ignores a corrupted cached user instead of aborting auth initialization', async () => {
-    localStorage.setItem('insight_token', 'token-123')
+    acceptAuthSession({ token: 'token-123' }, undefined, { broadcast: false })
     localStorage.setItem('insight_user_data', '{broken-json')
     meMock.mockRejectedValue(new Error('Network Error'))
 
@@ -226,7 +256,7 @@ describe('authStore - checkAuth', () => {
   })
 
   it('clears a cached session when the API says that its user no longer exists', async () => {
-    localStorage.setItem('insight_token', 'stale-token')
+    acceptAuthSession({ token: 'stale-token' }, undefined, { broadcast: false })
     localStorage.setItem('insight_user_data', JSON.stringify(makeUser()))
     const missingUser = Object.assign(new Error('User not found'), { status: 404, code: 'USER_NOT_FOUND' })
     meMock.mockRejectedValue(missingUser)
@@ -235,7 +265,7 @@ describe('authStore - checkAuth', () => {
     await store.checkAuth()
 
     expect(store.user).toBeNull()
-    expect(localStorage.getItem('insight_token')).toBeNull()
+    expect(getAccessToken()).toBeNull()
     expect(localStorage.getItem('insight_user_data')).toBeNull()
   })
 })
@@ -243,14 +273,16 @@ describe('authStore - checkAuth', () => {
 describe('authStore - isSingleMode', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    clearAuthSession({ broadcast: false })
     localStorage.clear()
     vi.clearAllMocks()
+    restoreSessionMock.mockResolvedValue(false)
     getMyPluginsMock.mockResolvedValue([])
   })
 
   it('is set to true when the server responds with single mode', async () => {
     const user = makeUser()
-    localStorage.setItem('insight_token', 'token-123')
+    acceptAuthSession({ token: 'token-123' }, undefined, { broadcast: false })
     meMock.mockResolvedValue({ user, mode: 'single' })
 
     const store = useAuthStore()
@@ -290,14 +322,16 @@ describe('authStore - isSingleMode', () => {
 describe('authStore - cache invalidation', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    clearAuthSession({ broadcast: false })
     localStorage.clear()
     vi.clearAllMocks()
+    restoreSessionMock.mockResolvedValue(false)
     getMyPluginsMock.mockResolvedValue([])
   })
 
   it('invalidates books query cache after successful user authentication', async () => {
     const user = makeUser()
-    localStorage.setItem('insight_token', 'token-123')
+    acceptAuthSession({ token: 'token-123' }, undefined, { broadcast: false })
     meMock.mockResolvedValue({ user, mode: 'multi' })
 
     const store = useAuthStore()

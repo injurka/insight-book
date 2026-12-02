@@ -1,243 +1,219 @@
-/* eslint-disable regexp/no-super-linear-backtracking */
-import DOMPurify from 'dompurify'
+import type { Tokens } from 'marked'
+import { Marked } from 'marked'
+import { sanitizeHtml } from './sanitize-html'
 
-function splitTableRow(line: string): string[] {
-  let trimmed = line.trim()
-
-  if (trimmed.startsWith('|'))
-    trimmed = trimmed.slice(1)
-
-  if (trimmed.endsWith('|'))
-    trimmed = trimmed.slice(0, -1)
-
-  return trimmed.split('|').map(s => s.trim())
-}
-
-function isTableDelimiter(line: string): boolean {
-  const trimmed = line.trim()
-
-  if (!trimmed.includes('-') || !trimmed.includes('|'))
-    return false
-
-  const cells = splitTableRow(trimmed)
-
-  return cells.length > 0 && cells.every(c => /^:?-{2,}:?$/.test(c))
-}
-
-function getTableAlignment(cell: string): 'left' | 'center' | 'right' | '' {
-  const trimmed = cell.trim()
-
-  if (trimmed.startsWith(':') && trimmed.endsWith(':'))
-    return 'center'
-
-  if (trimmed.endsWith(':'))
-    return 'right'
-
-  if (trimmed.startsWith(':'))
-    return 'left'
-
-  return ''
-}
-
-function renderHtmlTable(headerCells: string[], delimiterCells: string[], bodyRows: string[][]): string {
-  const alignments = delimiterCells.map(getTableAlignment)
-  const thead = `<thead><tr>${headerCells
-    .map((c, idx) => {
-      const align = alignments[idx] ? ` align="${alignments[idx]}"` : ''
-
-      return `<th${align}>${c}</th>`
-    })
-    .join('')}</tr></thead>`
-
-  const tbody = `<tbody>${bodyRows
-    .map(row => `<tr>${headerCells
-      .map((_, colIdx) => {
-        const cell = row[colIdx] ?? ''
-        const align = alignments[colIdx] ? ` align="${alignments[colIdx]}"` : ''
-
-        return `<td${align}>${cell}</td>`
-      })
-      .join('')}</tr>`)
-    .join('')}</tbody>`
-
-  return `<table class="markdown-table">${thead}${tbody}</table>`
-}
-
-function parseTableBlock(lines: string[], startIndex: number): { html: string, nextIndex: number } | null {
-  if (startIndex + 1 >= lines.length || !lines[startIndex].includes('|') || !isTableDelimiter(lines[startIndex + 1]))
-    return null
-
-  const headerCells = splitTableRow(lines[startIndex])
-  const delimiterCells = splitTableRow(lines[startIndex + 1])
-
-  if (headerCells.length === 0 || headerCells.length !== delimiterCells.length)
-    return null
-
-  const bodyRows: string[][] = []
-  let i = startIndex + 2
-
-  while (i < lines.length && lines[i].includes('|') && lines[i].trim().length > 0) {
-    if (isTableDelimiter(lines[i]))
-      break
-
-    bodyRows.push(splitTableRow(lines[i]))
-    i++
-  }
-
-  return {
-    html: renderHtmlTable(headerCells, delimiterCells, bodyRows),
-    nextIndex: i,
-  }
-}
-
-function parseMarkdownTables(text: string): string {
-  const lines = text.split('\n')
-  const result: string[] = []
-  let i = 0
-
-  while (i < lines.length) {
-    const table = parseTableBlock(lines, i)
-
-    if (table) {
-      result.push(table.html)
-      i = table.nextIndex
-      continue
-    }
-
-    result.push(lines[i])
-    i++
-  }
-
-  return result.join('\n')
-}
-
-export function formatMarkdown(text: string): string {
-  if (!text)
-    return ''
-
-  let processed = text.trim()
-  const blocks: string[] = []
-  let placeholderPrefix = '%%BLOCK_PLACEHOLDER_'
-
-  while (text.includes(placeholderPrefix))
-    placeholderPrefix = `%${placeholderPrefix}`
-
-  // 1. Извлекаем и форматируем многострочные блоки кода
-  processed = processed.replace(/```([\w+-]*)[^\S\n]*\n?([\s\S]*?)```/g, (_, lang, codeContent) => {
-    const escaped = codeContent
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-
-    const langClass = lang ? `language-${lang.toLowerCase()}` : 'language-javascript'
-    const formattedCode = `<pre class="chat-code-block ${langClass}"><code class="chat-code ${langClass}">${escaped}</code></pre>`
-    const placeholder = `${placeholderPrefix}${blocks.length}%%`
-    blocks.push(formattedCode)
-
-    return placeholder
-  })
-
-  // 2. Извлекаем инлайн-код
-  processed = processed.replace(/`([^`]+)`/g, (_, inlineCode) => {
-    const escaped = inlineCode
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-    const formattedCode = `<code class="chat-code">${escaped}</code>`
-    const placeholder = `${placeholderPrefix}${blocks.length}%%`
-    blocks.push(formattedCode)
-
-    return placeholder
-  })
-
-  // 3. Экранируем сырой HTML во входном тексте
-  processed = processed
+function escapeHtml(text: string): string {
+  return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
 
-  // 4. Таблицы
-  processed = parseMarkdownTables(processed)
+function isBulletLine(line: string): boolean {
+  return /^\s*[-*]\s+/.test(line)
+}
 
-  // 5. Разделители (---, ***, ___)
-  processed = processed.replace(/^\s*[-*_]{3,}\s*$/gm, '<hr>')
+function isOrderedLine(line: string): boolean {
+  return /^\s*\d+\.\s+/.test(line)
+}
 
-  // 6. Заголовки
-  processed = processed
-    .replace(/^#### (.*)$/gm, '<h4>$1</h4>')
-    .replace(/^### (.*)$/gm, '<h3>$1</h3>')
-    .replace(/^## (.*)$/gm, '<h2>$1</h2>')
-    .replace(/^# (.*)$/gm, '<h1>$1</h1>')
+function isQuoteLine(line: string): boolean {
+  return /^\s*>\s?/.test(line)
+}
 
-  // 7. Цитаты
-  processed = processed.replace(/^\s*(?:>|&gt;)\s*(.*)$/gm, '<bq-line>$1</bq-line>')
-  processed = processed.replace(/(?:<bq-line>.*?<\/bq-line>\s*)+/g, (match) => {
-    const inner = match.replace(/<bq-line>(.*?)<\/bq-line>\s*/g, '$1<br>').replace(/<br>$/, '')
+function isFenceLine(line: string): boolean {
+  return /^\s*```/.test(line)
+}
 
-    return `<blockquote>${inner}</blockquote>`
-  })
+function isTableRowLine(line: string): boolean {
+  const trimmed = line.trim()
 
-  // 8. Списки
-  // Неупорядоченные списки
-  processed = processed.replace(/^\s*[-*]\s+(.*)$/gm, '<ul-li>$1</ul-li>')
-  processed = processed.replace(/(?:<ul-li>.*?<\/ul-li>\s*)+/g, match => `<ul>${match.replace(/ul-li>/g, 'li>')}</ul>`)
+  return trimmed.includes('|') && trimmed.length > 0
+}
 
-  // Упорядоченные / нумерованные списки
-  processed = processed.replace(/^\s*\d+\.\s+(.*)$/gm, '<ol-li>$1</ol-li>')
-  processed = processed.replace(/(?:<ol-li>.*?<\/ol-li>\s*)+/g, match => `<ol>${match.replace(/ol-li>/g, 'li>')}</ol>`)
+function isPlainLine(line: string): boolean {
+  const trimmed = line.trim()
 
-  // 9. Жирный и курсив
-  processed = processed
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+  return trimmed.length > 0
+    && !isBulletLine(line)
+    && !isOrderedLine(line)
+    && !isQuoteLine(line)
+    && !isFenceLine(line)
+    && !/^\s/.test(line)
+}
 
-  // 10. Заменяем переносы строк на <br> для обычного текста
-  processed = processed.replace(/\n/g, '<br>')
+/**
+ * Separates tight lists, blockquotes, and tables from an immediately following
+ * unindented plain line so LLM responses without blank lines render clean block
+ * boundaries. Runs in strict O(n) time without backtracking regexes.
+ */
+const MAX_BLOCKQUOTE_DEPTH = 10
 
-  // Очищаем лишние <br> внутри и вокруг блочных элементов
-  processed = processed.replace(/(<\/h[1-6]>|<\/ul>|<\/ol>|<\/li>|<\/blockquote>|<\/table>|<hr>|<br>)(<br>)+/g, '$1')
-  processed = processed.replace(/(<br>)+(<h[1-6]>|<ul>|<ol>|<blockquote>|<table|<hr)/g, '$2')
-  processed = processed.replace(/<ul><br>/g, '<ul>')
-  processed = processed.replace(/<ol><br>/g, '<ol>')
-  processed = processed.replace(/<\/li><br>/g, '</li>')
-  processed = processed.replace(/<blockquote><br>/g, '<blockquote>')
-  processed = processed.replace(/<\/blockquote><br>/g, '</blockquote>')
-  processed = processed.replace(/<table([^>]*)><br>/g, '<table$1>')
-  processed = processed.replace(/<\/table><br>/g, '</table>')
-  processed = processed.replace(/<tr><br>/g, '<tr>')
-  processed = processed.replace(/<\/tr><br>/g, '</tr>')
-  processed = processed.replace(/<th><br>/g, '<th>')
-  processed = processed.replace(/<\/th><br>/g, '</th>')
-  processed = processed.replace(/<td><br>/g, '<td>')
-  processed = processed.replace(/<\/td><br>/g, '</td>')
+/**
+ * Caps consecutive leading blockquote markers (`> > > ...`) per line to prevent
+ * stack overflow in recursive blockquote parsing on pathological inputs.
+ */
+function capBlockquoteDepth(line: string): string {
+  let depth = 0
+  let cursor = 0
 
-  // 11. Возвращаем блоки кода на место
-  processed = processed.replace(new RegExp(`${placeholderPrefix}(\\d+)%%`, 'g'), (_, index: string) => blocks[Number(index)])
+  while (cursor < line.length) {
+    while (cursor < line.length && (line[cursor] === ' ' || line[cursor] === '\t'))
+      cursor++
 
-  // 12. Очищаем итоговый HTML для безопасности
-  return DOMPurify.sanitize(processed, {
-    ALLOWED_TAGS: [
-      'strong',
-      'em',
-      'h1',
-      'h2',
-      'h3',
-      'h4',
-      'ul',
-      'ol',
-      'li',
-      'br',
-      'hr',
-      'pre',
-      'code',
-      'table',
-      'thead',
-      'tbody',
-      'tr',
-      'th',
-      'td',
-      'blockquote',
-    ],
-    ALLOWED_ATTR: ['class', 'align'],
-  })
+    if (line[cursor] !== '>')
+      break
+
+    depth++
+    cursor++
+
+    if (depth >= MAX_BLOCKQUOTE_DEPTH) {
+      const rest = line.slice(cursor).replace(/^[\s>]+/, '')
+
+      return `${'> '.repeat(MAX_BLOCKQUOTE_DEPTH)}${rest}`
+    }
+  }
+
+  return line
+}
+
+function shouldInsertBlankLineAfter(line: string, next: string): boolean {
+  if (!isPlainLine(next))
+    return false
+
+  if (isBulletLine(line) || isOrderedLine(line) || isQuoteLine(line))
+    return true
+
+  return isTableRowLine(line) && !isTableRowLine(next)
+}
+
+function normalizeTightBlocks(input: string): string {
+  const lines = input.replace(/\r\n?/g, '\n').split('\n')
+  const output: string[] = []
+  let inFence = false
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i]
+    const line = inFence ? rawLine : capBlockquoteDepth(rawLine)
+    output.push(line)
+
+    if (isFenceLine(line)) {
+      inFence = !inFence
+      continue
+    }
+
+    if (!inFence && i + 1 < lines.length && shouldInsertBlankLineAfter(line, lines[i + 1]))
+      output.push('')
+  }
+
+  return output.join('\n')
+}
+
+function normalizeLangClass(lang?: string): string {
+  const raw = (lang || '').trim().split(/\s+/)[0] || ''
+  const safe = raw.toLowerCase().replace(/[^a-z0-9_+-]/g, '')
+
+  return safe ? `language-${safe}` : 'language-javascript'
+}
+
+const markdownEngine = new Marked({
+  gfm: true,
+  breaks: true,
+  tokenizer: {
+    // Disable Setext headings so "line\n---" always renders as a divider (<hr>)
+    lheading() {
+      return undefined
+    },
+  },
+  renderer: {
+    html(token: Tokens.HTML | Tokens.Tag) {
+      return escapeHtml(token.raw)
+    },
+    code(token: Tokens.Code) {
+      const langClass = normalizeLangClass(token.lang)
+      const escaped = escapeHtml(token.text)
+
+      return `<pre class="chat-code-block ${langClass}"><code class="chat-code ${langClass}">${escaped}</code></pre>`
+    },
+    codespan(token: Tokens.Codespan) {
+      return `<code class="chat-code">${escapeHtml(token.text)}</code>`
+    },
+    heading(token: Tokens.Heading) {
+      const level = Math.min(4, Math.max(1, token.depth))
+      const content = this.parser.parseInline(token.tokens)
+
+      return `<h${level}>${content}</h${level}>`
+    },
+    hr() {
+      return '<hr>'
+    },
+    link(token: Tokens.Link) {
+      const label = this.parser.parseInline(token.tokens)
+      const href = escapeHtml(token.href || '')
+      const isExternal = /^https?:\/\//i.test(token.href || '')
+      const extraAttrs = isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''
+
+      return `<a href="${href}"${extraAttrs}>${label}</a>`
+    },
+    blockquote(token: Tokens.Blockquote) {
+      const inner = this.parser.parse(token.tokens).replace(/(?:<br>)+$/g, '')
+
+      return `<blockquote>${inner}</blockquote>`
+    },
+    list(token: Tokens.List) {
+      const tag = token.ordered ? 'ol' : 'ul'
+      const items = token.items.map(item => this.listitem(item)).join('')
+
+      return `<${tag}>${items}</${tag}>`
+    },
+    listitem(token: Tokens.ListItem) {
+      const inner = this.parser.parseInline(token.tokens).replace(/(?:<br>)+$/g, '')
+
+      return `<li>${inner}</li>`
+    },
+    paragraph(token: Tokens.Paragraph) {
+      return `${this.parser.parseInline(token.tokens)}<br>`
+    },
+    table(token: Tokens.Table) {
+      const headerHtml = token.header
+        .map((cell, idx) => {
+          const align = token.align[idx] ? ` align="${token.align[idx]}"` : ''
+
+          return `<th${align}>${this.parser.parseInline(cell.tokens)}</th>`
+        })
+        .join('')
+
+      const bodyHtml = token.rows
+        .map(row => `<tr>${row
+          .map((cell, colIdx) => {
+            const align = token.align[colIdx] ? ` align="${token.align[colIdx]}"` : ''
+
+            return `<td${align}>${this.parser.parseInline(cell.tokens)}</td>`
+          })
+          .join('')}</tr>`)
+        .join('')
+
+      return `<table class="markdown-table"><thead><tr>${headerHtml}</tr></thead><tbody>${bodyHtml}</tbody></table>`
+    },
+  },
+})
+
+function stripRedundantBoundaryBreaks(html: string): string {
+  return html
+    .replace(/<br>(?=<(?:h[1-6]|ul|ol|blockquote|table|hr|pre)\b)/g, '')
+    .replace(/(?:<br>)+$/g, '')
+    .trim()
+}
+
+export function formatMarkdown(text: string): string {
+  if (!text || !text.trim())
+    return ''
+
+  const normalized = normalizeTightBlocks(text.trim())
+  const rendered = markdownEngine.parse(normalized, { async: false })
+  const cleaned = stripRedundantBoundaryBreaks(rendered)
+
+  return sanitizeHtml(cleaned, 'markdown')
 }

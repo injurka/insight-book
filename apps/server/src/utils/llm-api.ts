@@ -1,7 +1,9 @@
-import type { ModelMessage } from 'ai'
-import type { LlmConfig } from '~/types'
+import type { LlmConfig, ModelMessage } from '~/types'
 import { logger } from '../utils/logger'
+import { AppError } from './errors'
 import { parseLlmJson } from './helpers'
+import { recordAiMetric } from './metrics'
+import { assertSafeOutboundUrl } from './outbound-url'
 
 const MAX_OUTPUT_TOKENS = 8192
 
@@ -40,8 +42,12 @@ async function callLlmApi(
   config: LlmConfig,
   forceJson: boolean = false,
 ): Promise<{ text: string, usage: TokenUsage }> {
+  if (config.isCustom) {
+    await assertSafeOutboundUrl(config.url, { label: 'Custom LLM URL' })
+  }
+
   try {
-    return await dispatchLlm(
+    const result = await dispatchLlm(
       modelName,
       messages,
       temperature,
@@ -49,8 +55,16 @@ async function callLlmApi(
       config,
       forceJson,
     )
+    recordAiMetric('llm', modelName, 'ok')
+
+    return result
   }
   catch (error: unknown) {
+    recordAiMetric('llm', modelName, 'error')
+
+    if (error instanceof AppError)
+      throw error
+
     const errObj = error as { message?: string }
     throw new Error(`AI SDK Error[${modelName}]: ${errObj?.message || JSON.stringify(error)} `)
   }
@@ -250,6 +264,7 @@ async function callOpenAiCompatible(params: {
         body,
         signal,
         headers,
+        disallowRedirects: Boolean(config.isCustom),
       })
 
       const content = data?.choices?.[0]?.message?.content
@@ -313,7 +328,7 @@ async function callGeminiNative(params: {
     forceJson,
   } = params
 
-  const url = buildGeminiGenerateContentUrl(config.url, modelName, config.key)
+  const url = buildGeminiGenerateContentUrl(config.url, modelName)
 
   const { systemText, contents } = toGeminiMessages(messages)
 
@@ -368,7 +383,9 @@ async function callGeminiNative(params: {
         signal,
         headers: {
           'Content-Type': 'application/json',
+          ...(config.key ? { 'x-goog-api-key': config.key } : {}),
         },
+        disallowRedirects: Boolean(config.isCustom),
       })
 
       const parts = data?.candidates?.[0]?.content?.parts
@@ -442,6 +459,7 @@ async function callOllamaNative(params: {
     headers: {
       'Content-Type': 'application/json',
     },
+    disallowRedirects: Boolean(config.isCustom),
   })
 
   const content = data?.message?.content
@@ -461,12 +479,14 @@ async function postJson<T>(params: {
   body: unknown
   signal: AbortSignal
   headers?: Record<string, string>
+  disallowRedirects?: boolean
 }): Promise<T> {
   const {
     url,
     body,
     signal,
     headers = {},
+    disallowRedirects = false,
   } = params
 
   const response = await fetch(url, {
@@ -474,6 +494,7 @@ async function postJson<T>(params: {
     headers,
     body: JSON.stringify(body),
     signal,
+    redirect: disallowRedirects ? 'error' : 'follow',
   })
 
   const text = await response.text()
@@ -658,7 +679,7 @@ function buildOpenAiChatCompletionsUrl(baseUrl: string): string {
   return `${url}/v1/chat/completions`
 }
 
-function buildGeminiGenerateContentUrl(baseUrl: string, modelName: string, apiKey?: string): string {
+function buildGeminiGenerateContentUrl(baseUrl: string, modelName: string): string {
   let url = stripTrailingSlash(baseUrl)
 
   if (!url.includes(':generateContent')) {
@@ -678,17 +699,7 @@ function buildGeminiGenerateContentUrl(baseUrl: string, modelName: string, apiKe
     }
   }
 
-  if (!apiKey) {
-    return url
-  }
-
-  const parsedUrl = new URL(url)
-
-  if (!parsedUrl.searchParams.has('key')) {
-    parsedUrl.searchParams.set('key', apiKey)
-  }
-
-  return parsedUrl.toString()
+  return url
 }
 
 function buildOllamaChatUrl(baseUrl: string): string {

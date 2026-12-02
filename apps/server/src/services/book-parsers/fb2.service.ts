@@ -5,15 +5,22 @@ import AdmZip from 'adm-zip'
 import * as cheerio from 'cheerio'
 import { normalizeLanguageCode } from '~/utils/helpers'
 import { storageService } from '../storage.service'
+import { deriveBookAssetDir, extractDataUriImagesFromPages } from './book-asset.utils'
 import { decodeTextBuffer, escapeHtml, HtmlPageBuilder, insertParsedBookToDb, parseBookContent, unreadableBook } from './book-parser.utils'
+
+const MAX_FB2_UNCOMPRESSED_BYTES = 64 * 1024 * 1024 // 64 MB
 
 async function readFb2(filePath: string, filename: string): Promise<Uint8Array> {
   const file = Bun.file(filePath)
   const prefix = new Uint8Array(await file.slice(0, 4).arrayBuffer())
   const isZip = prefix[0] === 0x50 && prefix[1] === 0x4B
 
-  if (!isZip && !filename.toLowerCase().endsWith('.zip'))
+  if (!isZip && !filename.toLowerCase().endsWith('.zip')) {
+    if (file.size > MAX_FB2_UNCOMPRESSED_BYTES)
+      throw unreadableBook('FB2 document exceeds maximum size limit')
+
     return file.bytes()
+  }
 
   const entries = new AdmZip(filePath).getEntries()
   const entry = entries.find(item => !item.isDirectory && /\.fb2$/i.test(item.entryName))
@@ -22,7 +29,15 @@ async function readFb2(filePath: string, filename: string): Promise<Uint8Array> 
   if (!entry)
     throw unreadableBook('The archive contains no FB2 document')
 
-  return entry.getData()
+  if (entry.header.size > MAX_FB2_UNCOMPRESSED_BYTES)
+    throw unreadableBook('FB2 document exceeds maximum uncompressed size limit')
+
+  const data = entry.getData()
+
+  if (data.byteLength > MAX_FB2_UNCOMPRESSED_BYTES)
+    throw unreadableBook('FB2 document exceeds maximum uncompressed size limit')
+
+  return data
 }
 
 function parseFb2(bytes: Uint8Array, filename: string) {
@@ -134,11 +149,13 @@ function parseFb2(bytes: Uint8Array, filename: string) {
 }
 
 export async function processFb2(filePath: string, filename: string, userId: number): Promise<number> {
+  const { assetDir, folderName } = deriveBookAssetDir(filePath)
   let coverKey: string | undefined
 
   try {
     const bytes = await parseBookContent(() => readFb2(filePath, filename))
     const { cover, ...book } = parseFb2(bytes, filename)
+    const { pages } = await extractDataUriImagesFromPages(book.pages, folderName)
 
     if (cover?.base64) {
       const ext = cover.mime.includes('png') ? '.png' : '.jpg'
@@ -148,9 +165,10 @@ export async function processFb2(filePath: string, filename: string, userId: num
 
     return await insertParsedBookToDb({
       ...book,
+      pages,
       userId,
       type: 'fb2',
-      filePath,
+      filePath: assetDir,
       coverUrl: coverKey ? `/api/uploads/${coverKey}` : null,
     })
   }
@@ -158,6 +176,7 @@ export async function processFb2(filePath: string, filename: string, userId: num
     if (coverKey)
       await storageService.deleteFile(coverKey).catch(() => {})
 
+    await storageService.deleteFolder(`books/${folderName}`).catch(() => {})
     throw error
   }
   finally {

@@ -11,6 +11,7 @@ import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitToggle } from '~/02.kit/molecules/kit-toggle/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
@@ -342,7 +343,7 @@ async function autoFillWithAI() {
             />
           </div>
           <div v-if="previewTranslation" class="preview-box translation-preview">
-            <div v-if="localWord.translation" class="markdown-preview translation-content" v-html="localWord.translation" />
+            <KitSafeHtml v-if="localWord.translation" class="markdown-preview translation-content" :html="localWord.translation" />
           </div>
           <textarea
             v-else
@@ -364,7 +365,7 @@ async function autoFillWithAI() {
               size="sm"
             />
           </div>
-          <div v-if="previewGrammar" class="markdown-preview preview-box" v-html="localWord.grammarNote || ''" />
+          <KitSafeHtml v-if="previewGrammar" class="markdown-preview preview-box" :html="localWord.grammarNote || ''" />
           <textarea
             v-else
             v-model="localWord.grammarNote"
@@ -386,7 +387,7 @@ async function autoFillWithAI() {
               size="sm"
             />
           </div>
-          <div v-if="previewVocabulary" class="markdown-preview preview-box" v-html="localWord.vocabularyNote || ''" />
+          <KitSafeHtml v-if="previewVocabulary" class="markdown-preview preview-box" :html="localWord.vocabularyNote || ''" />
           <textarea
             v-else
             v-model="localWord.vocabularyNote"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { UserRecentBook } from '~/01.shared/types/models'
-import KitPanel from '~/02.kit/organisms/kit-panel.vue'
+import { KitPanel } from '@injurka/insight-book-ui-kit'
 import { formatRelativeTime, usagePercent } from '~/03.domain/user'
 
 interface Props {

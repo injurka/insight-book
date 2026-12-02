@@ -7,6 +7,7 @@ import * as cheerio from 'cheerio'
 import { normalizeLanguageCode } from '~/utils/helpers'
 import { PAGE_SIZE_CHARS } from '../../config'
 import { storageService } from '../storage.service'
+import { deriveBookAssetDir, extractDataUriImagesFromPages } from './book-asset.utils'
 import { insertParsedBookToDb, parseBookContent, unreadableBook } from './book-parser.utils'
 
 const IGNORED_CREATORS = new Set([
@@ -190,8 +191,26 @@ function isAttrDisabled(val: string | undefined): boolean {
   return val === '0' || val === 'false' || val === 'none'
 }
 
+const MAX_DOCX_ENTRIES = 2000
+const MAX_DOCX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024 // 100 MB
+
 export function parseDocxFile(filePath: string, filename: string): ParsedDocxBook {
   const zip = new AdmZip(filePath)
+  const allEntries = zip.getEntries()
+
+  if (allEntries.length > MAX_DOCX_ENTRIES) {
+    throw new Error('Invalid .docx file: archive exceeds maximum entry count')
+  }
+
+  let totalDeclaredSize = 0
+
+  for (const entry of allEntries) {
+    totalDeclaredSize += entry.header.size
+
+    if (totalDeclaredSize > MAX_DOCX_UNCOMPRESSED_BYTES) {
+      throw new Error('Invalid .docx file: archive exceeds maximum uncompressed size')
+    }
+  }
 
   const docEntry = zip.getEntry('word/document.xml')
 
@@ -498,10 +517,12 @@ export function parseDocxFile(filePath: string, filename: string): ParsedDocxBoo
 }
 
 export async function processDocx(filePath: string, filename: string, userId: number): Promise<number> {
+  const { assetDir, folderName } = deriveBookAssetDir(filePath)
   let coverKey: string | undefined
 
   try {
     const { thumbnail, ...book } = await parseBookContent(() => parseDocxFile(filePath, filename))
+    const { pages } = await extractDataUriImagesFromPages(book.pages, folderName)
 
     if (thumbnail) {
       const ext = thumbnail.mime.split('/')[1]
@@ -511,9 +532,10 @@ export async function processDocx(filePath: string, filename: string, userId: nu
 
     return await insertParsedBookToDb({
       ...book,
+      pages,
       userId,
       type: 'docx',
-      filePath,
+      filePath: assetDir,
       coverUrl: coverKey ? `/api/uploads/${coverKey}` : null,
     })
   }
@@ -521,6 +543,7 @@ export async function processDocx(filePath: string, filename: string, userId: nu
     if (coverKey)
       await storageService.deleteFile(coverKey).catch(() => {})
 
+    await storageService.deleteFolder(`books/${folderName}`).catch(() => {})
     throw error
   }
   finally {

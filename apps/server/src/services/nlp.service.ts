@@ -10,6 +10,75 @@ import { tokenizeText } from './lexical/tokenizers'
 import { splitIntoSentences } from './sentence-splitter'
 
 export { tokenizeHtmlPage, tokenizeOcrBlocks } from './lexical/reader-tokenizer'
+export { initNLP } from './lexical/tokenizers'
+
+export interface PlainTextToken {
+  word: string
+  pos: string
+  tokenIdx: number
+  isPunct: boolean
+  spacingClass: string
+}
+
+export interface PlainTextSentence {
+  sentId: number
+  rawSent: string
+  tokens: PlainTextToken[]
+}
+
+export async function tokenizePlainText(text: string, language: string, baseSentId = 0): Promise<{ sentences: PlainTextSentence[] }> {
+  if (!text || !text.trim()) {
+    return { sentences: [] }
+  }
+
+  const lang = normalizeLanguageCode(language)
+  const rawSentences = splitIntoSentences(text, lang)
+  const isCjk = ['zh', 'ja'].includes(lang)
+
+  const sentences: PlainTextSentence[] = []
+  let currentSentId = baseSentId
+
+  for (const raw of rawSentences) {
+    const trimmed = raw.trim()
+
+    if (!trimmed)
+      continue
+
+    const tokens = await tokenizeText(raw, lang)
+    const finalTokens: PlainTextToken[] = []
+    let wordIdx = 0
+
+    for (const token of tokens) {
+      if (/^\s+$/.test(token.word)) {
+        if (finalTokens.length > 0 && !isCjk) {
+          finalTokens[finalTokens.length - 1].spacingClass = 'add-space'
+        }
+
+        continue
+      }
+
+      const trimmedWord = token.word.trim()
+      const hadTrailingSpace = /\s$/.test(token.word)
+      const isWord = /[\p{L}\p{N}]/u.test(trimmedWord)
+
+      finalTokens.push({
+        word: trimmedWord,
+        pos: token.pos,
+        tokenIdx: isWord ? wordIdx++ : 0,
+        isPunct: !isWord,
+        spacingClass: (!isCjk && hadTrailingSpace) ? 'add-space' : '',
+      })
+    }
+
+    sentences.push({
+      sentId: currentSentId++,
+      rawSent: trimmed,
+      tokens: finalTokens,
+    })
+  }
+
+  return { sentences }
+}
 
 export async function analyzeBookVocabulary(bookId: number, language: string) {
   language = normalizeLanguageCode(language)
@@ -61,5 +130,3 @@ export async function analyzeBookVocabulary(bookId: number, language: string) {
 
   return { ...profile.finish(), totalSentences: totalSentencesCount }
 }
-
-export { initNLP } from './lexical/tokenizers'

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { UserFunnelStepStatus } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitPanel } from '@injurka/insight-book-ui-kit'
 import { computed } from 'vue'
-import KitPanel from '~/02.kit/organisms/kit-panel.vue'
 
 interface Props {
   steps: UserFunnelStepStatus[]

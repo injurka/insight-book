@@ -4,9 +4,7 @@ import { DefaultCatalogPluginRepository } from './catalog-plugin.repository'
 const mocks = vi.hoisted(() => ({
   getApproved: vi.fn(),
   getMy: vi.fn(),
-  getPending: vi.fn(),
   upload: vi.fn(),
-  updateStatus: vi.fn(),
   delete: vi.fn(),
   deleteVersion: vi.fn(),
 }))
@@ -30,10 +28,9 @@ describe('catalog plugin repository', () => {
     vi.clearAllMocks()
   })
 
-  it('validates approved, my, and pending plugin lists with ACL defaults', async () => {
+  it('validates approved and my plugin lists with ACL defaults', async () => {
     mocks.getApproved.mockResolvedValue([rawRecord])
     mocks.getMy.mockResolvedValue([{ ...rawRecord, status: 'unexpected-status' }])
-    mocks.getPending.mockResolvedValue([{ ...rawRecord, status: 'pending' }])
 
     const repo = new DefaultCatalogPluginRepository()
 
@@ -50,16 +47,12 @@ describe('catalog plugin repository', () => {
 
     const my = await repo.getMy()
     expect(my[0].status).toBe('pending')
-
-    const pending = await repo.getPending()
-    expect(pending[0].status).toBe('pending')
   })
 
-  it('delegates upload, updateStatus, delete, and deleteVersion to api.catalogPlugins', async () => {
+  it('delegates upload, delete, and deleteVersion to api.catalogPlugins', async () => {
     const file = new File(['zip'], 'plugin.zip', { type: 'application/zip' })
     const onProgress = vi.fn()
     mocks.upload.mockResolvedValue(rawRecord)
-    mocks.updateStatus.mockResolvedValue({ ...rawRecord, status: 'rejected' })
     mocks.delete.mockResolvedValue({ success: true })
     mocks.deleteVersion.mockResolvedValue({ success: true })
 
@@ -67,9 +60,6 @@ describe('catalog plugin repository', () => {
 
     await expect(repo.upload(file, 'grammar-rules', onProgress)).resolves.toEqual(rawRecord)
     expect(mocks.upload).toHaveBeenCalledWith(file, 'grammar-rules', onProgress)
-
-    await expect(repo.updateStatus('grammar-rules', '1.0.0', 'rejected')).resolves.toEqual({ ...rawRecord, status: 'rejected' })
-    expect(mocks.updateStatus).toHaveBeenCalledWith('grammar-rules', '1.0.0', 'rejected')
 
     await expect(repo.delete('grammar-rules')).resolves.toEqual({ success: true })
     expect(mocks.delete).toHaveBeenCalledWith('grammar-rules')

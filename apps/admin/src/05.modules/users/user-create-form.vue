@@ -1,21 +1,16 @@
 <script setup lang="ts">
 import type { SubscriptionTier } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitBtn, KitError, KitFormGroup, KitInput, KitSelect } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitInput from '~/02.kit/atoms/kit-input.vue'
-import KitFormGroup from '~/02.kit/molecules/kit-form-group.vue'
-import KitSelect from '~/02.kit/molecules/kit-select.vue'
-import KitError from '~/02.kit/organisms/kit-error.vue'
 import { DEFAULT_SUBSCRIPTION_TIERS, formatTierOptions, formatTokens, getTierDefaults } from '~/03.domain/user'
 
 const { admin } = useRepos()
 const router = useRouter()
 
 const tiers = ref<SubscriptionTier[]>(DEFAULT_SUBSCRIPTION_TIERS)
-
 const form = reactive({
   username: '',
   password: '',
@@ -25,12 +20,10 @@ const form = reactive({
   tokenLimit: 100000,
   bookLimit: 3,
 })
-
 const showCustomLimits = ref(false)
 const loading = ref(false)
 const error = ref('')
 const success = ref(false)
-
 const roleOptions = [
   { value: 'user', label: 'User' },
   { value: 'admin', label: 'Admin' },
@@ -38,18 +31,16 @@ const roleOptions = [
 
 const tierOptions = computed(() => formatTierOptions(tiers.value))
 
-watch(
-  () => form.subscriptionTier,
-  (newTier) => {
-    const defaults = getTierDefaults(newTier, tiers.value)
-    form.tokenLimit = defaults.tokenLimit
-    form.bookLimit = defaults.bookLimit
-  },
-)
+watch(() => form.subscriptionTier, (newTier) => {
+  const defaults = getTierDefaults(newTier, tiers.value)
+  form.tokenLimit = defaults.tokenLimit
+  form.bookLimit = defaults.bookLimit
+})
 
 async function loadTiers() {
   try {
     const data = await admin.getSubscriptionTiers()
+
     if (data && data.length) {
       tiers.value = data
     }
@@ -58,14 +49,13 @@ async function loadTiers() {
     // Fallback to static default tiers on network error
   }
 }
-
-onMounted(() => loadTiers())
-
 async function handleSubmit() {
   if (!form.username || !form.password)
     return
+
   error.value = ''
   loading.value = true
+
   try {
     await admin.createUser({ ...form, email: form.email || null })
     success.value = true
@@ -76,6 +66,8 @@ async function handleSubmit() {
   }
   finally { loading.value = false }
 }
+
+onMounted(() => loadTiers())
 </script>
 
 <template>

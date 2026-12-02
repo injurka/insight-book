@@ -12,11 +12,13 @@ import type { BookDeckDraft, BookDeckWord } from '~/01.shared/types/schemas/book
 import type { DictionaryPage, DictionaryPageOptions } from '~/01.shared/types/schemas/dictionary.schema'
 import { z } from 'zod'
 import { applyAcl } from '~/01.shared/lib/acl'
+import { getAuthContext } from '~/01.shared/lib/auth-context'
 import { filterDictionary } from '~/01.shared/lib/filter-dictionary'
+import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
 import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
 import { api } from '~/01.shared/services/api.service'
 import { offlineService } from '~/01.shared/services/offline.service'
-import { useAuthStore } from '~/01.shared/store/auth.store'
+import { outboxService } from '~/01.shared/services/outbox.service'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { BookDeckDraftSchema, BookDeckWordSchema } from '~/01.shared/types/schemas/book-deck.schema'
 import { CatalogDeckSchema, CatalogWordSchema, DictDeckSchema, DictionaryPageSchema, PromptItemSchema, UserDictItemSchema } from '~/01.shared/types/schemas/dictionary.schema'
@@ -59,10 +61,10 @@ export interface IDictionaryRepository {
 }
 
 function dictionaryCacheScope() {
-  const auth = useAuthStore()
+  const auth = getAuthContext()
   const settings = useGlobalSettingsStore()
 
-  return JSON.stringify([auth.user?.id, auth.isSingleMode, settings.appLanguage])
+  return JSON.stringify([auth.userId ?? undefined, auth.isSingleMode, settings.appLanguage])
 }
 
 function paginateOfflineDictionary(words: UserDictItem[], options: DictionaryPageOptions): DictionaryPage {
@@ -131,9 +133,9 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
 
   async page(options: DictionaryPageOptions, requestOptions?: ApiRequestOptions): Promise<DictionaryPage> {
     const scope = dictionaryCacheScope()
-    const authStore = useAuthStore()
+    const auth = getAuthContext()
 
-    if (!authStore.user && !authStore.isSingleMode) {
+    if (auth.userId === null && !auth.isSingleMode) {
       return {
         items: [],
         total: 0,
@@ -177,9 +179,9 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   }
 
   async list(): Promise<UserDictItem[]> {
-    const authStore = useAuthStore()
+    const auth = getAuthContext()
 
-    if (!authStore.user && !authStore.isSingleMode)
+    if (auth.userId === null && !auth.isSingleMode)
       return []
 
     try {
@@ -203,7 +205,26 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   }
 
   async remove(word: string, language: string) {
-    return this.mutateDictionary(() => api.dictionary.remove(word, language))
+    if (isEffectivelyOffline()) {
+      await outboxService.enqueueDictionaryRemove(word, language)
+      await offlineService.invalidateDictionaryCache().catch(() => {})
+
+      return { success: true }
+    }
+
+    try {
+      return await this.mutateDictionary(() => api.dictionary.remove(word, language))
+    }
+    catch (error) {
+      if (canUseOfflineFallback(error)) {
+        await outboxService.enqueueDictionaryRemove(word, language)
+        await offlineService.invalidateDictionaryCache().catch(() => {})
+
+        return { success: true }
+      }
+
+      throw error
+    }
   }
 
   async saveLocalDictionary(words: UserDictItem[]) {
@@ -211,9 +232,9 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   }
 
   async getDecks(): Promise<DictDeck[]> {
-    const authStore = useAuthStore()
+    const auth = getAuthContext()
 
-    if (!authStore.user && !authStore.isSingleMode)
+    if (auth.userId === null && !auth.isSingleMode)
       return []
 
     try {
@@ -294,13 +315,52 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   }
 
   async upsert(item: Partial<UserDictItem>) {
-    return this.mutateDictionary(() => api.dictionary.upsert(item))
+    if (isEffectivelyOffline()) {
+      await outboxService.enqueueDictionaryUpsert(item)
+      await offlineService.invalidateDictionaryCache().catch(() => {})
+
+      return { success: true }
+    }
+
+    try {
+      return await this.mutateDictionary(() => api.dictionary.upsert(item))
+    }
+    catch (error) {
+      if (canUseOfflineFallback(error)) {
+        await outboxService.enqueueDictionaryUpsert(item)
+        await offlineService.invalidateDictionaryCache().catch(() => {})
+
+        return { success: true }
+      }
+
+      throw error
+    }
   }
 
   async autoFillWord(word: string, lang: string) { return api.dictionary.autoFillWord(word, lang) }
   async generateExamples(word: string, lang: string) { return api.dictionary.generateExamples(word, lang) }
   async generateDeepDive(word: string, lang: string, mode: 'collocations' | 'radicals') { return api.dictionary.generateDeepDive(word, lang, mode) }
-  async submitReview(id: number, grade: number) { return this.mutateDictionary(() => api.dictionary.submitReview(id, grade)) }
+  async submitReview(id: number, grade: number) {
+    if (isEffectivelyOffline()) {
+      await outboxService.enqueueDictionaryReview(id, grade)
+
+      return { success: true }
+    }
+
+    try {
+      return await this.mutateDictionary(() => api.dictionary.submitReview(id, grade))
+    }
+    catch (error) {
+      if (canUseOfflineFallback(error)) {
+        await outboxService.enqueueDictionaryReview(id, grade)
+
+        return { success: true }
+      }
+
+      throw error
+    }
+  }
+
   async importCsv(data: unknown) { return this.mutateDictionary(() => api.dictionary.importCsv(data)) }
   async catalog() {
     const raw = await api.dictionary.catalog()

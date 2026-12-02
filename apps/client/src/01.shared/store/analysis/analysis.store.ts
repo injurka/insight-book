@@ -1,19 +1,19 @@
 import type { Book, LlmAnalysis, PagePayload, UserDictItem } from '~/01.shared/types/models'
 import { isValidWordForLanguage, normalizeLanguageCode } from '@injurka/insight-book-language-utils'
 import { v4 as uuidv4 } from 'uuid'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { i18n } from '~/00.plugins/i18n'
 import { useTracking } from '~/01.shared/composables/use-tracking'
 import { buildBookTtsCacheKey, DEFAULT_TTS_VOICE } from '~/01.shared/constants/tts'
 import { appEventBus } from '~/01.shared/events/app-event-bus'
 import { safeDecodeURIComponent } from '~/01.shared/lib/helpers'
+import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
+import { dictionaryWords } from '~/01.shared/store/dictionary-words.state'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useToastStore } from '~/01.shared/store/toast.store'
-import { dictionaryWords } from '~/05.modules/dictionary'
-import { useLibraryStore } from '~/05.modules/library'
-import { useReaderStore } from '~/05.modules/reader'
+import { getAnalysisLibraryContext, getAnalysisReaderContext } from './analysis-context'
 
 export interface WordPopoverData {
   word: string
@@ -59,6 +59,22 @@ export interface AnalysisTask {
 export const useAnalysisStore = defineStore('analysis', () => {
   const repos = useRepos()
   const { trackEvent } = useTracking()
+
+  function getReaderBook(): Book | null {
+    return getAnalysisReaderContext()?.getCurrentBook() ?? null
+  }
+
+  function getLibraryBook(): Book | null {
+    return getAnalysisLibraryContext()?.getCurrentBookInfo() ?? null
+  }
+
+  function getCurrentBook(): Book | null {
+    return getReaderBook() || getLibraryBook()
+  }
+
+  function getReaderPage(): PagePayload | null {
+    return getAnalysisReaderContext()?.getCurrentPage() ?? null
+  }
 
   // Popovers & Tooltips
   const activeTokenId = ref<string | null>(null)
@@ -422,10 +438,8 @@ export const useAnalysisStore = defineStore('analysis', () => {
     pageAnalysisAbortController = new AbortController()
     const signal = pageAnalysisAbortController.signal
 
-    const readerStore = useReaderStore()
-
     while (taskQueue.value.length > 0 && isQueueProcessing.value) {
-      const book = readerStore.currentBook || useLibraryStore().currentBookInfo
+      const book = getCurrentBook()
 
       if (!book) {
         clearQueue()
@@ -499,9 +513,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
       return true
     }
 
-    const readerStore = useReaderStore()
-    const libraryStore = useLibraryStore()
-    const currentBook = readerStore.currentBook || libraryStore.currentBookInfo
+    const currentBook = getCurrentBook()
     const language = languageOverride || activeLanguage.value || currentBook?.language
 
     const cached = await repos.analysis.getLocalAnalysis(sentence, language)
@@ -558,9 +570,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
   }
 
   function resolveEffectiveBook(languageOverride?: string): { book: Book | null, language: string | null } {
-    const readerStore = useReaderStore()
-    const libraryStore = useLibraryStore()
-    const currentBook = readerStore.currentBook || libraryStore.currentBookInfo
+    const currentBook = getCurrentBook()
     const language = languageOverride || activeLanguage.value || currentBook?.language || null
 
     if (!language)
@@ -572,8 +582,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
   }
 
   function getDictionaryEntry(word: string) {
-    const readerStore = useReaderStore()
-    const dict = readerStore.currentPageDictionary
+    const dict = getAnalysisReaderContext()?.getCurrentPageDictionary()
 
     if (!dict)
       return undefined
@@ -761,13 +770,14 @@ export const useAnalysisStore = defineStore('analysis', () => {
   }
 
   async function analyzeWholePage(options: { sentences: boolean, words: boolean, ttsSentences: boolean, ttsWords: boolean }, isBackground: boolean = false) {
-    const readerStore = useReaderStore()
     const settingsStore = useGlobalSettingsStore()
+    const currentPage = getReaderPage()
+    const currentBook = getReaderBook()
 
-    if (!readerStore.currentPage || !readerStore.currentBook)
+    if (!currentPage || !currentBook)
       return
 
-    if (readerStore.currentBook.language === settingsStore.appLanguage)
+    if (currentBook.language === settingsStore.appLanguage)
       return
 
     if (!setupPageAnalysisState(isBackground))
@@ -777,10 +787,10 @@ export const useAnalysisStore = defineStore('analysis', () => {
       return
 
     const { sentences: doSent, words: doWords, ttsSentences: doTtsSent, ttsWords: doTtsWords } = options
-    const { sentences, words: rawWords } = extractPageTexts(readerStore.currentPage, options)
+    const { sentences, words: rawWords } = extractPageTexts(currentPage, options)
     // Слова не из языка книги в анализ не попадают (сервер их всё равно отклонит) —
     // фильтруем до подсчёта прогресса, чтобы счётчики и очередь не «застревали»
-    const bookLanguage = readerStore.currentBook.language
+    const bookLanguage = currentBook.language
     const words = rawWords.filter(w => isValidWordForLanguage(w, bookLanguage))
 
     const totalAnalysisItems = calculateTotalItems(
@@ -807,8 +817,8 @@ export const useAnalysisStore = defineStore('analysis', () => {
     }
 
     trackEvent('page_analysis_started', {
-      bookId: readerStore.currentBook.id,
-      pageNum: readerStore.currentPage.pageNum,
+      bookId: currentBook.id,
+      pageNum: currentPage.pageNum,
       sentences: options.sentences,
       words: options.words,
       ttsSentences: options.ttsSentences,
@@ -943,9 +953,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
   }
 
   async function checkAndApplyCachedTranslation(word: string): Promise<boolean> {
-    const readerStore = useReaderStore()
-    const libraryStore = useLibraryStore()
-    const currentBook = readerStore.currentBook || libraryStore.currentBookInfo
+    const currentBook = getCurrentBook()
     const language = currentBook?.language
 
     const cached = await repos.analysis.getLocalAnalysis(word, language)
@@ -1159,10 +1167,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
   }
 
   async function lookupStandaloneWord(word: string, pos: string, target: HTMLElement) {
-    const libraryStore = useLibraryStore()
-    const readerStore = useReaderStore()
-
-    const bookId = libraryStore.currentBookInfo?.id || readerStore.currentBook?.id
+    const bookId = getLibraryBook()?.id || getReaderBook()?.id
 
     if (!bookId)
       return
@@ -1194,18 +1199,27 @@ export const useAnalysisStore = defineStore('analysis', () => {
     )
   }
 
+  function escapeInlineText(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+  }
+
   function buildAiNotes(aiData?: LlmAnalysis) {
     if (!aiData)
       return { grammarNote: null, vocabularyNote: null }
 
     const grammarNote = aiData.grammarRules?.length
-      ? aiData.grammarRules.map(rule => `<b>${rule.pattern}</b> — ${rule.explanation}`).join('<br>')
+      ? aiData.grammarRules.map(rule => `<b>${escapeInlineText(rule.pattern || '')}</b> — ${escapeInlineText(rule.explanation || '')}`).join('<br>')
       : null
 
     const vocabularyNote = aiData.vocabulary?.length
       ? aiData.vocabulary
           .filter(vocabItem => vocabItem && vocabItem.word)
-          .map(vocabItem => `<b>${vocabItem.word}</b> (${vocabItem.transcription || ''}) — ${vocabItem.meaning || ''}`)
+          .map(vocabItem => `<b>${escapeInlineText(vocabItem.word)}</b> (${escapeInlineText(vocabItem.transcription || '')}) — ${escapeInlineText(vocabItem.meaning || '')}`)
           .join('<br>')
       : null
 
@@ -1236,9 +1250,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
   }
 
   async function openAddEditWordModal(wordData: WordPopoverData) {
-    const readerStore = useReaderStore()
-    const libraryStore = useLibraryStore()
-    const currentBook = readerStore.currentBook || libraryStore.currentBookInfo
+    const currentBook = getCurrentBook()
     const language = normalizeLanguageCode(currentBook?.language) || 'en'
     const localMatch = dictionaryWords.value.find(w => w.language === language && w.word.toLowerCase() === wordData.word.toLowerCase())
 
@@ -1293,6 +1305,23 @@ export const useAnalysisStore = defineStore('analysis', () => {
     if (wordPopover.value && wordPopover.value.word === word)
       wordPopover.value.isSaved = false
   }
+
+  onScopeDispose(registerSessionCleanup(() => {
+    cancelPageAnalysis()
+    closePopover()
+    closeSelectionTooltip()
+    manualAnalysisAbortController?.abort()
+    manualAnalysisAbortController = null
+    prewarmAbortController?.abort()
+    prewarmAbortController = null
+    analysisHistory.value = []
+    sidebarOpen.value = false
+    sidebarAnalysis.value = null
+    sidebarSentence.value = null
+    isAnalyzing.value = false
+    addEditWordModalOpen.value = false
+    wordToEdit.value = null
+  }))
 
   return {
     activeTokenId,

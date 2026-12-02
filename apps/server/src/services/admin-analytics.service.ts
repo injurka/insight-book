@@ -781,43 +781,75 @@ export function computeAnalyticsOverview(
   }
 }
 
-export class AdminAnalyticsService {
-  private async loadDataset(): Promise<AnalyticsRawDataset> {
-    const [
-      users,
-      dailyActivity,
-      books,
-      progress,
-      dictionary,
-      tokenUsage,
-      highlights,
-      quizzes,
-      plugins,
-      push,
-    ] = await Promise.all([
-      adminAnalyticsRepository.getAllUsersBase(),
-      adminAnalyticsRepository.getAllDailyActivity(),
-      adminAnalyticsRepository.getBooksAggByUser(),
-      adminAnalyticsRepository.getReadingProgressAggByUser(),
-      adminAnalyticsRepository.getDictionaryAggByUser(),
-      adminAnalyticsRepository.getAllTokenUsage(),
-      adminAnalyticsRepository.getHighlightsAggByUser(),
-      adminAnalyticsRepository.getQuizAggByUser(),
-      adminAnalyticsRepository.getPluginsAggByUser(),
-      adminAnalyticsRepository.getPushAggByUser(),
-    ])
+const DATASET_CACHE_TTL_MS = 15_000
 
-    return {
-      users,
-      dailyActivity,
-      books,
-      progress,
-      dictionary,
-      tokenUsage,
-      highlights,
-      quizzes,
-      plugins,
-      push,
+export class AdminAnalyticsService {
+  private cachedDataset: { data: AnalyticsRawDataset, loadedAt: number } | null = null
+  private inFlightDataset: Promise<AnalyticsRawDataset> | null = null
+
+  invalidateCache(): void {
+    this.cachedDataset = null
+  }
+
+  private async loadDataset(): Promise<AnalyticsRawDataset> {
+    const now = Date.now()
+
+    if (this.cachedDataset && (now - this.cachedDataset.loadedAt) < DATASET_CACHE_TTL_MS) {
+      return this.cachedDataset.data
+    }
+
+    if (this.inFlightDataset) {
+      return this.inFlightDataset
+    }
+
+    this.inFlightDataset = (async () => {
+      const [
+        users,
+        dailyActivity,
+        books,
+        progress,
+        dictionary,
+        tokenUsage,
+        highlights,
+        quizzes,
+        plugins,
+        push,
+      ] = await Promise.all([
+        adminAnalyticsRepository.getAllUsersBase(),
+        adminAnalyticsRepository.getAllDailyActivity(),
+        adminAnalyticsRepository.getBooksAggByUser(),
+        adminAnalyticsRepository.getReadingProgressAggByUser(),
+        adminAnalyticsRepository.getDictionaryAggByUser(),
+        adminAnalyticsRepository.getAllTokenUsage(),
+        adminAnalyticsRepository.getHighlightsAggByUser(),
+        adminAnalyticsRepository.getQuizAggByUser(),
+        adminAnalyticsRepository.getPluginsAggByUser(),
+        adminAnalyticsRepository.getPushAggByUser(),
+      ])
+
+      const data: AnalyticsRawDataset = {
+        users,
+        dailyActivity,
+        books,
+        progress,
+        dictionary,
+        tokenUsage,
+        highlights,
+        quizzes,
+        plugins,
+        push,
+      }
+
+      this.cachedDataset = { data, loadedAt: Date.now() }
+
+      return data
+    })()
+
+    try {
+      return await this.inFlightDataset
+    }
+    finally {
+      this.inFlightDataset = null
     }
   }
 

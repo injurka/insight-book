@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadLanguageAsync, localePromise } from '~/00.plugins/i18n'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
-import { cancelSync, startWholeBookSync, syncErrorCode, syncProgress, syncState } from './book-sync.service'
+import { cancelSync, startWholeBookSync as runBookSync, syncErrorCode, syncProgress, syncState } from './book-sync.service'
 
 const hoisted = vi.hoisted(() => {
   const bookRepo = {
@@ -52,9 +52,11 @@ vi.mock('~/01.shared/composables/use-tracking', () => ({
   }),
 }))
 
-vi.mock('../store/library.store', () => ({
-  useLibraryStore: () => hoisted.libraryState,
-}))
+function startWholeBookSync(bookId: number, options: Parameters<typeof runBookSync>[1]) {
+  const book = hoisted.libraryState.books.find(b => b.id === bookId) || hoisted.libraryState.currentBookInfo
+
+  return runBookSync(book, options)
+}
 
 function makeBook(overrides: Partial<Book> = {}): Book {
   return {

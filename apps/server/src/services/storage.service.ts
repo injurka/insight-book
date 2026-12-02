@@ -1,7 +1,7 @@
 import type { S3Config } from './s3.service'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { DUMP_STORAGE, UPLOAD_STORAGE, UPLOADS_PATH } from '../config'
+import { DUMP_STORAGE, DUMPS_PATH, UPLOAD_STORAGE, UPLOADS_PATH } from '../config'
 import { S3Service, s3Service } from './s3.service'
 
 export interface IStorageService {
@@ -13,9 +13,42 @@ export interface IStorageService {
   listFilesInFolder: (prefix: string) => Promise<string[]>
 }
 
-class LocalStorageService implements IStorageService {
+export function resolveSafeStoragePath(rootDir: string, key: string): string {
+  if (!key || key.includes('\0') || key.includes('\\')) {
+    throw new Error(`Invalid storage key: "${key}"`)
+  }
+
+  const normalizedKey = key.replace(/^\/+/, '')
+
+  if (!normalizedKey) {
+    throw new Error('Storage key cannot resolve to root directory')
+  }
+
+  const segments = normalizedKey.split('/')
+
+  if (segments.some(seg => seg === '..' || seg === '.')) {
+    throw new Error(`Path traversal detected in storage key: "${key}"`)
+  }
+
+  const resolvedRoot = path.resolve(rootDir)
+  const resolvedTarget = path.resolve(resolvedRoot, normalizedKey)
+
+  if (resolvedTarget === resolvedRoot || !resolvedTarget.startsWith(`${resolvedRoot}${path.sep}`)) {
+    throw new Error(`Resolved storage path escapes root directory: "${key}"`)
+  }
+
+  return resolvedTarget
+}
+
+export class LocalStorageService implements IStorageService {
+  private readonly rootPath: string
+
+  constructor(rootPath: string) {
+    this.rootPath = path.resolve(rootPath)
+  }
+
   async uploadFile(key: string, buffer: Uint8Array | Buffer | ArrayBuffer, _contentType?: string): Promise<string> {
-    const fullPath = path.join(UPLOADS_PATH, key)
+    const fullPath = resolveSafeStoragePath(this.rootPath, key)
     const dir = path.dirname(fullPath)
 
     try {
@@ -31,7 +64,7 @@ class LocalStorageService implements IStorageService {
   }
 
   async deleteFile(key: string): Promise<void> {
-    const fullPath = path.join(UPLOADS_PATH, key)
+    const fullPath = resolveSafeStoragePath(this.rootPath, key)
 
     try {
       await fs.rm(fullPath)
@@ -40,7 +73,7 @@ class LocalStorageService implements IStorageService {
   }
 
   async deleteFolder(prefix: string): Promise<void> {
-    const fullPath = path.join(UPLOADS_PATH, prefix)
+    const fullPath = resolveSafeStoragePath(this.rootPath, prefix)
 
     try {
       await fs.rm(fullPath, { recursive: true, force: true })
@@ -49,7 +82,15 @@ class LocalStorageService implements IStorageService {
   }
 
   async getFile(key: string): Promise<{ buffer: Uint8Array, contentType: string } | null> {
-    const fullPath = path.join(UPLOADS_PATH, key)
+    let fullPath: string
+
+    try {
+      fullPath = resolveSafeStoragePath(this.rootPath, key)
+    }
+    catch {
+      return null
+    }
+
     let buffer: Uint8Array
 
     try {
@@ -60,65 +101,64 @@ class LocalStorageService implements IStorageService {
       return null
     }
 
-    // Attempt basic content type inference
+    const lowerKey = key.toLowerCase()
     let contentType = 'application/octet-stream'
 
-    if (key.endsWith('.png'))
+    if (lowerKey.endsWith('.png'))
       contentType = 'image/png'
-    else if (key.endsWith('.jpg') || key.endsWith('.jpeg'))
+    else if (lowerKey.endsWith('.jpg') || lowerKey.endsWith('.jpeg'))
       contentType = 'image/jpeg'
-    else if (key.endsWith('.webp'))
+    else if (lowerKey.endsWith('.webp'))
       contentType = 'image/webp'
-    else if (key.endsWith('.gif'))
+    else if (lowerKey.endsWith('.gif'))
       contentType = 'image/gif'
-    else if (key.endsWith('.avif'))
+    else if (lowerKey.endsWith('.avif'))
       contentType = 'image/avif'
-    else if (key.endsWith('.json'))
+    else if (lowerKey.endsWith('.json'))
       contentType = 'application/json'
-    else if (key.endsWith('.sqlite'))
+    else if (lowerKey.endsWith('.sqlite'))
       contentType = 'application/vnd.sqlite3'
-    else if (key.endsWith('.epub'))
+    else if (lowerKey.endsWith('.epub'))
       contentType = 'application/epub+zip'
-    else if (key.endsWith('.cbz'))
+    else if (lowerKey.endsWith('.cbz'))
       contentType = 'application/vnd.comicbook+zip'
-    else if (key.endsWith('.cbr'))
+    else if (lowerKey.endsWith('.cbr'))
       contentType = 'application/vnd.comicbook-rar'
-    else if (key.endsWith('.rar'))
+    else if (lowerKey.endsWith('.rar'))
       contentType = 'application/vnd.rar'
-    else if (key.endsWith('.fb2'))
-      contentType = 'text/xml'
-    else if (key.endsWith('.docx'))
+    else if (lowerKey.endsWith('.fb2'))
+      contentType = 'application/xml'
+    else if (lowerKey.endsWith('.docx'))
       contentType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    else if (key.endsWith('.txt') || key.endsWith('.srt') || key.endsWith('.ass') || key.endsWith('.ssa'))
+    else if (lowerKey.endsWith('.txt') || lowerKey.endsWith('.srt') || lowerKey.endsWith('.ass') || lowerKey.endsWith('.ssa'))
       contentType = 'text/plain; charset=utf-8'
-    else if (key.endsWith('.vtt'))
+    else if (lowerKey.endsWith('.vtt'))
       contentType = 'text/vtt; charset=utf-8'
-    else if (key.endsWith('.md') || key.endsWith('.markdown'))
+    else if (lowerKey.endsWith('.md') || lowerKey.endsWith('.markdown'))
       contentType = 'text/markdown; charset=utf-8'
-    else if (key.endsWith('.html') || key.endsWith('.htm'))
-      contentType = 'text/html; charset=utf-8'
-    else if (key.endsWith('.pdf'))
+    else if (lowerKey.endsWith('.pdf'))
       contentType = 'application/pdf'
-    else if (key.endsWith('.mobi') || key.endsWith('.prc'))
+    else if (lowerKey.endsWith('.mobi') || lowerKey.endsWith('.prc'))
       contentType = 'application/x-mobipocket-ebook'
-    else if (key.endsWith('.azw') || key.endsWith('.azw3'))
+    else if (lowerKey.endsWith('.azw') || lowerKey.endsWith('.azw3'))
       contentType = 'application/vnd.amazon.ebook'
 
     return { buffer, contentType }
   }
 
   async listDumpFolders(prefix: string): Promise<string[]> {
-    const fullPath = path.join(UPLOADS_PATH, prefix)
+    const cleanPrefix = prefix.replace(/\/+$/, '')
+    const fullPath = resolveSafeStoragePath(this.rootPath, cleanPrefix)
 
     try {
       const entries = await fs.readdir(fullPath)
-      const results = []
+      const results: string[] = []
 
       for (const entry of entries) {
         const stat = await fs.stat(path.join(fullPath, entry))
 
         if (stat.isDirectory()) {
-          results.push(`${prefix}/${entry}/`)
+          results.push(`${cleanPrefix}/${entry}/`)
         }
       }
 
@@ -130,19 +170,33 @@ class LocalStorageService implements IStorageService {
   }
 
   async listFilesInFolder(prefix: string): Promise<string[]> {
-    const fullPath = path.join(UPLOADS_PATH, prefix)
+    const cleanPrefix = prefix.replace(/\/+$/, '')
+    const fullPath = resolveSafeStoragePath(this.rootPath, cleanPrefix)
+    const results: string[] = []
 
-    try {
-      const entries = await fs.readdir(fullPath)
-      const results = []
+    const walk = async (currentDir: string, currentKeyPrefix: string) => {
+      const entries = await fs.readdir(currentDir)
 
       for (const entry of entries) {
-        const stat = await fs.stat(path.join(fullPath, entry))
+        const entryFullPath = path.join(currentDir, entry)
+        const stat = await fs.lstat(entryFullPath)
 
-        if (stat.isFile()) {
-          results.push(`${prefix}/${entry}`)
+        if (stat.isSymbolicLink())
+          continue
+
+        const nextKey = `${currentKeyPrefix}/${entry}`
+
+        if (stat.isDirectory()) {
+          await walk(entryFullPath, nextKey)
+        }
+        else if (stat.isFile()) {
+          results.push(nextKey)
         }
       }
+    }
+
+    try {
+      await walk(fullPath, cleanPrefix)
 
       return results
     }
@@ -189,12 +243,12 @@ class S3StorageAdapter implements IStorageService {
 /** Media storage — books, covers, avatars (uses S3_* or UPLOADS_PATH). */
 export const storageService: IStorageService = UPLOAD_STORAGE === 's3'
   ? new S3StorageAdapter(s3Service)
-  : new LocalStorageService()
+  : new LocalStorageService(UPLOADS_PATH)
 
-/** Dump storage — database snapshots (uses DUMP_S3_* when DUMP_STORAGE=s3, otherwise falls back to UPLOADS_PATH). */
+/** Dump storage — database snapshots (uses DUMP_S3_* when DUMP_STORAGE=s3, otherwise DUMPS_PATH outside UPLOADS_PATH). */
 function resolveDumpStorage(): IStorageService {
   if (DUMP_STORAGE !== 's3')
-    return new LocalStorageService()
+    return new LocalStorageService(DUMPS_PATH)
 
   const config: S3Config = {
     bucket: process.env.DUMP_S3_BUCKET || 'insight-book-dumps',

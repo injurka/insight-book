@@ -1,9 +1,8 @@
 import { useRepos } from '~/00.plugins/di'
 import { i18n } from '~/00.plugins/i18n'
+import { getAccessToken } from '~/01.shared/services/auth-session.service'
 import { useAuthStore } from './auth.store'
 import { useToastStore } from './toast.store'
-
-const repos = useRepos()
 
 type UpdateServiceWorkerFunction = (reloadPage?: boolean) => Promise<void>
 
@@ -76,7 +75,7 @@ export const usePwaStore = defineStore('pwa', {
     },
 
     async checkPushStatus() {
-      const token = localStorage.getItem('insight_token')
+      const token = getAccessToken()
 
       await this.checkWebPushStatus(token)
 
@@ -114,7 +113,7 @@ export const usePwaStore = defineStore('pwa', {
           this.isPushSubscribed = !!sub && hasPermission
 
           if (this.isPushSubscribed && sub && token)
-            repos.push.subscribeWeb(sub).catch(() => { })
+            useRepos().push.subscribeWeb(sub).catch(() => { })
         }
         catch (e) {
           console.warn('Web Push status check failed', e)
@@ -143,7 +142,7 @@ export const usePwaStore = defineStore('pwa', {
       let publicKey: string
 
       try {
-        publicKey = await repos.push.getVapidPublicKey()
+        publicKey = await useRepos().push.getVapidPublicKey()
       }
       catch (e) {
         toast.error(t('settings.pushKeyError'))
@@ -183,7 +182,7 @@ export const usePwaStore = defineStore('pwa', {
       }
 
       try {
-        await repos.push.subscribeWeb(sub)
+        await useRepos().push.subscribeWeb(sub)
       }
       catch (e) {
         toast.error(t('settings.pushSubError'))
@@ -207,7 +206,7 @@ export const usePwaStore = defineStore('pwa', {
 
       if (sub) {
         await sub.unsubscribe()
-        await repos.push.unsubscribeWeb(sub.endpoint)
+        await useRepos().push.unsubscribeWeb(sub.endpoint)
         this.isPushSubscribed = false
         toast.info(t('settings.pushDisabled'))
 
@@ -224,7 +223,7 @@ export const usePwaStore = defineStore('pwa', {
       const settingsStore = useGlobalSettingsStore()
       const uiLanguage = settingsStore.appLanguage || 'ru'
 
-      await repos.push.updateSettings({
+      await useRepos().push.updateSettings({
         targetDeckId: settings.deckId,
         timeStart: settings.timeStart,
         timeEnd: settings.timeEnd,

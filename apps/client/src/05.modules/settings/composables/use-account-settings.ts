@@ -1,5 +1,4 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { v4 as uuidv4 } from 'uuid'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
@@ -31,6 +30,27 @@ export function useAccountSettings() {
     oauthAbortController = null
   }
 
+  async function completeNativeYandexLink(
+    redirectUrl: string,
+    sessionId: string,
+    pollSecret: string | undefined,
+    signal: AbortSignal,
+  ) {
+    await openUrl(redirectUrl)
+    const data = await pollOAuthStatus(pollSignal => repos.auth.oauthStatus(sessionId, { signal: pollSignal, pollSecret }), { signal })
+
+    if (!isOAuthLinkSuccess(data)) {
+      toast.error(t(data.error ? oauthErrorKey(data.error) : 'settings.linkFailed'))
+
+      return
+    }
+
+    await authStore.checkAuth()
+
+    if (!signal.aborted)
+      toast.success(t('settings.yandexLinkedSuccess'))
+  }
+
   async function linkYandex() {
     if (isLinking.value)
       return
@@ -40,29 +60,21 @@ export function useAccountSettings() {
     isLinking.value = true
 
     try {
-      const sessionId = isTauri ? uuidv4() : undefined
-      const { redirectUrl } = await repos.auth.startYandexLink({ sessionId, locale: locale.value }, { signal: controller.signal })
+      const { redirectUrl, sessionId, pollSecret } = await repos.auth.startYandexLink({ mode: isTauri ? 'desktop' : 'web', locale: locale.value }, { signal: controller.signal })
       controller.signal.throwIfAborted()
 
-      if (!sessionId) {
+      if (!isTauri || !sessionId) {
         window.location.assign(redirectUrl)
 
         return
       }
 
-      await openUrl(redirectUrl)
-      const data = await pollOAuthStatus(signal => repos.auth.oauthStatus(sessionId, { signal }), { signal: controller.signal })
-
-      if (!isOAuthLinkSuccess(data)) {
-        toast.error(t(data.error ? oauthErrorKey(data.error) : 'settings.linkFailed'))
-
-        return
-      }
-
-      await authStore.checkAuth()
-
-      if (!controller.signal.aborted)
-        toast.success(t('settings.yandexLinkedSuccess'))
+      await completeNativeYandexLink(
+        redirectUrl,
+        sessionId,
+        pollSecret,
+        controller.signal,
+      )
     }
     catch (error) {
       if (!isOAuthAborted(controller.signal, error)) {

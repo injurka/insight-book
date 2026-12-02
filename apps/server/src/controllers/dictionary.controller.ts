@@ -1,35 +1,21 @@
+import {
+  BulkWordActionRequestSchema,
+  CreateDeckRequestSchema,
+  DeepDiveRequestSchema,
+  GenerateExamplesRequestSchema,
+  SrsReviewRequestSchema,
+  UpsertUserDictRequestSchema,
+} from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
-import jwt from 'jsonwebtoken'
-import { AUTH_MODE, JWT_SECRET } from '../config'
 import { ERROR_CODES } from '../constants/error-codes'
 import { bookDeckService } from '../services/book-deck/service'
 import { getCachedChineseEntry } from '../services/chinese-lexical-cache.service'
 import { dictionaryService } from '../services/dictionary.service'
 import { checkPronunciationAudio, generateDeepDiveQuiz, generateWordAutoFill, generateWordExamples } from '../services/llm.service'
+import { authPlugin } from '../utils/auth'
 import { cachePlugin } from '../utils/cache'
 import { AppError, handleElysiaError } from '../utils/errors'
-import { extractLlmConfig, normalizeLanguageCode } from '../utils/helpers'
-
-const authPlugin = new Elysia().derive({ as: 'scoped' }, ({ headers }) => {
-  if (AUTH_MODE === 'single')
-    return { userId: 1 }
-
-  const authHeader = headers.authorization
-
-  if (!authHeader || !authHeader.startsWith('Bearer '))
-    throw new AppError(401, ERROR_CODES.AUTH.UNAUTHORIZED, 'Unauthorized')
-
-  const token = authHeader.split(' ')[1]
-
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: number }
-
-    return { userId: decoded.userId }
-  }
-  catch {
-    throw new AppError(401, ERROR_CODES.AUTH.INVALID_TOKEN, 'Invalid token')
-  }
-})
+import { extractLlmConfig, normalizeLanguageCode, safeDecodeUriComponent } from '../utils/helpers'
 
 function reviewDeckId(value: string | undefined) {
   let deckId: number | 'none' | (number | 'none')[] | undefined
@@ -151,34 +137,21 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     return { success: true }
   }, {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
-    body: t.Object({
-      word: t.String(),
-      transcription: t.Optional(t.Nullable(t.String())),
-      translation: t.Optional(t.Nullable(t.String())),
-      language: t.String(),
-      notes: t.Optional(t.Nullable(t.String())),
-      tags: t.Optional(t.Nullable(t.String())),
-      difficulty: t.Optional(t.Nullable(t.String())),
-      grammarNote: t.Optional(t.Nullable(t.String())),
-      vocabularyNote: t.Optional(t.Nullable(t.String())),
-      deckIds: t.Optional(t.Array(t.Number())),
-      contextSentence: t.Optional(t.String()),
-      contextBookId: t.Optional(t.Number()),
-    }),
+    body: UpsertUserDictRequestSchema,
   })
   .post('/bulk/delete', async ({ userId, body }) => {
     await dictionaryService.bulkDeleteDict(userId, body.wordIds)
 
     return { success: true }
   }, {
-    body: t.Object({ wordIds: t.Array(t.Number()) }),
+    body: BulkWordActionRequestSchema,
   })
   .post('/bulk/move', async ({ userId, body }) => {
     await dictionaryService.bulkMoveDict(userId!, body.wordIds, body.deckIds)
 
     return { success: true }
   }, {
-    body: t.Object({ wordIds: t.Array(t.Number()), deckIds: t.Optional(t.Array(t.Number())) }),
+    body: BulkWordActionRequestSchema,
   })
   .post('/generate-examples', async ({ userId, body, query, request }) => {
     const config = extractLlmConfig(request)
@@ -194,7 +167,7 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     return result
   }, {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
-    body: t.Object({ word: t.String(), language: t.String() }),
+    body: GenerateExamplesRequestSchema,
   })
   .post('/auto-fill', async ({ userId, body, query, request }) => {
     const config = extractLlmConfig(request)
@@ -220,12 +193,12 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
       body.word,
       normalizeLanguageCode(body.language),
       targetLang,
-      body.mode as 'collocations' | 'radicals',
+      body.mode,
       config,
     )
   }, {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
-    body: t.Object({ word: t.String(), language: t.String(), mode: t.Union([t.Literal('collocations'), t.Literal('radicals')]) }),
+    body: DeepDiveRequestSchema,
   })
   .get('/prompts', async ({ userId }) => {
     return await dictionaryService.getCustomPrompts(userId)
@@ -289,7 +262,7 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     )
   }, {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
-    body: t.Object({ name: t.String(), language: t.Optional(t.String()) }),
+    body: CreateDeckRequestSchema,
   })
   .patch('/decks/:id', async ({ userId, params: { id }, body }) => {
     await dictionaryService.updateDeck(Number(id), userId, body.name)
@@ -297,7 +270,7 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     return { success: true }
   }, {
     params: t.Object({ id: t.String() }),
-    body: t.Object({ name: t.String(), language: t.Optional(t.String()) }),
+    body: CreateDeckRequestSchema,
   })
   .delete('/decks/:id', async ({ params: { id }, userId, query }) => {
     await dictionaryService.deleteDeck(Number(id), userId, (query.mode as 'keep' | 'delete_all' | 'delete_exclusive') || 'keep')
@@ -344,11 +317,11 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
   }, {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
     body: t.Object({
-      rows: t.Array(t.Any()),
-      mapping: t.Any(),
+      rows: t.Array(t.Record(t.String(), t.String()), { maxItems: 2000 }),
+      mapping: t.Record(t.String(), t.String()),
       deckId: t.Optional(t.Number()),
-      newDeckName: t.Optional(t.String()),
-      language: t.Optional(t.String()),
+      newDeckName: t.Optional(t.String({ maxLength: 200 })),
+      language: t.Optional(t.String({ maxLength: 32 })),
       autoFill: t.Optional(t.Boolean()),
     }),
   })
@@ -385,7 +358,6 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
       query.difficulty as string | undefined,
     )
   }, {
-    requireAuth: true,
     cache: 'shortPrivate',
     query: t.Object({
       targetLang: t.Optional(t.String()),
@@ -401,7 +373,7 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
 
     return { success: true }
   }, {
-    body: t.Object({ wordId: t.Number(), grade: t.Number() }),
+    body: SrsReviewRequestSchema,
   })
   .post('/pronunciation', async ({ userId, body, query, request }) => {
     const config = extractLlmConfig(request)
@@ -426,7 +398,7 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
 
     return await dictionaryService.getWordFromUserDictionary(
-      decodeURIComponent(word),
+      safeDecodeUriComponent(word),
       userId,
       targetLang,
       query.language ? normalizeLanguageCode(query.language) : undefined,
@@ -439,7 +411,7 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
   .delete('/:word', async ({ userId, params: { word }, query }) => {
     const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
     await dictionaryService.removeFromUserDictionary(
-      decodeURIComponent(word),
+      safeDecodeUriComponent(word),
       userId,
       targetLang,
       query.language ? normalizeLanguageCode(query.language) : undefined,

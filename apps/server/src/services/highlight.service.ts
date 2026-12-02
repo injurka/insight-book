@@ -1,6 +1,7 @@
 import type { IHighlightRepository } from '../repositories/interfaces'
 import type { LlmAnalysis } from '../types'
 import { ERROR_CODES } from '../constants/error-codes'
+import { bookRepository } from '../repositories/book.repository'
 import { highlightRepository } from '../repositories/highlight.repository'
 import { AppError } from '../utils/errors'
 
@@ -20,6 +21,12 @@ export class HighlightService {
     pageNum: number
     analysisData?: LlmAnalysis | null
   }) {
+    const book = await bookRepository.findFirstBook(body.bookId)
+
+    if (!book || (book.userId !== userId && !book.isPublic)) {
+      throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
+    }
+
     return this.highlightRepo.create({
       userId,
       bookId: body.bookId,

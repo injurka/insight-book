@@ -1,10 +1,79 @@
 import type { Ref } from 'vue'
 import type { PagePayload } from '~/01.shared/types/models'
-import { nextTick, onUnmounted, shallowRef, watch } from 'vue'
+import { nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useReaderStore } from '../store/reader.store'
+
+export const CONTINUOUS_WINDOW_SIZE = 7
+
+export interface WindowTrimResult {
+  pages: PagePayload[]
+  trimmedTopPages: number[]
+  trimmedBottomPages: number[]
+}
+
+/**
+ * Keeps at most `maxWindow` consecutive pages mounted in continuous scroll mode,
+ * preferring to keep `activePageNum` centered so DOM size and ResizeObservers
+ * stay bounded even across hundreds of pages.
+ */
+export function trimContinuousWindow(
+  pages: PagePayload[],
+  activePageNum: number,
+  direction: 'append' | 'prepend',
+  maxWindow = CONTINUOUS_WINDOW_SIZE,
+): WindowTrimResult {
+  if (pages.length <= maxWindow) {
+    return {
+      pages,
+      trimmedTopPages: [],
+      trimmedBottomPages: [],
+    }
+  }
+
+  const overflow = pages.length - maxWindow
+
+  if (direction === 'append') {
+    const activeIndex = pages.findIndex(p => p.pageNum === activePageNum)
+    const maxSafeDrop = activeIndex > 1 ? activeIndex - 1 : overflow
+    const dropTop = Math.min(overflow, Math.max(0, maxSafeDrop))
+
+    if (dropTop <= 0) {
+      return {
+        pages,
+        trimmedTopPages: [],
+        trimmedBottomPages: [],
+      }
+    }
+
+    return {
+      pages: pages.slice(dropTop),
+      trimmedTopPages: pages.slice(0, dropTop).map(p => p.pageNum),
+      trimmedBottomPages: [],
+    }
+  }
+
+  const activeIndex = pages.findIndex(p => p.pageNum === activePageNum)
+  const trailingAfterActive = activeIndex >= 0 ? pages.length - 1 - activeIndex : overflow
+  const maxSafeDrop = trailingAfterActive > 1 ? trailingAfterActive - 1 : overflow
+  const dropBottom = Math.min(overflow, Math.max(0, maxSafeDrop))
+
+  if (dropBottom <= 0) {
+    return {
+      pages,
+      trimmedTopPages: [],
+      trimmedBottomPages: [],
+    }
+  }
+
+  return {
+    pages: pages.slice(0, pages.length - dropBottom),
+    trimmedTopPages: [],
+    trimmedBottomPages: pages.slice(pages.length - dropBottom).map(p => p.pageNum),
+  }
+}
 
 export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSentinelRef: Ref<HTMLElement | null>, bottomSentinelRef: Ref<HTMLElement | null>) {
   const readerStore = useReaderStore()
@@ -105,6 +174,22 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
     return lastPage.pageNum + 1
   }
 
+  function measureBlocksHeight(container: HTMLElement | null, pageNums: number[]): number {
+    if (!container || pageNums.length === 0)
+      return 0
+
+    let total = 0
+
+    for (const num of pageNums) {
+      const el = container.querySelector<HTMLElement>(`.reader-page-block[data-page-num="${num}"]`)
+
+      if (el)
+        total += el.getBoundingClientRect().height
+    }
+
+    return total
+  }
+
   async function loadNext() {
     const nextNum = getNextPageNum()
 
@@ -121,7 +206,17 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
       if (!isCurrentBufferRequest(bookId, generation))
         return
 
-      continuousPages.value = [...continuousPages.value, page]
+      const nextList = [...continuousPages.value, page]
+      const trimmed = trimContinuousWindow(nextList, activePageNum.value, 'append')
+      const container = containerRef.value
+      const removedTopHeight = measureBlocksHeight(container, trimmed.trimmedTopPages)
+
+      continuousPages.value = trimmed.pages
+
+      if (container && removedTopHeight > 0) {
+        await nextTick()
+        container.scrollTop = Math.max(0, container.scrollTop - removedTopHeight)
+      }
     }
     catch (e) {
       console.warn('[ContinuousReader] Failed to load next page:', e)
@@ -153,7 +248,7 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
       return
 
     const delta = container.scrollHeight - oldScrollHeight
-    container.scrollTop = oldScrollTop + delta
+    container.scrollTop = Math.max(0, oldScrollTop + delta)
   }
 
   async function loadPrev() {
@@ -176,10 +271,14 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
       if (!isCurrentBufferRequest(bookId, generation))
         return
 
-      continuousPages.value = [page, ...continuousPages.value]
+      const nextList = [page, ...continuousPages.value]
+      const trimmed = trimContinuousWindow(nextList, activePageNum.value, 'prepend')
+      const removedBottomHeight = measureBlocksHeight(container, trimmed.trimmedBottomPages)
+
+      continuousPages.value = trimmed.pages
 
       await nextTick()
-      compensateScroll(container, oldScrollHeight, oldScrollTop)
+      compensateScroll(container, oldScrollHeight - removedBottomHeight, oldScrollTop)
     }
     catch (e) {
       console.warn('[ContinuousReader] Failed to load previous page:', e)
@@ -304,6 +403,7 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
     if (!pageObserver || !containerRef.value)
       return
 
+    pageObserver.disconnect()
     const blocks = containerRef.value.querySelectorAll<HTMLElement>('.reader-page-block')
     blocks.forEach((el) => {
       pageObserver?.observe(el)

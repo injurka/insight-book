@@ -5,6 +5,7 @@ import { useToast } from '~/01.shared/composables/use-toast'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import AutoAnalysisOptions from '~/04.features/analysis/ui/auto-analysis-options.vue'
 
 const { t } = useI18n()
@@ -50,7 +51,12 @@ function toggleAutoAnalyzePage() {
     </div>
 
     <div class="analysis-options-wrap" :class="{ 'is-disabled': !settingsStore.autoAnalyzePage }">
-      <p class="hint" v-html="t('settings.autoAnalyzePageDesc')" />
+      <KitSafeHtml
+        tag="p"
+        class="hint"
+        mode="inline"
+        :html="t('settings.autoAnalyzePageDesc')"
+      />
       <AutoAnalysisOptions />
     </div>
   </div>

@@ -6,6 +6,7 @@ import { getMediaUrl } from '~/01.shared/lib/helpers'
 import { lazyComponent } from '~/01.shared/lib/lazy-component'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { useTextSelection } from '~/04.features/analysis'
 import { useMangaBubbles } from '../composables/use-manga-bubbles'
 import { usePanZoom } from '../composables/use-pan-zoom'
@@ -172,7 +173,12 @@ onUnmounted(() => {
                     @touchstart="handleBubblePointerDown($event, box)"
                     @click="handleBubbleClick($event, box, dragDist, scale)"
                   >
-                    <div v-if="settingsStore.mangaOcrDisplayMode === 'hover'" class="bubble-text-preview" v-html="box.html || box.text.replace(/\n+/g, '')" />
+                    <KitSafeHtml
+                      v-if="settingsStore.mangaOcrDisplayMode === 'hover'"
+                      class="bubble-text-preview"
+                      mode="manga"
+                      :html="box.html || box.text.replace(/\n+/g, '')"
+                    />
                   </div>
                   <div
                     v-if="settingsStore.parallelViewMode !== 'none'"
@@ -204,7 +210,7 @@ onUnmounted(() => {
                 <div class="translation-number">
                   {{ idx + 1 }}
                 </div>
-                <div class="translation-html" v-html="trans.html" />
+                <KitSafeHtml class="translation-html" mode="manga" :html="trans.html" />
               </div>
             </div>
           </div>

@@ -4,8 +4,6 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitTabs } from '~/02.kit/molecules/kit-tabs/ui'
-import { usePluginsStore } from '../../store/plugins.store'
-import ModerationPluginsList from './plugins/moderation-plugins-list.vue'
 import PluginCatalogModal from './plugins/plugin-catalog-modal.vue'
 import PluginInstallUrlModal from './plugins/plugin-install-url-modal.vue'
 import PluginUploadModal from './plugins/plugin-upload-modal.vue'
@@ -14,7 +12,6 @@ import StaticPluginsList from './plugins/static-plugins-list.vue'
 import UploadedPluginsList from './plugins/uploaded-plugins-list.vue'
 
 const { t } = useI18n()
-const pluginsStore = usePluginsStore()
 
 const isInstallModalOpen = ref(false)
 const isCatalogModalOpen = ref(false)
@@ -24,7 +21,6 @@ const currentTab = ref('installed')
 const tabs = computed(() => [
   { id: 'installed', label: t('settings.installedPluginsTab'), icon: 'mdi:puzzle-outline' },
   { id: 'published', label: t('settings.publishedPluginsTab'), icon: 'mdi:upload-outline' },
-  ...(pluginsStore.isAdmin ? [{ id: 'moderation', label: t('settings.moderationTitle'), icon: 'mdi:shield-check-outline' }] : []),
 ])
 
 function openUpload(plugin: CatalogPluginRecord | null = null) {
@@ -85,11 +81,6 @@ function openUpload(plugin: CatalogPluginRecord | null = null) {
       <template #published>
         <div class="plugin-sections">
           <UploadedPluginsList @update="openUpload" />
-        </div>
-      </template>
-      <template #moderation>
-        <div v-if="pluginsStore.isAdmin" class="plugin-sections">
-          <ModerationPluginsList />
         </div>
       </template>
     </KitTabs>

@@ -10,6 +10,7 @@ import type {
   SyntacticClause,
 } from '../../model'
 import { Icon } from '@iconify/vue'
+import { useCanvasViewport } from '@injurka/insight-book-analyzer-core'
 import { computed, inject, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useInlineCanvasLock } from '~/01.shared/composables/use-inline-canvas-lock'
@@ -20,7 +21,6 @@ import {
   getMorphemeShortSymbol,
   getPosClass,
 } from '../../../../shared/lib/russian-utils'
-import { useCanvasViewport } from '../../composables/use-canvas-viewport'
 
 interface Props {
   analysis: RussianSentenceAnalysis

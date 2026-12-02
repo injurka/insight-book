@@ -1,14 +1,50 @@
+import type { IpadicFeatures, Tokenizer as KuromojiTokenizer } from 'kuromoji'
 import type { LanguageTokenizer, TokenizedWord } from '../../types'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { normalizeLanguageCode } from '@injurka/insight-book-language-utils'
-import nlp from 'compromise'
-import kuromoji from 'kuromoji'
-import nodejieba from 'nodejieba'
 import { logger } from '../../utils/logger'
 
+interface NodeJiebaModule {
+  tag: (text: string) => Array<{ word: string, tag: string }>
+}
+
+interface CompromiseTerm {
+  pre?: string
+  text?: string
+  post?: string
+  tags: string[]
+}
+
+interface CompromiseModule {
+  (text: string): { json: () => Array<{ terms: CompromiseTerm[] }> }
+}
+
 class ChineseTokenizer implements LanguageTokenizer {
-  tokenize(text: string): TokenizedWord[] {
+  private jieba: NodeJiebaModule | null = null
+  private initPromise: Promise<NodeJiebaModule> | null = null
+
+  private loadJieba(): Promise<NodeJiebaModule> {
+    if (this.jieba)
+      return Promise.resolve(this.jieba)
+
+    if (!this.initPromise) {
+      this.initPromise = import('nodejieba').then((mod) => {
+        const loaded = (mod.default || mod) as unknown as NodeJiebaModule
+        this.jieba = loaded
+
+        return loaded
+      }).catch((err) => {
+        this.initPromise = null
+        throw err
+      })
+    }
+
+    return this.initPromise
+  }
+
+  async tokenize(text: string): Promise<TokenizedWord[]> {
+    const jieba = await this.loadJieba()
     const tokens: TokenizedWord[] = []
     const parts = text.split(/(\s+)/)
 
@@ -20,7 +56,7 @@ class ChineseTokenizer implements LanguageTokenizer {
         tokens.push({ word: part, pos: 'x' })
       }
       else {
-        const tagged = nodejieba.tag(part) as Array<{ word: string, tag: string }>
+        const tagged = jieba.tag(part)
         tokens.push(...tagged.map(t => ({
           word: t.word,
           pos: t.tag === 'eng' ? 'word' : t.tag,
@@ -34,7 +70,7 @@ class ChineseTokenizer implements LanguageTokenizer {
 }
 
 class JapaneseTokenizer implements LanguageTokenizer {
-  private tokenizer: kuromoji.Tokenizer<kuromoji.IpadicFeatures> | null = null
+  private tokenizer: KuromojiTokenizer<IpadicFeatures> | null = null
   private initPromise: Promise<void> | null = null
   private tagMap: Record<string, string> = {
     名詞: 'n',
@@ -63,21 +99,28 @@ class JapaneseTokenizer implements LanguageTokenizer {
     if (this.initPromise)
       return this.initPromise
 
-    this.initPromise = new Promise((resolve, reject) => {
-      const require = createRequire(import.meta.url)
-      const kuromojiDir = path.dirname(require.resolve('kuromoji/package.json'))
-      const dicPath = path.join(kuromojiDir, 'dict')
+    this.initPromise = import('kuromoji').then((mod) => {
+      const kuromoji = mod.default || mod
 
-      kuromoji.builder({ dicPath }).build((err, tokenizer) => {
-        if (err) {
-          this.initPromise = null
+      return new Promise<void>((resolve, reject) => {
+        const require = createRequire(import.meta.url)
+        const kuromojiDir = path.dirname(require.resolve('kuromoji/package.json'))
+        const dicPath = path.join(kuromojiDir, 'dict')
 
-          return reject(err)
-        }
+        kuromoji.builder({ dicPath }).build((err, tokenizer) => {
+          if (err) {
+            this.initPromise = null
 
-        this.tokenizer = tokenizer
-        resolve()
+            return reject(err)
+          }
+
+          this.tokenizer = tokenizer
+          resolve()
+        })
       })
+    }).catch((err) => {
+      this.initPromise = null
+      throw err
     })
 
     return this.initPromise
@@ -110,6 +153,9 @@ class JapaneseTokenizer implements LanguageTokenizer {
 }
 
 class EnglishTokenizer implements LanguageTokenizer {
+  private nlpFn: CompromiseModule | null = null
+  private initPromise: Promise<CompromiseModule> | null = null
+
   private tagMap: Record<string, string> = {
     Noun: 'n',
     Verb: 'v',
@@ -121,6 +167,25 @@ class EnglishTokenizer implements LanguageTokenizer {
     Value: 'm',
     QuestionWord: 'r',
     Pronoun: 'r',
+  }
+
+  private loadCompromise(): Promise<CompromiseModule> {
+    if (this.nlpFn)
+      return Promise.resolve(this.nlpFn)
+
+    if (!this.initPromise) {
+      this.initPromise = import('compromise').then((mod) => {
+        const loaded = (mod.default || mod) as unknown as CompromiseModule
+        this.nlpFn = loaded
+
+        return loaded
+      }).catch((err) => {
+        this.initPromise = null
+        throw err
+      })
+    }
+
+    return this.initPromise
   }
 
   private getSimpleTag(tags: string[]): string {
@@ -138,7 +203,8 @@ class EnglishTokenizer implements LanguageTokenizer {
     return 'x'
   }
 
-  tokenize(text: string): TokenizedWord[] {
+  async tokenize(text: string): Promise<TokenizedWord[]> {
+    const nlp = await this.loadCompromise()
     const doc = nlp(text)
     const jsonOutput = doc.json()
     const tokens: TokenizedWord[] = []
@@ -290,8 +356,12 @@ const jaTokenizer = new JapaneseTokenizer()
 const enTokenizer = new EnglishTokenizer()
 const ruTokenizer = new RussianTokenizer()
 
+/**
+ * Explicit opt-in pre-warming helper. Workers do NOT call this eagerly on startup —
+ * tokenizers initialize lazily per language on first request to save RAM.
+ */
 export async function initNLP() {
-  logger.info('🤖 Initializing NLP tokenizers...')
+  logger.info('🤖 Pre-warming NLP tokenizers...')
   await Promise.all([
     jaTokenizer.init(),
     ruTokenizer.init().catch(() => { }),

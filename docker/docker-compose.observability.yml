@@ -1,0 +1,85 @@
+# Optional self-hosted GlitchTip stack (Sentry-SDK compatible error tracking)
+# Usage:
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.observability.yml up -d
+# Then create projects in GlitchTip UI and set:
+#   Server: SENTRY_DSN=https://<key>@glitchtip.insight-book.ru/1
+#   Client / Admin: VITE_SENTRY_DSN=https://<key>@glitchtip.insight-book.ru/2
+
+services:
+  glitchtip-postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: glitchtip
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: ${GLITCHTIP_POSTGRES_PASSWORD:?GLITCHTIP_POSTGRES_PASSWORD is required}
+    volumes:
+      - ./observability/glitchtip-pg:/var/lib/postgresql/data
+    networks:
+      - trip-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glitchtip"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  glitchtip-redis:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    networks:
+      - trip-net
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  glitchtip-web:
+    image: glitchtip/glitchtip:v4.2
+    restart: unless-stopped
+    depends_on:
+      glitchtip-postgres:
+        condition: service_healthy
+      glitchtip-redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://glitchtip:${GLITCHTIP_POSTGRES_PASSWORD}@glitchtip-postgres:5432/glitchtip
+      REDIS_URL: redis://glitchtip-redis:6379/0
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?GLITCHTIP_SECRET_KEY is required}
+      PORT: 8000
+      EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-https://glitchtip.insight-book.ru}
+      DEFAULT_FROM_EMAIL: ${GLITCHTIP_FROM_EMAIL:-noreply@insight-book.ru}
+      ENABLE_USER_REGISTRATION: ${GLITCHTIP_OPEN_REGISTRATION:-false}
+    networks:
+      - trip-net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.insight-glitchtip.rule=Host(`glitchtip.insight-book.ru`)"
+      - "traefik.http.routers.insight-glitchtip.entrypoints=websecure"
+      - "traefik.http.routers.insight-glitchtip.tls.certresolver=letsencrypt"
+      - "traefik.http.services.insight-glitchtip.loadbalancer.server.port=8000"
+      - "traefik.docker.network=trip-net"
+
+  glitchtip-worker:
+    image: glitchtip/glitchtip:v4.2
+    restart: unless-stopped
+    command: ./bin/run-celery-with-beat.sh
+    depends_on:
+      glitchtip-postgres:
+        condition: service_healthy
+      glitchtip-redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://glitchtip:${GLITCHTIP_POSTGRES_PASSWORD}@glitchtip-postgres:5432/glitchtip
+      REDIS_URL: redis://glitchtip-redis:6379/0
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?GLITCHTIP_SECRET_KEY is required}
+      EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-https://glitchtip.insight-book.ru}
+    networks:
+      - trip-net
+
+networks:
+  trip-net:
+    external: true
+    name: trip-net

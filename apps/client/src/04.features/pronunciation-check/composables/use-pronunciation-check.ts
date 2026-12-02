@@ -155,6 +155,7 @@ export function usePronunciationCheck(word?: MaybeRef<string> | (() => string), 
     userAudio = new Audio(userAudioUrl.value)
     userAudio.onplay = () => isUserAudioPlaying.value = true
     userAudio.onended = () => isUserAudioPlaying.value = false
+    userAudio.onerror = () => isUserAudioPlaying.value = false
     userAudio.play()
   }
 

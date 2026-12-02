@@ -1,23 +1,25 @@
 <script setup lang="ts">
 import type { AnalysisHistoryItem, RussianLexemeToken } from '../model'
 import { Icon } from '@iconify/vue'
-import { nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import {
+  AlternativesSection,
+  GrammarPatternsSection,
+  SentenceSwitcher,
+  UsagePragmaticsCard,
+} from '@injurka/insight-book-analyzer-core'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitActivityLoader } from '~/02.kit/molecules/kit-activity-loader/ui'
 import { useAnalyzerTts } from '../composables/use-analyzer-tts'
 import { useRussianAnalyzer } from '../composables/use-russian-analyzer'
-import AlternativesSection from './partials/alternatives-section.vue'
 import AnalyzerHeroInput from './partials/analyzer-hero-input.vue'
 import AnalyzerHistoryDrawer from './partials/analyzer-history-drawer.vue'
-import GrammarPatternsSection from './partials/grammar-patterns-section.vue'
 import NodeInspectorPanel from './partials/node-inspector-panel.vue'
 import PhoneticsStressCard from './partials/phonetics-stress-card.vue'
 import SentenceInteractiveCanvas from './partials/sentence-interactive-canvas.vue'
 import SentenceOverviewCard from './partials/sentence-overview-card.vue'
-import SentenceSwitcher from './partials/sentence-switcher.vue'
-import UsagePragmaticsCard from './partials/usage-pragmatics-card.vue'
 
 interface Props {
   initialSentence?: string
@@ -33,6 +35,28 @@ const page = useTemplateRef<HTMLElement>('pageRef')
 
 const { currentAnalysis, viewAnalysis } = analyzer
 const isHistoryOpen = ref(false)
+
+const switcherTabs = computed(() => analyzer.sentenceTabs.value.map(tab => ({
+  index: tab.index,
+  order: tab.order,
+  label: analyzer.showStressMarks.value ? tab.stressedText : tab.text,
+})))
+const grammarPatterns = computed(() => (viewAnalysis.value?.grammarPatterns ?? []).map(pat => ({
+  ...pat,
+  examples: pat.examples.map(ex => ({
+    displayText: analyzer.showStressMarks.value ? ex.stressedText : ex.text,
+    speakText: ex.text,
+    translation: ex.translation,
+  })),
+})))
+const alternativeItems = computed(() => (viewAnalysis.value?.alternatives ?? []).map(alt => ({
+  register: alt.register,
+  displayText: analyzer.showStressMarks.value ? alt.stressedText : alt.text,
+  speakText: alt.text,
+  bottomSubtext: alt.ipa,
+  translation: alt.translation,
+  nuance: alt.nuance,
+})))
 
 function onSelectTokenFromOverview(token: RussianLexemeToken): void {
   analyzer.selectNode({ kind: 'token', token })
@@ -142,10 +166,11 @@ onUnmounted(() => {
     <div v-if="viewAnalysis" v-show="!analyzer.isAnalyzing.value" class="analysis-content">
       <!-- 0. Sentence Switcher (only for multi-sentence input) -->
       <SentenceSwitcher
-        v-if="analyzer.sentenceTabs.value.length > 0"
+        v-if="switcherTabs.length > 0"
         :model-value="analyzer.activeSentenceIndex.value"
-        :tabs="analyzer.sentenceTabs.value"
-        :show-stress-marks="analyzer.showStressMarks.value"
+        :tabs="switcherTabs"
+        i18n-prefix="plugins.russian-analyzer"
+        label-class="russian-phonetic-text"
         @update:model-value="analyzer.focusSentence"
       />
 
@@ -200,10 +225,11 @@ onUnmounted(() => {
 
       <!-- 4. Grammar Constructions & Case Government -->
       <GrammarPatternsSection
-        v-if="viewAnalysis.grammarPatterns.length > 0"
+        v-if="grammarPatterns.length > 0"
         class="analysis-section-divider"
-        :patterns="viewAnalysis.grammarPatterns"
-        :show-stress-marks="analyzer.showStressMarks.value"
+        :patterns="grammarPatterns"
+        i18n-prefix="plugins.russian-analyzer"
+        text-class="russian-phonetic-text"
         @speak="tts.speakRussian"
         @analyze-query="analyzeAndScroll"
       />
@@ -212,14 +238,16 @@ onUnmounted(() => {
       <UsagePragmaticsCard
         class="analysis-section-divider"
         :usage-context="viewAnalysis.usageContext"
+        i18n-prefix="plugins.russian-analyzer"
       />
 
       <!-- 6. Alternative Ways to Express -->
       <AlternativesSection
-        v-if="viewAnalysis.alternatives.length > 0"
+        v-if="alternativeItems.length > 0"
         class="analysis-section-divider"
-        :alternatives="viewAnalysis.alternatives"
-        :show-stress-marks="analyzer.showStressMarks.value"
+        :alternatives="alternativeItems"
+        i18n-prefix="plugins.russian-analyzer"
+        text-class="russian-phonetic-text"
         @speak="tts.speakRussian"
         @analyze-variant="analyzeAndScroll"
       />

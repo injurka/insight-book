@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
+import { KitBtn, KitFormGroup, KitInput } from '@injurka/insight-book-ui-kit'
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '~/01.shared/store/auth.store'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitInput from '~/02.kit/atoms/kit-input.vue'
-import KitFormGroup from '~/02.kit/molecules/kit-form-group.vue'
 
 const auth = useAuthStore()
+const router = useRouter()
 const login = ref('')
 const password = ref('')
 const error = ref('')
@@ -15,10 +15,13 @@ const loading = ref(false)
 async function handleSubmit() {
   if (!login.value || !password.value)
     return
+
   error.value = ''
   loading.value = true
+
   try {
     await auth.login(login.value, password.value)
+    await router.push({ name: 'dashboard' })
   }
   catch (e: unknown) {
     error.value = (e as Error).message || 'Ошибка входа'

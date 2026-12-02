@@ -3,6 +3,7 @@ import { useMutation, useQueryCache } from '@pinia/colada'
 import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { queryKeys } from '~/01.shared/lib/query-keys'
+import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { usePagedDictionary } from '../composables/use-paged-dictionary'
 import { useDecksStore } from './decks.store'
@@ -19,6 +20,13 @@ export const useDictionaryStore = defineStore('dictionary', () => {
 
   const words = dictionaryWords
   const isManualLoading = ref(false)
+
+  onScopeDispose(registerSessionCleanup(() => {
+    words.value = []
+    decksStore.decks = []
+    filtersStore.selectedWordIds.clear()
+    isManualLoading.value = false
+  }))
 
   const pagination = usePagedDictionary()
 

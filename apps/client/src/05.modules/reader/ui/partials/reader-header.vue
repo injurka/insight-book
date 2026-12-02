@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -7,6 +8,7 @@ import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store.ts'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
@@ -98,12 +100,17 @@ function goBack() {
       />
     </KitTooltip>
 
-    <component
-      :is="widget.component"
+    <KitErrorBoundary
       v-for="widget in readerHeaderWidgets"
-      :key="widget.id"
-      v-bind="widget.props"
-    />
+      :key="JSON.stringify([widget.pluginId, widget.id])"
+      :label="widget.pluginId"
+      compact
+    >
+      <component
+        :is="widget.component"
+        v-bind="widget.props"
+      />
+    </KitErrorBoundary>
 
     <KitDropdown
       ref="settingsDropdownRef"
@@ -137,7 +144,12 @@ function goBack() {
       :max-width="600"
       :minimizable="false"
     >
-      <p class="dialog-hint" v-html="t('settings.autoAnalyzePageDesc')" />
+      <KitSafeHtml
+        tag="p"
+        class="dialog-hint"
+        mode="inline"
+        :html="t('settings.autoAnalyzePageDesc')"
+      />
       <AutoAnalysisOptions />
     </KitDialog>
   </header>

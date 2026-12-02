@@ -3,18 +3,18 @@ import type {
   DialogueSession,
   DialogueSettings,
   LlmDialogueAnalysisResponse,
-} from '@/shared/types/dialogue'
+} from '../../../shared/types/dialogue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { requestLlmGenerate, requestTtsAudio } from '@/shared/lib/api'
+import { requestLlmGenerate, requestTtsAudio } from '../../../shared/lib/api'
 import {
   buildDialogueHistoryPrompt,
   buildDialogueSystemPrompt,
   getLanguageName,
   getScriptRule,
   resolveInterfaceLanguage,
-} from '@/shared/lib/dialogue-prompt'
-import { splitTextIntoSentences } from '@/shared/lib/dialogue-tokenizer'
+} from '../../../shared/lib/dialogue-prompt'
+import { splitTextIntoSentences } from '../../../shared/lib/dialogue-tokenizer'
 import { useDialogueStorage } from './use-dialogue-storage'
 import { useDialogueTts } from './use-dialogue-tts'
 

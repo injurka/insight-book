@@ -1,0 +1,259 @@
+import type { Highlight } from '~/01.shared/types/models'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerForcedOfflineReader, resetForcedOfflineReader } from '~/01.shared/lib/network-state'
+import { acceptAuthSession, clearAuthSession } from './auth-session.service'
+import 'fake-indexeddb/auto'
+
+const apiMocks = vi.hoisted(() => ({
+  books: {
+    updateInfo: vi.fn(),
+  },
+  dictionary: {
+    submitReview: vi.fn(),
+    upsert: vi.fn(),
+    remove: vi.fn(),
+  },
+  highlights: {
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+  },
+}))
+
+vi.mock('./api.service', () => ({ api: apiMocks }))
+
+const { offlineDb } = await import('./offline-db')
+const { offlineService } = await import('./offline.service')
+const { configureOutboxService, outboxService } = await import('./outbox.service')
+
+function setNavigatorOnline(online: boolean) {
+  Object.defineProperty(navigator, 'onLine', {
+    configurable: true,
+    value: online,
+  })
+}
+
+beforeEach(async () => {
+  await Promise.all(offlineDb.tables.map(table => table.clear()))
+  vi.clearAllMocks()
+  resetForcedOfflineReader()
+  setNavigatorOnline(true)
+  localStorage.clear()
+  clearAuthSession({ broadcast: false })
+  acceptAuthSession({ token: 'test' }, undefined, { broadcast: false })
+  localStorage.setItem('insight_uid', '1')
+  outboxService.resetRuntimeState()
+  configureOutboxService({ onSynced: undefined })
+})
+
+describe('outboxService', () => {
+  it('coalesces repeated book progress updates into a single mutation with latest page', async () => {
+    await outboxService.enqueueBookProgress(7, { currentPage: 2, lastReadPosition: 0.2 })
+    await outboxService.enqueueBookProgress(7, { currentPage: 5 })
+    await outboxService.enqueueBookProgress(7, { currentPage: 9, lastReadPosition: 0.9 })
+
+    expect(outboxService.pendingCount.value).toBe(1)
+
+    const onSynced = vi.fn()
+    configureOutboxService({ onSynced })
+    apiMocks.books.updateInfo.mockResolvedValue({ success: true })
+
+    const result = await outboxService.flush()
+
+    expect(result).toEqual({
+      synced: 1,
+      failed: 0,
+      remaining: 0,
+      touchedDomains: ['books'],
+    })
+    expect(apiMocks.books.updateInfo).toHaveBeenCalledExactlyOnceWith(7, {
+      currentPage: 9,
+      lastReadPosition: 0.9,
+    })
+    expect(onSynced).toHaveBeenCalledWith(result)
+  })
+
+  it('keeps book progress changed while the previous revision is being sent', async () => {
+    await outboxService.enqueueBookProgress(7, { currentPage: 2, lastReadPosition: 0.2 })
+    apiMocks.books.updateInfo
+      .mockImplementationOnce(async () => {
+        await outboxService.enqueueBookProgress(7, { currentPage: 5 })
+
+        return { success: true }
+      })
+      .mockResolvedValueOnce({ success: true })
+
+    expect((await outboxService.flush()).remaining).toBe(1)
+    expect((await outboxService.flush()).remaining).toBe(0)
+    expect(apiMocks.books.updateInfo).toHaveBeenNthCalledWith(2, 7, {
+      currentPage: 5,
+      lastReadPosition: 0.2,
+    })
+  })
+
+  it('retries a transient failure without a new network or visibility event', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+
+    try {
+      await outboxService.enqueueBookProgress(7, { currentPage: 2 })
+      apiMocks.books.updateInfo
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({ success: true })
+
+      expect((await outboxService.flush()).remaining).toBe(1)
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(apiMocks.books.updateInfo).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      await vi.waitFor(() => expect(outboxService.pendingCount.value).toBe(0))
+      expect(apiMocks.books.updateInfo).toHaveBeenCalledTimes(2)
+    }
+    finally {
+      outboxService.resetRuntimeState()
+      vi.useRealTimers()
+    }
+  })
+
+  it('replays SRS reviews in FIFO order and cancels conflicting dictionary upsert/remove', async () => {
+    await outboxService.enqueueDictionaryReview(101, 3)
+    await outboxService.enqueueDictionaryReview(102, 4)
+    await outboxService.enqueueDictionaryUpsert({ word: 'gift', language: 'en', translation: 'подарок' })
+    await outboxService.enqueueDictionaryRemove('gift', 'en')
+
+    expect(outboxService.pendingCount.value).toBe(3)
+
+    apiMocks.dictionary.submitReview.mockResolvedValue({ success: true })
+    apiMocks.dictionary.remove.mockResolvedValue({ success: true })
+
+    const result = await outboxService.flush()
+
+    expect(result.synced).toBe(3)
+    expect(result.remaining).toBe(0)
+    expect(apiMocks.dictionary.upsert).not.toHaveBeenCalled()
+    expect(apiMocks.dictionary.submitReview).toHaveBeenNthCalledWith(1, 101, 3)
+    expect(apiMocks.dictionary.submitReview).toHaveBeenNthCalledWith(2, 102, 4)
+    expect(apiMocks.dictionary.remove).toHaveBeenCalledExactlyOnceWith('gift', 'en')
+  })
+
+  it('merges highlight updates into pending temp create, drops cancelled temp highlights, and reconciles created ID', async () => {
+    const tempHighlight: Highlight = {
+      id: -10,
+      userId: 1,
+      bookId: 5,
+      text: 'Quote',
+      color: 'yellow',
+      pageNum: 2,
+      note: null,
+      createdAt: '2026-01-01',
+    }
+    await offlineService.saveHighlights(5, [tempHighlight])
+
+    // Highlight -10: created, then updated locally before sync
+    await outboxService.enqueueHighlightCreate(-10, { bookId: 5, text: 'Quote', color: 'yellow', pageNum: 2 })
+    await outboxService.enqueueHighlightUpdate(-10, { color: 'blue', note: 'Updated note' })
+
+    // Highlight -20: created and deleted offline -> should never hit network
+    await outboxService.enqueueHighlightCreate(-20, { bookId: 5, text: 'Temp', color: 'green', pageNum: 3 })
+    await outboxService.enqueueHighlightDelete(-20)
+
+    expect(outboxService.pendingCount.value).toBe(1)
+
+    apiMocks.highlights.create.mockResolvedValue({
+      id: 99,
+      userId: 1,
+      bookId: 5,
+      text: 'Quote',
+      color: 'blue',
+      pageNum: 2,
+      note: 'Updated note',
+      createdAt: '2026-01-01',
+    })
+
+    const result = await outboxService.flush()
+
+    expect(result.synced).toBe(1)
+    expect(apiMocks.highlights.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      bookId: 5,
+      text: 'Quote',
+      color: 'blue',
+      note: 'Updated note',
+    }))
+    expect(apiMocks.highlights.delete).not.toHaveBeenCalled()
+
+    const cachedHighlights = await offlineService.getHighlights(5)
+    expect(cachedHighlights?.map(h => h.id)).toEqual([99])
+  })
+
+  it('sends an edit made during highlight creation with the server ID', async () => {
+    await outboxService.enqueueHighlightCreate(-10, { bookId: 5, text: 'Quote', color: 'yellow', pageNum: 2 })
+    apiMocks.highlights.create.mockImplementationOnce(async () => {
+      await outboxService.enqueueHighlightUpdate(-10, { color: 'blue' })
+
+      return {
+        id: 99,
+        userId: 1,
+        bookId: 5,
+        text: 'Quote',
+        color: 'yellow',
+        pageNum: 2,
+        createdAt: '2026-01-01',
+      }
+    })
+    apiMocks.highlights.update.mockResolvedValueOnce({ success: true })
+
+    expect((await outboxService.flush()).remaining).toBe(1)
+    expect((await outboxService.flush()).remaining).toBe(0)
+    expect(apiMocks.highlights.create).toHaveBeenCalledTimes(1)
+    expect(apiMocks.highlights.update).toHaveBeenCalledExactlyOnceWith(99, expect.objectContaining({ color: 'blue' }))
+  })
+
+  it('isolates outbox mutations by user scope and respects forced offline mode', async () => {
+    await outboxService.enqueueBookProgress(1, { currentPage: 3 })
+
+    localStorage.setItem('insight_uid', '2')
+    expect(await outboxService.refreshPendingCount()).toBe(0)
+    await outboxService.enqueueBookProgress(2, { currentPage: 8 })
+    expect(outboxService.pendingCount.value).toBe(1)
+
+    registerForcedOfflineReader(() => true)
+    const paused = await outboxService.flush()
+    expect(paused.synced).toBe(0)
+    expect(paused.remaining).toBe(1)
+    expect(apiMocks.books.updateInfo).not.toHaveBeenCalled()
+
+    registerForcedOfflineReader(() => false)
+    apiMocks.books.updateInfo.mockResolvedValue({ success: true })
+    const flushedUser2 = await outboxService.flush()
+    expect(flushedUser2.synced).toBe(1)
+    expect(apiMocks.books.updateInfo).toHaveBeenCalledExactlyOnceWith(2, { currentPage: 8 })
+
+    // User 1's mutation is still intact and isolated
+    localStorage.setItem('insight_uid', '1')
+    expect(await outboxService.refreshPendingCount()).toBe(1)
+  })
+
+  it('backs off on transient network failures, drops 404 deletes, and marks permanent 4xx errors as failed', async () => {
+    await outboxService.enqueueHighlightDelete(55)
+    await outboxService.enqueueBookProgress(10, { currentPage: 4 })
+
+    // First flush hits network failure on delete -> stops flush and schedules retry
+    apiMocks.highlights.delete.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const first = await outboxService.flush()
+    expect(first.synced).toBe(0)
+    expect(first.remaining).toBe(2)
+
+    // Reset nextRetryAt for deterministic test of subsequent flush
+    await offlineDb.outboxMutations.toCollection().modify({ nextRetryAt: 0 })
+
+    // Delete returns 404 (already deleted -> silently cleaned up), progress returns 400 (permanent -> failed)
+    apiMocks.highlights.delete.mockRejectedValueOnce(Object.assign(new Error('Not Found'), { status: 404 }))
+    apiMocks.books.updateInfo.mockRejectedValueOnce(Object.assign(new Error('Bad Request'), { status: 400 }))
+
+    const second = await outboxService.flush()
+    expect(second.remaining).toBe(0)
+    expect(second.failed).toBe(1)
+
+    const failedRows = await offlineDb.outboxMutations.where('[scope+status]').equals(['u1', 'failed']).toArray()
+    expect(failedRows).toHaveLength(1)
+    expect(failedRows[0].type).toBe('book.progress')
+  })
+})

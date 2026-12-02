@@ -9,10 +9,9 @@ services:
     restart: unless-stopped
     ports:
       - "3334:3334"
-    volumes:
-      - ./configs:/usr/share/nginx/html/configs
 
   insight-book-server:
+    stop_grace_period: 30s
     build:
       context: ..
       dockerfile: docker/Dockerfile.server
@@ -26,8 +25,10 @@ services:
       - PORT=4445
       - DB_PATH=/db/insight-book.sqlite
       - UPLOADS_PATH=/uploads
+      - DUMPS_PATH=/dumps
       - ENABLE_AUTO_DUMP=false
     volumes:
       - ./db:/db
       - ./uploads:/uploads
-      - ./configs:/configs
+      - ./dumps:/dumps
+      - ./configs:/configs:ro

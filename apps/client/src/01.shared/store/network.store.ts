@@ -1,3 +1,6 @@
+import { registerForcedOfflineReader } from '~/01.shared/lib/network-state'
+import { outboxService } from '~/01.shared/services/outbox.service'
+
 export interface NetworkState {
   isOnline: boolean
   isForcedOffline: boolean
@@ -27,15 +30,23 @@ export const useNetworkStore = defineStore('network', {
 
   actions: {
     initListeners() {
+      registerForcedOfflineReader(() => this.isForcedOffline)
+
       if (typeof window === 'undefined')
         return
 
       window.addEventListener('online', () => {
         this.isOnline = true
+        void outboxService.flush().catch(() => {})
       })
 
       window.addEventListener('offline', () => {
         this.isOnline = false
+      })
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && !this.effectiveOffline)
+          void outboxService.flush().catch(() => {})
       })
     },
 
@@ -84,6 +95,7 @@ export const useNetworkStore = defineStore('network', {
     },
 
     enterOfflineMode() {
+      registerForcedOfflineReader(() => this.isForcedOffline)
       this.isForcedOffline = true
       this.isTimeoutModalOpen = false
       this.clearLoadingTimer()
@@ -91,7 +103,9 @@ export const useNetworkStore = defineStore('network', {
     },
 
     exitOfflineMode() {
+      registerForcedOfflineReader(() => this.isForcedOffline)
       this.isForcedOffline = false
+      void outboxService.flush().catch(() => {})
     },
 
     abortAllPendingRequests() {

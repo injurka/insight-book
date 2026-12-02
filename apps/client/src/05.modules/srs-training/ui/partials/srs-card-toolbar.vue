@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { UserDictItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { computed, nextTick, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
@@ -10,6 +11,7 @@ import { useTts } from '~/01.shared/composables/use-tts'
 import { vLongPress } from '~/01.shared/directives/v-long-press'
 import { useAuthStore } from '~/01.shared/store/auth.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { PronunciationCheck } from '~/04.features/pronunciation-check'
@@ -200,42 +202,52 @@ function toggleAnimation() {
     <template v-if="toolbarWidgets.length">
       <div class="toolbar-divider" />
       <div class="toolbar-group">
-        <component
-          :is="widget.component"
+        <KitErrorBoundary
           v-for="widget in toolbarWidgets"
-          :key="widget.id"
-          :card="card"
-          v-bind="widget.props"
-        />
+          :key="JSON.stringify([widget.pluginId, widget.id])"
+          :label="widget.pluginId"
+          compact
+        >
+          <component
+            :is="widget.component"
+            :card="card"
+            v-bind="widget.props"
+          />
+        </KitErrorBoundary>
       </div>
     </template>
   </div>
 
-  <component
-    :is="widget.component"
+  <KitErrorBoundary
     v-for="widget in belowToolbarWidgets"
-    :key="widget.id"
-    :card="card"
-    v-bind="widget.props"
-  />
+    :key="JSON.stringify([widget.pluginId, widget.id])"
+    :label="widget.pluginId"
+    compact
+  >
+    <component
+      :is="widget.component"
+      :card="card"
+      v-bind="widget.props"
+    />
+  </KitErrorBoundary>
 
   <div v-if="expandedSections.grammar && card.grammarNote" class="word-notes fade-in">
     <div class="notes-label">
       <Icon icon="mdi:puzzle-outline" /> {{ t('dictionary.grammar') }}
     </div>
-    <div class="notes-text" v-html="card.grammarNote" />
+    <KitSafeHtml class="notes-text" :html="card.grammarNote" />
   </div>
   <div v-if="expandedSections.vocab && card.vocabularyNote" class="word-notes fade-in">
     <div class="notes-label">
       <Icon icon="mdi:book-open-page-variant-outline" /> {{ t('dictionary.vocabulary') }}
     </div>
-    <div class="notes-text" v-html="card.vocabularyNote" />
+    <KitSafeHtml class="notes-text" :html="card.vocabularyNote" />
   </div>
   <div v-if="expandedSections.notes && card.notes" class="word-notes fade-in">
     <div class="notes-label">
       <Icon icon="mdi:note-text-outline" /> {{ t('dictionary.notesMnemonic') }}
     </div>
-    <div class="notes-text" v-html="card.notes" />
+    <KitSafeHtml class="notes-text" :html="card.notes" />
   </div>
 
   <div v-if="showAnimation" class="animation-container fade-in">

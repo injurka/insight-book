@@ -95,7 +95,9 @@ export const emailConfirmations = sqliteTable('email_confirmations', {
   email: text('email').notNull(),
   code: text('code').notNull(),
   createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),
-})
+}, t => [
+  index('email_confirmations_email_created_idx').on(t.email, t.createdAt),
+])
 
 export const limitHistory = sqliteTable('limit_history', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -137,7 +139,10 @@ export const llmLogs = sqliteTable('llm_logs', {
   audioInputSeconds: real('audioInputSeconds'),
   audioOutputSeconds: real('audioOutputSeconds'),
   createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),
-})
+}, t => [
+  index('llm_logs_user_created_idx').on(t.userId, t.createdAt),
+  index('llm_logs_created_idx').on(t.createdAt),
+])
 
 export const books = sqliteTable('books', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -159,7 +164,10 @@ export const books = sqliteTable('books', {
 
   createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),
   updatedAt: text('updatedAt').notNull().default(sql`(datetime('now'))`),
-})
+}, t => [
+  index('books_user_id_idx').on(t.userId),
+  index('books_public_created_idx').on(t.isPublic, t.createdAt),
+])
 
 export const mangaPages = sqliteTable('manga_pages', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -192,6 +200,7 @@ export const readingProgress = sqliteTable('reading_progress', {
   updatedAt: text('updatedAt').notNull().default(sql`(datetime('now'))`),
 }, t => [
   primaryKey({ columns: [t.bookId, t.userId] }),
+  index('reading_progress_user_updated_idx').on(t.userId, t.updatedAt),
 ])
 
 export const bookStats = sqliteTable('book_stats', {
@@ -210,10 +219,12 @@ export const bookStats = sqliteTable('book_stats', {
 })
 
 export const nlpCache = sqliteTable('nlp_cache', {
-  bookId: integer('bookId').notNull(),
+  bookId: integer('bookId').notNull().references(() => books.id, { onDelete: 'cascade' }),
   pageNum: integer('pageNum').notNull(),
   data: blob('data', { mode: 'buffer' }).notNull(),
-})
+}, t => [
+  primaryKey({ columns: [t.bookId, t.pageNum] }),
+])
 
 export const llmCache = sqliteTable('llm_cache', {
   sentenceHash: text('sentenceHash').primaryKey(),
@@ -232,6 +243,7 @@ export const bookLlmCache = sqliteTable('book_llm_cache', {
   createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),
 }, t => [
   primaryKey({ columns: [t.bookId, t.sentenceHash] }),
+  index('book_llm_cache_sentence_hash_idx').on(t.sentenceHash),
 ])
 
 export const ttsCache = sqliteTable('tts_cache', {
@@ -263,7 +275,9 @@ export const dictDecks = sqliteTable('dict_decks', {
   language: text('language').notNull().default('en'),
   targetLanguage: text('targetLanguage').notNull().default('ru'),
   createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),
-})
+}, t => [
+  index('dict_decks_user_target_lang_idx').on(t.userId, t.targetLanguage),
+])
 
 export const userDictionary = sqliteTable('user_dictionary', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -299,6 +313,8 @@ export const userDictionary = sqliteTable('user_dictionary', {
     t.language,
     t.targetLanguage,
   ),
+  index('user_dictionary_user_due_idx').on(t.userId, t.due),
+  index('user_dictionary_user_state_idx').on(t.userId, t.state),
 ])
 
 export const bookDeckDrafts = sqliteTable('book_deck_drafts', {
@@ -318,6 +334,7 @@ export const wordToDeck = sqliteTable('word_to_deck', {
   deckId: integer('deckId').notNull().references(() => dictDecks.id, { onDelete: 'cascade' }),
 }, t => [
   primaryKey({ columns: [t.wordId, t.deckId] }),
+  index('word_to_deck_deck_id_idx').on(t.deckId),
 ])
 
 export const wordEncounters = sqliteTable('word_encounters', {
@@ -381,7 +398,9 @@ export const highlights = sqliteTable('highlights', {
   pageNum: integer('pageNum').notNull(),
   analysisData: text('analysisData', { mode: 'json' }),
   createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),
-})
+}, t => [
+  index('highlights_user_book_idx').on(t.userId, t.bookId),
+])
 
 export const customPrompts = sqliteTable('custom_prompts', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -508,16 +527,9 @@ export const userQuizProgress = sqliteTable('user_quiz_progress', {
   stars: integer('stars').notNull().default(0),
   unlocked: integer('unlocked', { mode: 'boolean' }).notNull().default(sql`0`),
   updatedAt: text('updatedAt').notNull().default(sql`(datetime('now'))`),
-})
-
-export const pregeneratedQuestions = sqliteTable('pregenerated_questions', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  language: text('language').notNull(),
-  levelValue: text('levelValue').notNull(),
-  questionType: text('questionType').notNull(),
-  questionData: text('questionData').notNull(),
-  createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),
-})
+}, t => [
+  unique('user_quiz_progress_user_lang_level_unique').on(t.userId, t.language, t.levelValue),
+])
 
 export const userQuizProgressRelations = relations(userQuizProgress, ({ one }) => ({
   user: one(users, { fields: [userQuizProgress.userId], references: [users.id] }),

@@ -3,6 +3,8 @@ import type { AnyNode, Element } from 'domhandler'
 import type { TocItem } from '../../types'
 import { unlink } from 'node:fs/promises'
 import * as cheerio from 'cheerio'
+import { storageService } from '../storage.service'
+import { deriveBookAssetDir, extractDataUriImagesFromPages } from './book-asset.utils'
 import {
   decodeTextBuffer,
   detectLanguageFromText,
@@ -479,20 +481,27 @@ export function parseHtmlBuffer(bytes: Uint8Array, filename: string): ParsedHtml
 }
 
 export async function processHtml(filePath: string, filename: string, userId: number): Promise<number> {
+  const { assetDir, folderName } = deriveBookAssetDir(filePath)
+
   try {
     const bytes = await Bun.file(filePath).bytes()
     const parsed = parseHtmlBuffer(bytes, filename)
+    const { pages } = await extractDataUriImagesFromPages(parsed.pages, folderName)
 
     return await insertParsedBookToDb({
       userId,
       type: 'html',
       title: parsed.title,
       author: parsed.author,
-      filePath,
+      filePath: assetDir,
       language: parsed.language,
-      pages: parsed.pages,
+      pages,
       toc: parsed.toc,
     })
+  }
+  catch (error) {
+    await storageService.deleteFolder(`books/${folderName}`).catch(() => {})
+    throw error
   }
   finally {
     await unlink(filePath).catch(() => {})

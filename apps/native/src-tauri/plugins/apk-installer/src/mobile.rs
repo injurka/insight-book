@@ -76,4 +76,20 @@ impl<R: Runtime> ApkInstaller<R> {
     pub fn install_apk(&self, payload: InstallApkPayload) -> Result<bool> {
         self.0.run_mobile_plugin("installApk", payload).map_err(Into::into)
     }
+
+    pub fn store_secure_secret(&self, payload: SecureSecretWritePayload) -> Result<bool> {
+        self.0.run_mobile_plugin("storeSecureSecret", payload).map_err(Into::into)
+    }
+
+    pub fn load_secure_secret(&self, payload: SecureSecretKeyPayload) -> Result<Option<String>> {
+        let response: SecureSecretReadResponse = self
+            .0
+            .run_mobile_plugin("loadSecureSecret", payload)
+            .map_err(crate::Error::from)?;
+        Ok(response.value)
+    }
+
+    pub fn clear_secure_secret(&self, payload: SecureSecretKeyPayload) -> Result<bool> {
+        self.0.run_mobile_plugin("clearSecureSecret", payload).map_err(Into::into)
+    }
 }

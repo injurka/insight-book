@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import type { AdminAnalyticsOverview, AdminEventsOverview } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitBtn, KitError, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitSkeleton from '~/02.kit/atoms/kit-skeleton.vue'
-import KitError from '~/02.kit/organisms/kit-error.vue'
 import AnalyticsEventFunnel from './components/analytics-event-funnel.vue'
 import AnalyticsEventStream from './components/analytics-event-stream.vue'
 import AnalyticsEventsBreakdown from './components/analytics-events-breakdown.vue'
@@ -30,17 +28,19 @@ const eventsOverview = ref<AdminEventsOverview | null>(null)
 const selectedStreamEvent = ref<string>('all')
 const loading = ref(true)
 const error = ref('')
-
 const viewTabs: Array<{ value: AnalyticsViewTab, label: string, icon: string }> = [
   { value: 'audience', label: 'Обзор аудитории', icon: 'mdi:account-group-outline' },
   { value: 'events', label: 'События и воронки', icon: 'mdi:lightning-bolt-outline' },
 ]
-
 const periodOptions: Array<{ value: 7 | 30 | 90, label: string }> = [
   { value: 7, label: '7 дней' },
   { value: 30, label: '30 дней' },
   { value: 90, label: '90 дней' },
 ]
+
+watch(() => route.query.view, (val) => {
+  activeView.value = val === 'events' ? 'events' : 'audience'
+})
 
 async function load() {
   loading.value = true
@@ -61,7 +61,6 @@ async function load() {
     loading.value = false
   }
 }
-
 function selectView(view: AnalyticsViewTab) {
   if (activeView.value === view)
     return
@@ -69,7 +68,6 @@ function selectView(view: AnalyticsViewTab) {
   activeView.value = view
   router.replace({ query: view === 'audience' ? {} : { view } })
 }
-
 function selectPeriod(days: 7 | 30 | 90) {
   if (periodDays.value === days)
     return
@@ -77,14 +75,9 @@ function selectPeriod(days: 7 | 30 | 90) {
   periodDays.value = days
   load()
 }
-
 function onSelectEventFromBreakdown(eventName: string) {
   selectedStreamEvent.value = eventName
 }
-
-watch(() => route.query.view, (val) => {
-  activeView.value = val === 'events' ? 'events' : 'audience'
-})
 
 onMounted(() => load())
 </script>

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { usePronunciationCheck } from '../composables/use-pronunciation-check'
@@ -140,7 +141,12 @@ function closeDropdown() {
               </div>
               <div v-if="pronMistakeAnalysis" class="pron-row analysis-row">
                 <span class="row-label">{{ t('pronunciation.analysis') }}</span>
-                <span class="row-value" v-html="pronMistakeAnalysis" />
+                <KitSafeHtml
+                  tag="span"
+                  class="row-value"
+                  mode="inline"
+                  :html="pronMistakeAnalysis"
+                />
               </div>
             </div>
           </div>
@@ -179,7 +185,12 @@ function closeDropdown() {
           </div>
           <div v-if="pronMistakeAnalysis" class="pron-row analysis-row">
             <span class="row-label">{{ t('pronunciation.analysis') }}</span>
-            <span class="row-value" v-html="pronMistakeAnalysis" />
+            <KitSafeHtml
+              tag="span"
+              class="row-value"
+              mode="inline"
+              :html="pronMistakeAnalysis"
+            />
           </div>
         </div>
       </div>

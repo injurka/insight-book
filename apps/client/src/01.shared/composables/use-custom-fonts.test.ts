@@ -13,7 +13,19 @@ const mocks = vi.hoisted(() => ({
 const scanned = ref<string[]>([])
 const uploaded = ref<Array<{ name: string, family: string, fileName: string, size: number }>>([])
 vi.mock('@vueuse/core', () => ({ useLocalStorage: (key: string) => key.includes('scanned') ? scanned : uploaded }))
-vi.mock('localforage', () => ({ default: { getItem: mocks.get, setItem: mocks.set, removeItem: mocks.remove } }))
+vi.mock('~/01.shared/services/offline-db', () => ({
+  offlineDb: {
+    customFonts: {
+      get: async (family: string) => {
+        const buffer = await mocks.get(family)
+
+        return buffer ? { family, buffer, updatedAt: 0 } : undefined
+      },
+      put: async (record: { family: string, buffer: ArrayBuffer }) => mocks.set(record.family, record.buffer),
+      delete: async (family: string) => mocks.remove(family),
+    },
+  },
+}))
 vi.mock('~/01.shared/composables/use-toast', () => ({ useToast: () => ({ success: mocks.success, error: mocks.error }) }))
 const { useCustomFonts } = await import('./use-custom-fonts')
 
@@ -84,7 +96,7 @@ describe('useCustomFonts', () => {
   it('persists uploads, replaces the existing face and removes it from the browser', async () => {
     const { api, wrapper } = mountComposable(useCustomFonts)
     expect(await api.uploadFontFile(fontFile('Uploaded.WOFF2'))).toBe('Uploaded')
-    expect(mocks.set).toHaveBeenCalledWith('user_font_Uploaded', expect.any(ArrayBuffer))
+    expect(mocks.set).toHaveBeenCalledWith('Uploaded', expect.any(ArrayBuffer))
     expect(fonts.size).toBe(1)
     expect(await api.uploadFontFile(fontFile('Uploaded.ttf'))).toBe('Uploaded')
     expect(fonts.size).toBe(1)
@@ -159,7 +171,7 @@ describe('useCustomFonts', () => {
     uploaded.value.push({ name: 'Missing', family: 'Missing', fileName: 'Missing.ttf', size: 4 })
     mocks.get.mockResolvedValue(null)
     await api.loadSavedFonts()
-    expect(mocks.get).toHaveBeenCalledWith('user_font_Missing')
+    expect(mocks.get).toHaveBeenCalledWith('Missing')
     expect(fonts.size).toBe(1)
     await api.removeUploadedFont('Cached')
     wrapper.unmount()

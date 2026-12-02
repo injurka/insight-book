@@ -1,0 +1,28 @@
+{
+  "name": "@injurka/insight-book-ui-kit",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./sanitize-html": "./src/lib/sanitize-html.ts"
+  },
+  "main": "src/index.ts",
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@iconify/vue": "^5.0.1",
+    "dompurify": "^3.3.3",
+    "vue": "3.5.46"
+  },
+  "devDependencies": {
+    "@injurka/insight-book-eslint-config": "workspace:*",
+    "@types/dompurify": "^3.0.5",
+    "eslint": "^10.16.0",
+    "typescript": "7.0.2",
+    "vue-tsc": "^3.3.11"
+  }
+}

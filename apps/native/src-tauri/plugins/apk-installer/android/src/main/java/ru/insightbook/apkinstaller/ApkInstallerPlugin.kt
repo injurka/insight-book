@@ -2,9 +2,13 @@ package ru.insightbook.apkinstaller
 
 import android.app.Activity
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.core.content.FileProvider
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.WindowCompat
@@ -14,8 +18,15 @@ import app.tauri.annotation.Command
 import app.tauri.annotation.Permission
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 @TauriPlugin(
     permissions = [
@@ -170,6 +181,115 @@ class ApkInstallerPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolveObject(true)
         } catch (e: Exception) {
             invoke.reject("Failed to open APK installer: ${e.message}")
+        }
+    }
+
+    private fun getOrCreateKeystoreSecretKey(): SecretKey {
+        val keyAlias = "insight_book_auth_aes_gcm_v1"
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry
+        if (existing != null) {
+            return existing.secretKey
+        }
+
+        val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            keyAlias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        keyGenerator.init(spec)
+        return keyGenerator.generateKey()
+    }
+
+    private fun securePrefs() =
+        activity.applicationContext.getSharedPreferences("insight_book_secure_auth", Context.MODE_PRIVATE)
+
+    @Command
+    fun storeSecureSecret(invoke: Invoke) {
+        try {
+            val args = invoke.getArgs()
+            val key = args.getString("key")
+            val value = args.getString("value")
+            if (key.isNullOrBlank()) {
+                invoke.reject("Missing secret key")
+                return
+            }
+
+            val secretKey = getOrCreateKeystoreSecretKey()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+            val iv = cipher.iv
+            val ciphertext = cipher.doFinal(value.toByteArray(StandardCharsets.UTF_8))
+            val encoded = "${Base64.encodeToString(iv, Base64.NO_WRAP)}:${Base64.encodeToString(ciphertext, Base64.NO_WRAP)}"
+
+            securePrefs().edit().putString(key, encoded).apply()
+            invoke.resolveObject(true)
+        } catch (e: Exception) {
+            invoke.reject("Failed to store secure secret: ${e.message}")
+        }
+    }
+
+    @Command
+    fun loadSecureSecret(invoke: Invoke) {
+        try {
+            val key = invoke.getArgs().getString("key")
+            val result = JSObject()
+            if (key.isNullOrBlank()) {
+                result.put("value", null)
+                invoke.resolve(result)
+                return
+            }
+
+            val encoded = securePrefs().getString(key, null)
+            if (encoded.isNullOrBlank()) {
+                result.put("value", null)
+                invoke.resolve(result)
+                return
+            }
+
+            val parts = encoded.split(":")
+            if (parts.size != 2) {
+                securePrefs().edit().remove(key).apply()
+                result.put("value", null)
+                invoke.resolve(result)
+                return
+            }
+
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val ciphertext = Base64.decode(parts[1], Base64.NO_WRAP)
+            val secretKey = getOrCreateKeystoreSecretKey()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+            val plaintext = String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8)
+
+            result.put("value", plaintext)
+            invoke.resolve(result)
+        } catch (e: Exception) {
+            // Key invalidated or corrupted entry — clear and treat as signed out.
+            try {
+                val key = invoke.getArgs().optString("key", "")
+                if (key.isNotBlank()) securePrefs().edit().remove(key).apply()
+            } catch (_: Exception) {}
+            val result = JSObject()
+            result.put("value", null)
+            invoke.resolve(result)
+        }
+    }
+
+    @Command
+    fun clearSecureSecret(invoke: Invoke) {
+        try {
+            val key = invoke.getArgs().getString("key")
+            if (!key.isNullOrBlank()) {
+                securePrefs().edit().remove(key).apply()
+            }
+            invoke.resolveObject(true)
+        } catch (e: Exception) {
+            invoke.reject("Failed to clear secure secret: ${e.message}")
         }
     }
 }

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@iconify/vue": "^5.0.1",
+    "@injurka/insight-book-analyzer-core": "workspace:*",
     "@injurka/insight-book-plugin-api": "workspace:*",
     "hanzi-writer": "^3.7.3",
     "pinia": "4.1.0",

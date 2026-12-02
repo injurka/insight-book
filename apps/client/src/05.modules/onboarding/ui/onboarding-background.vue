@@ -1,17 +1,26 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 import { useChangeTheme } from '~/01.shared/composables/use-change-theme'
 
 const { theme } = useChangeTheme()
 
-const canvasRef = ref<HTMLCanvasElement | null>(null)
+const canvasRef = useTemplateRef<HTMLCanvasElement>('canvasRef')
 let animId: number | null = null
+let colorRafId: number | null = null
+let colorTimerId: ReturnType<typeof setTimeout> | null = null
 let glContext: WebGLRenderingContext | null = null
+let glProgram: WebGLProgram | null = null
+let glBuffer: WebGLBuffer | null = null
+let glVertShader: WebGLShader | null = null
+let glFragShader: WebGLShader | null = null
 let uBgPrimaryLoc: WebGLUniformLocation | null = null
 let uBgSecondaryLoc: WebGLUniformLocation | null = null
 let uBgAccentLoc: WebGLUniformLocation | null = null
 let uFgAccentLoc: WebGLUniformLocation | null = null
 let observer: MutationObserver | null = null
+let stopThemeWatch: (() => void) | null = null
+let resizeHandler: (() => void) | null = null
+
 const vertexSource = `
   attribute vec2 position;
   varying vec2 vUv;
@@ -58,7 +67,7 @@ const fragmentSource = `
 
   void main() {
     vec2 uv = vUv * 1.8;
-    
+
     vec2 q = vec2(0.0);
     q.x = fbm(uv + 0.04 * uTime);
     q.y = fbm(uv + vec2(1.0));
@@ -68,10 +77,10 @@ const fragmentSource = `
     r.y = fbm(uv + 1.0 * q + vec2(8.3, 2.8) + 0.05 * uTime);
 
     float f = fbm(uv + r);
-    
+
     float luma = dot(uBgPrimary, vec3(0.299, 0.587, 0.114));
     vec3 color;
-    
+
     if (luma > 0.5) {
       // Светлые темы (Light, Sepia, Green)
       color = mix(uBgPrimary, uBgSecondary, clamp(f * 1.5, 0.0, 1.0));
@@ -85,10 +94,10 @@ const fragmentSource = `
       color = mix(color, uFgAccent, clamp(length(q) * 0.55, 0.0, 1.0));
       color = mix(color, uFgAccent, clamp(length(r.x) * 0.8, 0.0, 1.0));
     }
-    
+
     // Приглушаем на 50% для мягкости
     color = mix(color, uBgPrimary, 0.50);
-    
+
     gl_FragColor = vec4(color, 1.0);
   }
 `
@@ -148,9 +157,17 @@ function updateColors() {
     glContext.uniform3fv(uFgAccentLoc, new Float32Array(colors.fgAccent))
 }
 function scheduleUpdateColors() {
-  requestAnimationFrame(() => {
+  if (colorRafId !== null)
+    cancelAnimationFrame(colorRafId)
+
+  if (colorTimerId !== null)
+    clearTimeout(colorTimerId)
+
+  colorRafId = requestAnimationFrame(() => {
+    colorRafId = null
     updateColors()
-    setTimeout(() => {
+    colorTimerId = setTimeout(() => {
+      colorTimerId = null
       updateColors()
     }, 50)
   })
@@ -173,6 +190,64 @@ function createShader(gl: WebGLRenderingContext, type: number, source: string) {
 
   return shader
 }
+function cleanupWebGlResources() {
+  if (!glContext)
+    return
+
+  if (glBuffer) {
+    glContext.deleteBuffer(glBuffer)
+    glBuffer = null
+  }
+
+  if (glProgram) {
+    glContext.deleteProgram(glProgram)
+    glProgram = null
+  }
+
+  if (glVertShader) {
+    glContext.deleteShader(glVertShader)
+    glVertShader = null
+  }
+
+  if (glFragShader) {
+    glContext.deleteShader(glFragShader)
+    glFragShader = null
+  }
+
+  glContext.getExtension('WEBGL_lose_context')?.loseContext()
+  glContext = null
+}
+function cleanupAll() {
+  stopThemeWatch?.()
+  stopThemeWatch = null
+
+  if (observer) {
+    observer.disconnect()
+    observer = null
+  }
+
+  if (resizeHandler) {
+    window.removeEventListener('resize', resizeHandler)
+    resizeHandler = null
+  }
+
+  if (animId !== null) {
+    cancelAnimationFrame(animId)
+    animId = null
+  }
+
+  if (colorRafId !== null) {
+    cancelAnimationFrame(colorRafId)
+    colorRafId = null
+  }
+
+  if (colorTimerId !== null) {
+    clearTimeout(colorTimerId)
+    colorTimerId = null
+  }
+
+  cleanupWebGlResources()
+}
 
 onMounted(() => {
   const canvas = canvasRef.value
@@ -193,20 +268,32 @@ onMounted(() => {
   const vert = createShader(gl, gl.VERTEX_SHADER, vertexSource)
   const frag = createShader(gl, gl.FRAGMENT_SHADER, fragmentSource)
 
-  if (!vert || !frag)
+  if (!vert || !frag) {
+    if (vert)
+      gl.deleteShader(vert)
+
+    if (frag)
+      gl.deleteShader(frag)
+
     return
+  }
+
+  glVertShader = vert
+  glFragShader = frag
 
   const program = gl.createProgram()
 
   if (!program)
     return
 
+  glProgram = program
   gl.attachShader(program, vert)
   gl.attachShader(program, frag)
   gl.linkProgram(program)
 
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     console.error('Program link error:', gl.getProgramInfoLog(program))
+    cleanupWebGlResources()
 
     return
   }
@@ -214,6 +301,7 @@ onMounted(() => {
   gl.useProgram(program)
 
   const buffer = gl.createBuffer()
+  glBuffer = buffer
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
     -1,
@@ -249,7 +337,7 @@ onMounted(() => {
 
   updateColors()
 
-  const stopWatch = watch(() => theme.value, () => {
+  stopThemeWatch = watch(() => theme.value, () => {
     scheduleUpdateColors()
   }, { immediate: true })
 
@@ -261,13 +349,13 @@ onMounted(() => {
     attributeFilter: ['data-theme'],
   })
 
-  const resize = () => {
-    if (!canvas)
+  resizeHandler = () => {
+    if (!canvas || !glContext)
       return
 
     canvas.width = window.innerWidth
     canvas.height = window.innerHeight
-    gl.viewport(
+    glContext.viewport(
       0,
       0,
       canvas.width,
@@ -275,32 +363,25 @@ onMounted(() => {
     )
   }
 
-  window.addEventListener('resize', resize)
-  resize()
+  window.addEventListener('resize', resizeHandler)
+  resizeHandler()
 
   const startTime = performance.now()
 
   const render = () => {
+    if (!glContext)
+      return
+
     const time = (performance.now() - startTime) * 0.001
-    gl.uniform1f(uTime, time)
-    gl.drawArrays(gl.TRIANGLES, 0, 6)
+    glContext.uniform1f(uTime, time)
+    glContext.drawArrays(glContext.TRIANGLES, 0, 6)
     animId = requestAnimationFrame(render)
   }
 
   render()
-
-  onBeforeUnmount(() => {
-    stopWatch()
-
-    if (observer)
-      observer.disconnect()
-
-    window.removeEventListener('resize', resize)
-
-    if (animId)
-      cancelAnimationFrame(animId)
-  })
 })
+
+onBeforeUnmount(cleanupAll)
 </script>
 
 <template>

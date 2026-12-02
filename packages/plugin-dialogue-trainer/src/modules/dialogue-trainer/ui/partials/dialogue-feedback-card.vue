@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { TokenizedSentence } from '@/shared/lib/dialogue-tokenizer'
+import type { TokenizedSentence } from '../../../../shared/lib/dialogue-tokenizer'
 import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { tokenizeDialogueText, tokenizeDialogueTextServer } from '@/shared/lib/dialogue-tokenizer'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { KitTooltip } from '~/02.kit'
 import { useTextSelection } from '~/04.features/analysis'
+import { tokenizeDialogueText, tokenizeDialogueTextServer } from '../../../../shared/lib/dialogue-tokenizer'
 
 interface Props {
   isCorrect?: boolean

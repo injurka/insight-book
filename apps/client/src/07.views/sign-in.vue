@@ -2,7 +2,6 @@
 import type { NativeOAuthAttempt } from '~/01.shared/lib/oauth-flow'
 import { Icon } from '@iconify/vue'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { v4 as uuidv4 } from 'uuid'
 import { onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -12,8 +11,8 @@ import { ThemesVariant, useChangeTheme } from '~/01.shared/composables/use-chang
 import { useToast } from '~/01.shared/composables/use-toast'
 import { useTracking } from '~/01.shared/composables/use-tracking'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
-import { getApiEndpointUrl, isTauri } from '~/01.shared/lib/env'
-import { clearNativeOAuthAttempt, loadNativeOAuthAttempt, OAUTH_ATTEMPT_TTL_MS, oauthErrorKey, saveNativeOAuthAttempt, WEB_OAUTH_ATTEMPT_KEY, webOAuthAttemptValue } from '~/01.shared/lib/oauth-flow'
+import { isTauri } from '~/01.shared/lib/env'
+import { clearNativeOAuthAttempt, loadNativeOAuthAttempt, OAUTH_ATTEMPT_TTL_MS, oauthErrorKey, saveNativeOAuthAttempt, WEB_OAUTH_ATTEMPT_KEY, WEB_OAUTH_SECRET_KEY, webOAuthAttemptValue } from '~/01.shared/lib/oauth-flow'
 import { hasOAuthSession, isOAuthAborted, OAuthTimeoutError, pollOAuthStatus } from '~/01.shared/lib/poll-oauth-status'
 import { authSessionIdentity, authSessionSnapshot } from '~/01.shared/services/auth-session.service'
 import { useAuthStore } from '~/01.shared/store/auth.store'
@@ -194,31 +193,33 @@ async function handleRegister(payload: { email: string, code: string, password: 
     isLoading.value = false
   }
 }
-function loginYandex() {
+async function loginYandex() {
   if (isLoading.value)
     return
 
-  const sessionId = uuidv4()
   const identity = authSessionIdentity()
-  const params = new URLSearchParams({
-    session_id: sessionId,
-    session: isTauri ? 'desktop' : 'web',
-    lang: settingsStore.appLanguage,
-  })
-  const url = getApiEndpointUrl(`/api/auth/yandex?${params}`)
-
-  if (isTauri) {
-    const attempt = { sessionId, identity, expiresAt: Date.now() + OAUTH_ATTEMPT_TTL_MS }
-    void finishNativeOAuth(attempt, url)
-
-    return
-  }
 
   try {
+    isLoading.value = true
+    const { sessionId, pollSecret, redirectUrl } = await repos.auth.startYandexAuth({
+      session: isTauri ? 'desktop' : 'web',
+      lang: settingsStore.appLanguage,
+    })
+
+    if (isTauri) {
+      isLoading.value = false
+      const attempt = { sessionId, pollSecret, identity, expiresAt: Date.now() + OAUTH_ATTEMPT_TTL_MS }
+      void finishNativeOAuth(attempt, redirectUrl)
+
+      return
+    }
+
     sessionStorage.setItem(WEB_OAUTH_ATTEMPT_KEY, webOAuthAttemptValue(sessionId, identity))
-    window.location.assign(url)
+    sessionStorage.setItem(WEB_OAUTH_SECRET_KEY, pollSecret)
+    window.location.assign(redirectUrl)
   }
   catch {
+    isLoading.value = false
     toast.error(t('signIn.errorAuth'))
   }
 }
@@ -238,7 +239,7 @@ async function finishNativeOAuth(attempt: NativeOAuthAttempt, url?: string) {
     }
 
     isOAuthWaiting.value = true
-    const data = await pollOAuthStatus(signal => repos.auth.oauthStatus(attempt.sessionId, { signal }), {
+    const data = await pollOAuthStatus(signal => repos.auth.oauthStatus(attempt.sessionId, { signal, pollSecret: attempt.pollSecret }), {
       signal: controller.signal,
       timeoutMs: Math.max(1, attempt.expiresAt - Date.now()),
     })

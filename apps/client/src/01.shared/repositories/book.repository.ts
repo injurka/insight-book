@@ -2,11 +2,19 @@ import type { ApiRequestOptions } from '~/01.shared/services/api.service'
 import type { Book, BookStats, PageDictEntry, PagePayload, TocItem } from '~/01.shared/types/models'
 import { z } from 'zod'
 import { applyAcl } from '~/01.shared/lib/acl'
+import { getAuthContext } from '~/01.shared/lib/auth-context'
+import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
 import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
 import { api } from '~/01.shared/services/api.service'
 import { offlineService } from '~/01.shared/services/offline.service'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { BookSchema, TocItemSchema } from '~/01.shared/types/schemas/book.schema'
+import { outboxService } from '~/01.shared/services/outbox.service'
+import {
+  BookSchema,
+  PageDictionaryResponseSchema,
+  PagePayloadSchema,
+  PublicBooksResponseSchema,
+  TocItemSchema,
+} from '~/01.shared/types/schemas/book.schema'
 
 export interface IBookRepository {
   list: () => Promise<Book[]>
@@ -39,11 +47,32 @@ export interface IBookRepository {
   saveLocalToc: (bookId: number, toc: TocItem[]) => Promise<void>
 }
 
+function isProgressOnlyBookUpdate(data: Partial<Book>): boolean {
+  const keys = Object.keys(data)
+
+  return keys.length > 0 && keys.every(key => key === 'currentPage' || key === 'lastReadPosition' || key === 'updatedAt')
+}
+
+async function persistOfflineBookProgress(id: number, data: Partial<Book>): Promise<void> {
+  await outboxService.enqueueBookProgress(id, data)
+  const cachedInfo = await offlineService.getBookInfo(id).catch(() => null)
+
+  if (cachedInfo)
+    await offlineService.saveBookInfo(id, { ...cachedInfo, ...data }).catch(() => {})
+
+  const cachedList = await offlineService.getBooksList().catch(() => null)
+
+  if (cachedList) {
+    const updatedList = cachedList.map(book => book.id === id ? { ...book, ...data } : book)
+    await offlineService.saveBooksList(updatedList).catch(() => {})
+  }
+}
+
 export class DefaultBookRepository implements IBookRepository {
   async list(): Promise<Book[]> {
-    const authStore = useAuthStore()
+    const auth = getAuthContext()
 
-    if (!authStore.user && !authStore.isSingleMode)
+    if (auth.userId === null && !auth.isSingleMode)
       return []
 
     try {
@@ -68,7 +97,9 @@ export class DefaultBookRepository implements IBookRepository {
   }
 
   async getPublic(query: string, options?: ApiRequestOptions) {
-    return api.books.getPublic(query, options)
+    const raw = await api.books.getPublic(query, options)
+
+    return applyAcl(PublicBooksResponseSchema, raw, 'book.getPublic()')
   }
 
   async getInfo(id: number): Promise<Book | null> {
@@ -97,7 +128,26 @@ export class DefaultBookRepository implements IBookRepository {
   }
 
   async updateInfo(id: number, data: Partial<Book>) {
-    return api.books.updateInfo(id, data)
+    const progressOnly = isProgressOnlyBookUpdate(data)
+
+    if (progressOnly && isEffectivelyOffline()) {
+      await persistOfflineBookProgress(id, data)
+
+      return { success: true }
+    }
+
+    try {
+      return await api.books.updateInfo(id, data)
+    }
+    catch (error) {
+      if (progressOnly && canUseOfflineFallback(error)) {
+        await persistOfflineBookProgress(id, data)
+
+        return { success: true }
+      }
+
+      throw error
+    }
   }
 
   async analyzeBook(id: number) {
@@ -164,17 +214,18 @@ export class DefaultBookRepository implements IBookRepository {
     isSync?: boolean,
     options?: ApiRequestOptions,
   ): Promise<PagePayload | null> {
-    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
+    const isOffline = isEffectivelyOffline()
     let networkError: unknown
 
     if (!isOffline || isSync) {
       try {
-        const data = await api.books.getPage(
+        const raw = await api.books.getPage(
           id,
           num,
           isSync,
           options,
         )
+        const data = raw ? applyAcl(PagePayloadSchema, raw, `book.getPage(${id}, ${num})`) : null
 
         if (data)
           await offlineService.savePage(id, num, data).catch(() => { })
@@ -193,7 +244,7 @@ export class DefaultBookRepository implements IBookRepository {
       const cached = await offlineService.getPage(id, num)
 
       if (cached)
-        return cached
+        return applyAcl(PagePayloadSchema, cached, `book.getPage(${id}, ${num}) [offline]`)
     }
     catch (err) {
       console.warn('[Repository] Failed to retrieve from offline cache:', err)
@@ -208,12 +259,13 @@ export class DefaultBookRepository implements IBookRepository {
     if (isOffline && !isSync)
       return null
 
-    const data = await api.books.getPage(
+    const raw = await api.books.getPage(
       id,
       num,
       isSync,
       options,
     )
+    const data = raw ? applyAcl(PagePayloadSchema, raw, `book.getPage(${id}, ${num})`) : null
 
     if (data)
       await offlineService.savePage(id, num, data).catch(() => { })
@@ -221,15 +273,14 @@ export class DefaultBookRepository implements IBookRepository {
     return data
   }
 
-  // eslint-disable-next-line complexity
   async getPageDict(id: number, num: number, signal?: AbortSignal): Promise<Record<string, PageDictEntry>> {
-    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
+    const isOffline = isEffectivelyOffline()
     let networkError: unknown
 
     if (!isOffline) {
       try {
-        const res = await api.books.getPageDict(id, num, signal)
-        const data = res.pageDictionary || {}
+        const raw = await api.books.getPageDict(id, num, signal)
+        const { pageDictionary: data } = applyAcl(PageDictionaryResponseSchema, raw, `book.getPageDict(${id}, ${num})`)
         await offlineService.savePageDictionary(id, num, data).catch(() => { })
 
         return data
@@ -255,11 +306,11 @@ export class DefaultBookRepository implements IBookRepository {
     if (networkError)
       throw networkError
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine)
+    if (isEffectivelyOffline())
       return {}
 
-    const res = await api.books.getPageDict(id, num, signal)
-    const data = res.pageDictionary || {}
+    const raw = await api.books.getPageDict(id, num, signal)
+    const { pageDictionary: data } = applyAcl(PageDictionaryResponseSchema, raw, `book.getPageDict(${id}, ${num})`)
     await offlineService.savePageDictionary(id, num, data).catch(() => { })
 
     return data

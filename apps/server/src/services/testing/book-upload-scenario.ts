@@ -19,7 +19,7 @@ import { png, uploadFixtures, widePng } from './book-upload-fixtures'
 async function seedDatabase() {
   const dialect = new SQLiteSyncDialect()
 
-  for (const table of [schema.users, schema.books, schema.bookPages, schema.mangaPages, schema.readingProgress]) {
+  for (const table of [schema.users, schema.books, schema.bookPages, schema.mangaPages, schema.readingProgress, schema.nlpCache]) {
     const config = getTableConfig(table)
     const columns = config.columns.map((column) => {
       const defaultValue = column.default === undefined ? '' : ` DEFAULT ${dialect.sqlToQuery(sql`${column.default}`.inlineParams()).sql}`
@@ -123,7 +123,20 @@ async function verifyText(
 
   if (fixture.type === 'epub') {
     assert.deepEqual(toc.map(item => [item.title, item.level, item.pageNum]), [['第二章', 1, 2], ['小节标题', 2, 4]], name)
-    assert(pages.some(page => page.content.includes('data:image/png;base64,')), name)
+    const assetRe = new RegExp(`/api/books/${bookId}/assets/[a-f0-9]{16}\\.webp`)
+    const imagePage = pages.find(page => assetRe.test(page.content))
+    assert(imagePage, `${name}: expected extracted book asset URL in book_pages`)
+    assert(pages.every(page => !page.content.includes('data:image/')), `${name}: expected no base64 data:image in SQLite book_pages`)
+
+    const pageRes = await fetch(new URL(`/api/books/${bookId}/page/${imagePage.pageNum}?sync=true`, server.url))
+    assert.equal(pageRes.status, 200, name)
+    const pagePayload = await pageRes.json() as { content: string }
+    const signedMatch = pagePayload.content.match(new RegExp(`/api/books/${bookId}/assets/[a-f0-9]{16}\\.webp\\?exp=\\d+&sig=[A-Za-z0-9_-]+`))
+    assert(signedMatch, `${name}: expected signed book asset URL in GET /page response`)
+
+    const assetRes = await fetch(new URL(signedMatch[0], server.url))
+    assert.equal(assetRes.status, 200, `${name}: signed book asset request failed`)
+    assert.equal(assetRes.headers.get('content-type'), 'image/webp', name)
   }
 
   if (fixture.type === 'pdf')

@@ -1,10 +1,12 @@
-import type { LlmAnalysis } from '~/01.shared/types/models'
-import type { Highlight } from '~/05.modules/reader'
+import type { Highlight, LlmAnalysis } from '~/01.shared/types/models'
 import { z } from 'zod'
 import { applyAcl } from '~/01.shared/lib/acl'
+import { getAuthContext } from '~/01.shared/lib/auth-context'
+import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
 import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
 import { api } from '~/01.shared/services/api.service'
 import { offlineService } from '~/01.shared/services/offline.service'
+import { outboxService } from '~/01.shared/services/outbox.service'
 import { HighlightSchema } from '~/01.shared/types/schemas/highlight.schema'
 
 export interface IHighlightsRepository {
@@ -51,15 +53,98 @@ export class DefaultHighlightsRepository implements IHighlightsRepository {
   }
 
   async create(data: Parameters<IHighlightsRepository['create']>[0]): Promise<Highlight> {
-    return api.highlights.create(data)
+    const queueOfflineCreate = async (): Promise<Highlight> => {
+      const tempId = -Date.now()
+      const auth = getAuthContext()
+      await outboxService.enqueueHighlightCreate(tempId, data)
+
+      return applyAcl(HighlightSchema, {
+        id: tempId,
+        userId: auth.userId ?? 0,
+        bookId: data.bookId,
+        text: data.text,
+        color: data.color,
+        pageNum: data.pageNum,
+        chapter: data.chapter ?? null,
+        translation: data.translation ?? null,
+        note: data.note ?? null,
+        analysisData: data.analysisData ?? null,
+        createdAt: new Date().toISOString(),
+      }, 'highlights.create() [offline]')
+    }
+
+    if (isEffectivelyOffline())
+      return queueOfflineCreate()
+
+    try {
+      const raw = await api.highlights.create(data)
+
+      return applyAcl(HighlightSchema, raw, 'highlights.create()')
+    }
+    catch (error) {
+      if (canUseOfflineFallback(error))
+        return queueOfflineCreate()
+
+      throw error
+    }
   }
 
   async update(id: number, data: Partial<Highlight>): Promise<Highlight> {
-    return api.highlights.update(id, data)
+    const queueOfflineUpdate = async (): Promise<Highlight> => {
+      await outboxService.enqueueHighlightUpdate(id, data)
+      const fallback: Record<string, unknown> = {
+        id,
+        userId: getAuthContext().userId ?? 0,
+        bookId: 0,
+        text: '',
+        color: 'yellow',
+        pageNum: 1,
+        chapter: null,
+        translation: null,
+        note: null,
+        analysisData: null,
+        createdAt: new Date().toISOString(),
+        ...data,
+      }
+
+      return applyAcl(HighlightSchema, fallback, `highlights.update(${id}) [offline]`)
+    }
+
+    if (id < 0 || isEffectivelyOffline())
+      return queueOfflineUpdate()
+
+    try {
+      const raw = await api.highlights.update(id, data)
+
+      return applyAcl(HighlightSchema, raw, `highlights.update(${id})`)
+    }
+    catch (error) {
+      if (canUseOfflineFallback(error))
+        return queueOfflineUpdate()
+
+      throw error
+    }
   }
 
   async delete(id: number): Promise<{ success: boolean }> {
-    return api.highlights.delete(id)
+    if (id < 0 || isEffectivelyOffline()) {
+      await outboxService.enqueueHighlightDelete(id)
+
+      return { success: true }
+    }
+
+    try {
+      return await api.highlights.delete(id)
+    }
+    catch (error) {
+      if (canUseOfflineFallback(error)) {
+        await outboxService.enqueueHighlightDelete(id)
+
+        return { success: true }
+      }
+
+      throw error
+    }
   }
 
   async saveLocalHighlights(bookId: number, highlights: Highlight[]) {

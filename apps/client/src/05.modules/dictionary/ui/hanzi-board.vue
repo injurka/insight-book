@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import HanziWriter from 'hanzi-writer'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 
 interface Props {
   text: string
@@ -20,6 +21,7 @@ const writers = shallowRef<HanziWriter[]>([])
 const currentIndex = ref(0)
 const isComplete = ref(false)
 let currentSequenceId = 0
+let stepTimer: ReturnType<typeof setTimeout> | null = null
 
 const validChars = computed(() => {
   if (!props.text)
@@ -89,8 +91,23 @@ function createCharacterWriters(docStyle: CSSStyleDeclaration): HanziWriter[] {
 
   return newWriters
 }
-async function initWriters() {
+function clearStepTimer() {
+  if (stepTimer !== null) {
+    clearTimeout(stepTimer)
+    stepTimer = null
+  }
+}
+function cleanupWriters() {
   currentSequenceId++
+  clearStepTimer()
+
+  for (const writer of writers.value)
+    writer.cancelQuiz()
+
+  writers.value = []
+}
+async function initWriters() {
+  cleanupWriters()
   const seqId = currentSequenceId
   currentIndex.value = 0
   isComplete.value = false
@@ -99,7 +116,6 @@ async function initWriters() {
     if (el)
       el.innerHTML = ''
   })
-  writers.value = []
 
   if (validChars.value.length === 0) {
     emit('complete')
@@ -131,7 +147,8 @@ function startQuizSequence(index: number, seqId: number) {
       if (seqId !== currentSequenceId)
         return
 
-      setTimeout(
+      clearStepTimer()
+      stepTimer = setTimeout(
         startQuizSequence,
         300,
         index + 1,
@@ -157,7 +174,8 @@ function startAnimationSequence(index: number, seqId: number) {
       if (seqId !== currentSequenceId)
         return
 
-      setTimeout(
+      clearStepTimer()
+      stepTimer = setTimeout(
         startAnimationSequence,
         300,
         index + 1,
@@ -168,6 +186,7 @@ function startAnimationSequence(index: number, seqId: number) {
 }
 function replay() {
   currentSequenceId++
+  clearStepTimer()
   const seqId = currentSequenceId
   isComplete.value = false
 
@@ -184,6 +203,7 @@ function replay() {
 }
 
 onMounted(initWriters)
+onBeforeUnmount(cleanupWriters)
 </script>
 
 <template>
@@ -199,7 +219,7 @@ onMounted(initWriters)
     <div class="board-track" :style="trackTransform">
       <div
         v-for="(char, i) in validChars"
-        :key="char"
+        :key="`${i}-${char}`"
         :ref="el => { if (el) containerRefs[i] = el as HTMLElement }"
         class="hanzi-char-container"
         :class="{

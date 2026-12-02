@@ -1,62 +1,40 @@
 # Авторизация и обновляемые сессии
 
-Ранее `/api/auth/login`, регистрация и Яндекс выдавали один JWT на 30 дней.
-Refresh token отсутствовал; истечение JWT требовало повторного входа.
-Эти маршруты сохранены для старых клиентов.
+Ранее `/api/auth/login`, регистрация и Яндекс выдавали один JWT на 30 дней, а refresh/access токены хранились в `localStorage`.
 
-## Новые входы
+## Архитектура хранения токенов (Stage 3)
 
-Client использует `/api/auth/session/login` и `/api/auth/session/register`.
-Ответ содержит `accessToken`, `refreshToken`, `expiresIn`, `user`.
-При HTTP 404 client использует старый маршрут; остальные ошибки не запускают повторный вход.
-Ещё действующий старый JWT автоматически обменивается через защищённый
-`POST /api/auth/session/upgrade`. На старом беке неподдерживаемый обмен проверяется
-не чаще одного раза в пять минут.
+- **Web (`apps/client` и `apps/admin`)**:
+  - `refreshToken` хранится **только в `HttpOnly; SameSite=Lax[; Secure]; Path=/api/auth` cookie** (`ib_refresh_token`) и **не возвращается** в JSON-теле ответов.
+  - `accessToken` (TTL 15 минут, уникальный `jti`) хранится **только в оперативной памяти (RAM)** и никогда не записывается в `localStorage` или `sessionStorage`.
+  - В `localStorage` допускается только несекретный флаг `insight_auth_active=1` для оффлайн-холодного старта и межвкладочная синхронизация через `BroadcastChannel('insight-auth-sync')`.
+  - Cookie-мутации (`/api/auth/session/refresh`, `/api/auth/session/logout`, `/api/auth/session/upgrade`) защищены проверкой `Origin`/`Referer` против `ALLOWED_ORIGINS` (CSRF) и выдают `Access-Control-Allow-Credentials: true` только allowlisted-оригинам.
+- **Tauri Desktop и Android (`apps/native` + `apps/client`)**:
+  - Клиент передаёт заголовок `X-Auth-Transport: native`.
+  - `accessToken` хранится только в RAM.
+  - `refreshToken` сохраняется через команды Tauri (`auth_store_refresh_token` / `auth_load_refresh_token` / `auth_clear_refresh_token`):
+    - **Desktop (macOS/Windows/Linux):** системный OS Keyring (`keyring` crate) с резервным файлом `0600` в приватной директории данных приложения при отсутствии Secret Service.
+    - **Android:** `AndroidKeyStore` AES-256-GCM + приватные `SharedPreferences` в плагине `ApkInstallerPlugin.kt`.
+- **Одноразовая миграция**: при первом входе после обновления `AuthSessionManager.restoreSession()` одноразово забирает старый `insight_session` / `insight_token` из `localStorage`, обменивает на новую cookie/keyring-сессию и немедленно удаляет старые ключи.
 
-Для браузерного Яндекса используется `session=web`: callback передаёт одноразовый
-`session_id`, client получает пару через `/api/auth/status` и очищает URL.
-В Tauri используется `session=desktop` с polling и отменой при закрытии экрана входа.
-Polling сам по себе не сохраняет сессию: результат принимает только продолжающий работу экран.
+## Единые контракты API
 
-## Жизненный цикл
+Схемы запросов и ответов вынесены в общий workspace-пакет `@injurka/insight-book-contracts` (Zod v4):
+- Сервер (`apps/server`) валидирует входящие тела напрямую через Standard Schema в Elysia.
+- Клиент (`apps/client`) и админка (`apps/admin`) валидируют все входящие ответы через `applyAcl(...)` из этого же пакета.
 
-Access JWT действует 15 минут и имеет уникальный `jti`. Refresh — случайный
-непрозрачный токен; сервер хранит только SHA-256 хеш. Он действителен 90 дней
-с последнего обновления. Обновление транзакционно заменяет хеш; использованный
-или отозванный токен возвращает 401. Миграция таблицы: `0038_needy_hulk.sql`.
+## Жизненный цикл и ротация
 
-`auth-session.service.ts` хранит пару и стабильный идентификатор сессии в
-`insight_session` (localStorage). `insight_token` остаётся зеркалом access token
-для существующих потребителей. Проверка пользователя сравнивает идентификатор
-сессии, чтобы ротация access не делала успешный ответ устаревшим.
-
-Перед защищённым запросом access обновляется за 30 секунд до истечения.
-401 запускает обновление и одну повторную попытку исходного запроса, включая
-его тело. Начальный 401 не вызывает выход или уведомление об ошибке.
-Сетевые ошибки записи не запускают повторную отправку. Refresh ограничен
-20 секундами и не зависит от отмены одного из ожидающих запросов.
-
-В одной вкладке используется общий Promise; между вкладками — Web Locks,
-если API доступен. Ожидающая вкладка повторно читает уже сохранённую пару.
-События storage синхронизируют смену аккаунта и выход между вкладками.
-Временная ошибка сети/503 сохраняет токены и позволяет использовать кэш;
-401/403 обновления очищает сессию. Logout очищает её локально и отзывает refresh
-на сервере. Ответы старого refresh или входа после logout не восстанавливают
-сессию; полученная запоздалая пара отзывается.
-
-Уже выданный access JWT остаётся действителен до истечения (до 15 минут).
-Без сети локальный выход выполняется, но серверный отзыв может не завершиться.
+- Refresh-токен — случайная непрозрачная строка (TTL 90 дней, в БД хранится только SHA-256 хеш).
+- Ротация транзакционно заменяет хеш; повторное использование отозванного токена возвращает `401`.
+- Перед защищённым запросом access обновляется за 30 секунд до истечения; при `401` выполняется singleflight-обновление и **ровно одна** повторная попытка (без бесконечных циклов `401`).
+- В `apps/admin` выход (`logout`) синхронно очищает RAM и отзывает refresh-cookie на сервере через `POST /api/auth/session/logout`.
 
 ## Проверки
 
 ```sh
-cd apps/client
-bun run test api-auth.test.ts auth.repository.test.ts auth-session.service.test.ts auth.store.test.ts poll-oauth-status
+bun --cwd=packages/contracts run test
+bun --cwd=apps/server run test
+bun --cwd=apps/client run test
+bun --cwd=apps/admin run vitest run
 ```
-
-Тесты проверяют границу ofetch/transport, обновление до запроса и после 401,
-параллельные запросы и вкладки, сохранение тела POST, временные ошибки,
-отзыв, запоздалые ответы, отменённый OAuth и совместимость старых сессий.
-Серверные тесты находятся в `auth.controller.test.ts` и
-`auth-session.service.test.ts`. Для включения в production нужно опубликовать
-client и бек с указанной миграцией.

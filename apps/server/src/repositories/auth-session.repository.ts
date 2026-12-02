@@ -26,6 +26,10 @@ export class AuthSessionRepository {
   async revoke(tokenHash: string) {
     await this.database.delete(authSessions).where(eq(authSessions.tokenHash, tokenHash))
   }
+
+  async revokeAllForUser(userId: number) {
+    await this.database.delete(authSessions).where(eq(authSessions.userId, userId))
+  }
 }
 
 export const authSessionRepository = new AuthSessionRepository()

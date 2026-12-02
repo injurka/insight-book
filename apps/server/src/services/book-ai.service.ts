@@ -47,6 +47,9 @@ export async function analyzeBookExcerpt(userId: number, excerpt: string, config
       return parsed
     }
     catch (e) {
+      if (e instanceof AppError)
+        throw e
+
       lastError = e as Error
       logger.warn({ err: lastError }, `[LLM] Failed with model [${model}]:`)
     }
@@ -62,7 +65,8 @@ export async function analyzeBookExcerpt(userId: number, excerpt: string, config
     }
   }
 
-  throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, `LLM error: ${lastError?.message || 'Unknown error'}`)
+  logger.error({ err: lastError }, '[LLM] All models failed for book info analysis')
+  throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, 'LLM error')
 }
 
 export async function analyzeMangaInfo(
@@ -113,10 +117,14 @@ export async function analyzeMangaInfo(
       return parsed
     }
     catch (e) {
+      if (e instanceof AppError)
+        throw e
+
       lastError = e as Error
       logger.warn({ err: lastError }, `[LLM] Failed with model [${model}]:`)
     }
   }
 
-  throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, `LLM error: ${lastError?.message || 'Unknown error'}`)
+  logger.error({ err: lastError }, '[LLM] All models failed for manga info analysis')
+  throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, 'LLM error')
 }

@@ -1,54 +1,37 @@
 import type { OAuthAttempt, OAuthStatus } from '../services/yandex-oauth.service'
+import {
+  AuthLoginRequestSchema,
+  AuthLogoutRequestSchema,
+  AuthRefreshRequestSchema,
+  AuthRegisterRequestSchema,
+  AuthSendCodeRequestSchema,
+  AuthUnlinkProviderRequestSchema,
+  AuthUpdateUsernameRequestSchema,
+  AuthYandexLinkRequestSchema,
+  AuthYandexStartRequestSchema,
+} from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
 import jwt from 'jsonwebtoken'
-import { AUTH_MODE, CORS_HEADERS, FRONTEND_URL, JWT_SECRET } from '../config'
+import { CORS_HEADERS, FRONTEND_URL, JWT_SECRET } from '../config'
 import { ERROR_CODES } from '../constants/error-codes'
 import { authSessionService } from '../services/auth-session.service'
 import { authService } from '../services/auth.service'
-import { completeOAuthAttempt, startOAuthAttempt, takeOAuthAttempt, takeOAuthResult } from '../services/yandex-oauth.service'
+import { completeOAuthAttempt, generateOAuthToken, startOAuthAttempt, takeOAuthAttempt, takeOAuthResult } from '../services/yandex-oauth.service'
+import { optionalAuthPlugin } from '../utils/auth'
+import {
+  assertTrustedCookieOrigin,
+  clearRefreshCookie,
+  formatSessionResponse,
+  getRefreshTokenFromCookie,
+  isNativeAuthTransport,
+  setRefreshCookie,
+} from '../utils/auth-cookies'
 import { cachePlugin } from '../utils/cache'
 import { AppError, handleElysiaError } from '../utils/errors'
+import { PUBLIC_MEDIA_SECURITY_HEADERS } from '../utils/image-upload'
 import { logger } from '../utils/logger'
 import { createRateLimiter, getClientIp } from '../utils/rate-limit'
 import { getOAuthLocale, oauthHeaders, oauthResultPage } from '../views/oauth-result'
-
-const authPlugin = new Elysia({ name: 'auth-plugin' })
-  .derive(({ request }) => {
-    let userId: number | null = null
-
-    if (AUTH_MODE === 'single') {
-      userId = 1
-    }
-    else {
-      const authHeader = request.headers.get('Authorization')
-
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.split(' ')[1]
-
-        try {
-          const decoded = jwt.verify(token, JWT_SECRET) as { userId: number }
-          userId = decoded.userId
-        }
-        catch { }
-      }
-    }
-
-    return { userId }
-  })
-  .macro({
-    requireAuth(value: boolean) {
-      if (!value)
-        return
-
-      return {
-        beforeHandle: ({ userId }: { userId?: number | null }) => {
-          if (!userId)
-            throw new AppError(401, ERROR_CODES.AUTH.UNAUTHORIZED, 'Unauthorized')
-        },
-      }
-    },
-  })
-  .as('global')
 
 const oauthStartLimiter = createRateLimiter(20, 60_000)
 const oauthId = t.String({ pattern: '^[A-Za-z0-9_-]{22,128}$' })
@@ -59,7 +42,7 @@ function oauthRedirect(location: string | URL) {
 
 function getLegacyLinkUserId(token: string): number {
   try {
-    const payload = jwt.verify(token, JWT_SECRET)
+    const payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] })
 
     if (typeof payload !== 'string' && Number.isSafeInteger(payload.userId) && payload.userId > 0)
       return payload.userId
@@ -85,9 +68,12 @@ async function resolveOAuthResult(attempt: OAuthAttempt, code?: string, provider
     if (attempt.mode === 'legacy')
       return { status: 'success', token }
 
-    const { userId } = jwt.verify(token, JWT_SECRET) as { userId: number }
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] })
 
-    return { status: 'success', ...await authSessionService.create(userId) }
+    if (typeof decoded === 'string' || !Number.isSafeInteger(decoded.userId) || decoded.userId <= 0)
+      throw new AppError(401, ERROR_CODES.AUTH.INVALID_TOKEN, 'Invalid token')
+
+    return { status: 'success', ...await authSessionService.create(decoded.userId) }
   }
   catch (error) {
     const conflict = error instanceof AppError && (
@@ -109,7 +95,7 @@ const sessionLimiter = createRateLimiter(60, 60 * 1000)
 const authLimiter = createRateLimiter(5, 60 * 1000)
 
 export const authRouter = new Elysia({ prefix: '/api/auth' })
-  .use(authPlugin)
+  .use(optionalAuthPlugin)
   .use(cachePlugin)
   .onError(handleElysiaError)
   .post('/login', async ({ body, request }) => {
@@ -117,81 +103,113 @@ export const authRouter = new Elysia({ prefix: '/api/auth' })
 
     return authService.login(body.login, body.password)
   }, {
-    body: t.Object({
-      login: t.String({ minLength: 1, error: 'Логин или email обязателен' }),
-      password: t.String({ minLength: 1, error: 'Пароль обязателен' }),
-    }),
+    body: AuthLoginRequestSchema,
   })
-  .post('/session/login', async ({ body, request }) => {
+  .post('/session/login', async ({ body, request, set }) => {
     authLimiter(getClientIp(request))
     const result = await authService.login(body.login, body.password)
+    const pair = await authSessionService.create(result.user.id)
 
-    return { ...await authSessionService.create(result.user.id), user: result.user }
+    return {
+      ...formatSessionResponse(pair, request, set),
+      user: result.user,
+    }
   }, {
     cache: 'shortPrivate',
-    body: t.Object({ login: t.String({ minLength: 1 }), password: t.String({ minLength: 1 }) }),
+    body: AuthLoginRequestSchema,
   })
-  .post('/session/refresh', async ({ body, request }) => {
+  .post('/session/refresh', async ({ body, request, set }) => {
     sessionLimiter(getClientIp(request))
+    assertTrustedCookieOrigin(request)
 
-    return authSessionService.refresh(body.refreshToken)
+    const refreshToken = body?.refreshToken || getRefreshTokenFromCookie(request)
+
+    if (!refreshToken) {
+      throw new AppError(401, ERROR_CODES.AUTH.INVALID_TOKEN, 'Refresh token is required')
+    }
+
+    const pair = await authSessionService.refresh(refreshToken)
+
+    return formatSessionResponse(pair, request, set)
   }, {
     cache: 'shortPrivate',
-    body: t.Object({ refreshToken: t.String({ minLength: 20, maxLength: 200 }) }),
+    body: AuthRefreshRequestSchema,
   })
-  .post('/session/upgrade', async ({ userId, request }) => {
+  .post('/session/upgrade', async ({ userId, request, set }) => {
     sessionLimiter(getClientIp(request))
+    assertTrustedCookieOrigin(request)
+    const pair = await authSessionService.create(userId!)
 
-    return authSessionService.create(userId!)
+    return formatSessionResponse(pair, request, set)
   }, { requireAuth: true, cache: 'shortPrivate' })
-  .post('/session/register', async ({ body, request }) => {
+  .post('/session/register', async ({ body, request, set }) => {
     authLimiter(getClientIp(request))
     const result = await authService.register(body.email, body.code, body.password)
+    const pair = await authSessionService.create(result.user.id)
 
-    return { ...await authSessionService.create(result.user.id), user: result.user }
+    return {
+      ...formatSessionResponse(pair, request, set),
+      user: result.user,
+    }
   }, {
     cache: 'shortPrivate',
-    body: t.Object({ email: t.String({ format: 'email' }), code: t.String({ minLength: 6, maxLength: 6 }), password: t.String({ minLength: 6 }) }),
+    body: AuthRegisterRequestSchema,
   })
-  .post('/session/logout', async ({ body }) => {
-    return authSessionService.revoke(body.refreshToken)
+  .post('/session/logout', async ({ body, request, set }) => {
+    assertTrustedCookieOrigin(request)
+    clearRefreshCookie(set, request)
+    const refreshToken = body?.refreshToken || getRefreshTokenFromCookie(request)
+
+    if (!refreshToken) {
+      return { success: true }
+    }
+
+    return authSessionService.revoke(refreshToken)
   }, {
     cache: 'shortPrivate',
-    body: t.Object({ refreshToken: t.String({ minLength: 20, maxLength: 200 }) }),
+    body: AuthLogoutRequestSchema,
   })
   .post('/send-code', async ({ body, request }) => {
     authLimiter(getClientIp(request))
 
     return authService.sendCode(body.email)
   }, {
-    body: t.Object({
-      email: t.String({ format: 'email', error: 'Некорректный email' }),
-    }),
+    body: AuthSendCodeRequestSchema,
   })
   .post('/register', async ({ body, request }) => {
     authLimiter(getClientIp(request))
 
     return authService.register(body.email, body.code, body.password)
   }, {
-    body: t.Object({
-      email: t.String({ format: 'email', error: 'Некорректный email' }),
-      code: t.String({ minLength: 6, maxLength: 6, error: 'Код должен состоять из 6 цифр' }),
-      password: t.String({ minLength: 6, error: 'Пароль должен быть не менее 6 символов' }),
-    }),
+    body: AuthRegisterRequestSchema,
+  })
+  .post('/yandex/start', async ({ body, request, set }) => {
+    oauthStartLimiter(getClientIp(request))
+    Object.assign(set.headers, oauthHeaders)
+    const sessionId = generateOAuthToken()
+    const pollSecret = generateOAuthToken()
+    const mode = body.session ?? 'web'
+    const locale = getOAuthLocale(body.lang || request.headers.get('Accept-Language') || undefined)
+    const state = startOAuthAttempt({ sessionId, pollSecret, mode, locale })
+    const { redirectUrl } = await authService.handleYandexAuth(state)
+
+    return { sessionId, pollSecret, redirectUrl }
+  }, {
+    body: AuthYandexStartRequestSchema,
   })
   .get('/yandex', async ({ query, request }) => {
     oauthStartLimiter(getClientIp(request))
     // Older native clients pass the link credential in the URL.
     const linkUserId = query.linkToken === undefined ? undefined : getLegacyLinkUserId(query.linkToken)
-    const mode = query.session ?? (query.session_id ? 'legacy' : 'web')
+    // Never accept caller-supplied session_id on GET (prevents OAuth session fixation).
+    const sessionId = generateOAuthToken()
     const locale = getOAuthLocale(query.lang || request.headers.get('Accept-Language') || undefined)
-    const state = startOAuthAttempt({ sessionId: query.session_id ?? crypto.randomUUID(), mode, locale, linkUserId })
+    const state = startOAuthAttempt({ sessionId, mode: 'web', locale, linkUserId })
 
     return oauthRedirect((await authService.handleYandexAuth(state)).redirectUrl)
   }, {
     query: t.Object({
-      session_id: t.Optional(oauthId),
-      session: t.Optional(t.Union([t.Literal('desktop'), t.Literal('web')])),
+      session: t.Optional(t.Literal('web')),
       lang: t.Optional(t.String({ maxLength: 32 })),
       linkToken: t.Optional(t.String({ maxLength: 2048 })),
     }),
@@ -199,17 +217,22 @@ export const authRouter = new Elysia({ prefix: '/api/auth' })
   .post('/yandex/link', async ({ userId, body, request, set }) => {
     oauthStartLimiter(getClientIp(request))
     Object.assign(set.headers, oauthHeaders)
+    const isDesktop = body.mode === 'desktop' || Boolean(body.sessionId)
+    const sessionId = generateOAuthToken()
+    const pollSecret = isDesktop ? generateOAuthToken() : undefined
     const state = startOAuthAttempt({
-      sessionId: body.sessionId ?? crypto.randomUUID(),
-      mode: body.sessionId ? 'desktop' : 'web',
+      sessionId,
+      pollSecret,
+      mode: isDesktop ? 'desktop' : 'web',
       locale: getOAuthLocale(body.locale),
       linkUserId: userId!,
     })
+    const { redirectUrl } = await authService.handleYandexAuth(state)
 
-    return authService.handleYandexAuth(state)
+    return { redirectUrl, sessionId, pollSecret }
   }, {
     requireAuth: true,
-    body: t.Object({ sessionId: t.Optional(oauthId), locale: t.Optional(t.String({ maxLength: 32 })) }),
+    body: AuthYandexLinkRequestSchema,
   })
   .get('/yandex/callback', async ({ request }) => {
     const query = new URL(request.url).searchParams
@@ -253,7 +276,7 @@ export const authRouter = new Elysia({ prefix: '/api/auth' })
       else
         location.searchParams.set('oauth_success', 'yandex_linked')
 
-      takeOAuthResult(attempt.sessionId)
+      takeOAuthResult(attempt.sessionId, attempt.pollSecret)
 
       return oauthRedirect(location)
     }
@@ -263,10 +286,24 @@ export const authRouter = new Elysia({ prefix: '/api/auth' })
 
     return oauthRedirect(location)
   })
-  .get('/status', ({ query, set }) => {
+  .get('/status', ({ query, request, set }) => {
+    sessionLimiter(getClientIp(request))
     Object.assign(set.headers, oauthHeaders)
+    const pollSecret = request.headers.get('X-OAuth-Poll-Secret')
+    const result = takeOAuthResult(query.session_id, pollSecret)
 
-    return takeOAuthResult(query.session_id) ?? { status: 'pending' }
+    if (!result) {
+      return { status: 'pending' }
+    }
+
+    if (result.status === 'success' && 'refreshToken' in result && result.refreshToken && !isNativeAuthTransport(request)) {
+      setRefreshCookie(set, result.refreshToken, request)
+      const { refreshToken: _omitted, ...webResult } = result
+
+      return webResult
+    }
+
+    return result
   }, { query: t.Object({ session_id: oauthId }) })
   .post('/unlink-provider', async ({ userId, body, request }) => {
     authLimiter(getClientIp(request))
@@ -274,10 +311,7 @@ export const authRouter = new Elysia({ prefix: '/api/auth' })
     return authService.unlinkProvider(userId as number, body.provider, body.password)
   }, {
     requireAuth: true,
-    body: t.Object({
-      provider: t.String({ minLength: 1 }),
-      password: t.Optional(t.String({ minLength: 1, maxLength: 1024 })),
-    }),
+    body: AuthUnlinkProviderRequestSchema,
   })
   .get('/me', async ({ userId, request }) => {
     if (!userId && request.headers.get('Authorization'))
@@ -294,12 +328,10 @@ export const authRouter = new Elysia({ prefix: '/api/auth' })
     return authService.updateAvatar(userId as number, file)
   }, { requireAuth: true })
   .patch('/me/username', async ({ userId, body }) => {
-    return authService.updateUsername(userId as number, (body as { username: string }).username)
+    return authService.updateUsername(userId as number, body.username)
   }, {
     requireAuth: true,
-    body: t.Object({
-      username: t.String({ minLength: 2, error: 'Некорректное имя пользователя' }),
-    }),
+    body: AuthUpdateUsernameRequestSchema,
   })
 
 export const authUploadsRouter = new Elysia({ prefix: '/api/uploads/avatars' })
@@ -315,6 +347,7 @@ export const authUploadsRouter = new Elysia({ prefix: '/api/uploads/avatars' })
 
     set.headers = {
       ...CORS_HEADERS,
+      ...PUBLIC_MEDIA_SECURITY_HEADERS,
       'Content-Type': fileData.contentType,
     }
 

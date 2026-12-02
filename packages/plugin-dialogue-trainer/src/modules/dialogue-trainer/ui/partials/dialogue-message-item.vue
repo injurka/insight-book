@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import type { TokenizedSentence } from '@/shared/lib/dialogue-tokenizer'
-import type { DialogueMessage } from '@/shared/types/dialogue'
+import type { TokenizedSentence } from '../../../../shared/lib/dialogue-tokenizer'
+import type { DialogueMessage } from '../../../../shared/types/dialogue'
 import { Icon } from '@iconify/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useDialogueRecorder } from '@/modules/dialogue-trainer/composables/use-dialogue-recorder'
-import { tokenizeDialogueText, tokenizeDialogueTextServer } from '@/shared/lib/dialogue-tokenizer'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { KitBtn, KitTooltip } from '~/02.kit'
 import { useTextSelection } from '~/04.features/analysis'
+import { tokenizeDialogueText, tokenizeDialogueTextServer } from '../../../../shared/lib/dialogue-tokenizer'
+import { useDialogueRecorder } from '../../composables/use-dialogue-recorder'
 import DialogueFeedbackCard from './dialogue-feedback-card.vue'
 
 interface Props {

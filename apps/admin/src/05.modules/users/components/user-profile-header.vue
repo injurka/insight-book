@@ -2,9 +2,9 @@
 import type { SubscriptionTier } from '~/01.shared/types/models'
 import type { AdminUserDetailedAnalytics, UserDetail } from '~/03.domain/user'
 import { Icon } from '@iconify/vue'
+import { KitBadge } from '@injurka/insight-book-ui-kit'
 import { computed, ref, watch } from 'vue'
 import { resolveMediaUrl } from '~/01.shared/lib/api'
-import KitBadge from '~/02.kit/atoms/kit-badge.vue'
 import { formatDate, getSegmentMeta } from '~/03.domain/user'
 import { buildUserMetricTiles } from '../lib/build-metric-tiles'
 
@@ -18,25 +18,23 @@ const props = defineProps<Props>()
 
 const avatarFailed = ref(false)
 
-watch(() => props.user.avatarUrl, () => {
-  avatarFailed.value = false
-})
-
 const avatarSrc = computed(() => {
   if (avatarFailed.value)
     return null
 
   return resolveMediaUrl(props.user.avatarUrl)
 })
-
 const tierName = computed(() => {
   const tier = props.tiers.find(t => t.id === props.user.subscriptionTier)
 
   return tier?.nameRu || tier?.nameEn || props.user.subscriptionTier
 })
-
 const segment = computed(() => (props.analytics ? getSegmentMeta(props.analytics.segment) : null))
 const tiles = computed(() => buildUserMetricTiles(props.user, props.analytics))
+
+watch(() => props.user.avatarUrl, () => {
+  avatarFailed.value = false
+})
 </script>
 
 <template>

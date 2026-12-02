@@ -5,6 +5,12 @@ import { db } from '../db'
 import * as schema from '../db/schema'
 
 export class PushRepository implements IPushRepository {
+  async findWebSubscriptionByEndpoint(endpoint: string) {
+    return db.query.webPushSubscriptions.findFirst({
+      where: eq(schema.webPushSubscriptions.endpoint, endpoint),
+    })
+  }
+
   async upsertWebSubscription(userId: number, endpoint: string, keys: Record<string, string>) {
     return db.insert(schema.webPushSubscriptions).values({
       userId,
@@ -13,9 +19,9 @@ export class PushRepository implements IPushRepository {
     }).onConflictDoUpdate({
       target: schema.webPushSubscriptions.endpoint,
       set: {
-        userId,
         keys: JSON.stringify(keys),
       },
+      where: eq(schema.webPushSubscriptions.userId, userId),
     })
   }
 

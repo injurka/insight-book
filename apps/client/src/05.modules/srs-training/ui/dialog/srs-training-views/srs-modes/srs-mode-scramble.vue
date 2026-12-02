@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { UserDictItem } from '~/01.shared/types/models'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 
 interface Props {
   card: UserDictItem
@@ -22,7 +23,7 @@ const emit = defineEmits<{
     <p class="writing-hint">
       {{ $t('dictionary.scrambleTask') }}
     </p>
-    <div class="translation-hint" v-html="props.card.translation" />
+    <KitSafeHtml class="translation-hint" :html="props.card.translation" />
 
     <div class="scramble-answer-box">
       <div

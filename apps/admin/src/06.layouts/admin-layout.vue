@@ -1,18 +1,14 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
+import { KitBtn } from '@injurka/insight-book-ui-kit'
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '~/01.shared/store/auth.store'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
 
 const auth = useAuthStore()
+const router = useRouter()
 
 const isCollapsed = ref(localStorage.getItem('admin_sidebar_collapsed') === 'true')
-
-function toggleCollapse() {
-  isCollapsed.value = !isCollapsed.value
-  localStorage.setItem('admin_sidebar_collapsed', String(isCollapsed.value))
-}
-
 const navLinks = [
   { to: '/', label: 'Дашборд', icon: 'mdi:view-dashboard' },
   { to: '/analytics', label: 'Аналитика', icon: 'mdi:chart-areaspline' },
@@ -24,8 +20,15 @@ const navLinks = [
   { to: '/plugins', label: 'Каталог плагинов', icon: 'mdi:puzzle-outline' },
 ]
 
-function handleLogout() {
-  auth.logout()
+function toggleCollapse() {
+  isCollapsed.value = !isCollapsed.value
+  localStorage.setItem('admin_sidebar_collapsed', String(isCollapsed.value))
+}
+async function handleLogout() {
+  await auth.logout()
+
+  if (router.currentRoute.value.name !== 'login')
+    await router.push({ name: 'login' })
 }
 </script>
 
@@ -47,21 +50,19 @@ function handleLogout() {
             </span>
           </div>
         </div>
-        <v-btn
-          icon
-          size="x-small"
-          variant="tonal"
+        <button
+          type="button"
           class="admin-layout__toggle-btn"
           :title="isCollapsed ? 'Развернуть меню' : 'Свернуть меню'"
+          :aria-label="isCollapsed ? 'Развернуть меню' : 'Свернуть меню'"
           @click.stop="toggleCollapse"
         >
           <Icon
             width="16"
             height="16"
-            a
             :icon="isCollapsed ? 'mdi:chevron-right' : 'mdi:chevron-left'"
           />
-        </v-btn>
+        </button>
       </div>
 
       <nav class="admin-layout__nav">
@@ -179,14 +180,26 @@ function handleLogout() {
 }
 
 .admin-layout__toggle-btn {
-  color: var(--fg-secondary-color, #8e867b) !important;
-  background-color: var(--bg-tertiary-color, #d9d1c7) !important;
-  border-radius: 50% !important;
+  appearance: none;
+  border: none;
+  cursor: pointer;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-secondary-color, #8e867b);
+  background-color: var(--bg-tertiary-color, #d9d1c7);
+  border-radius: 50%;
   flex-shrink: 0;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .admin-layout__toggle-btn:hover {
-  color: var(--fg-accent-color, #4b8266) !important;
+  color: var(--fg-accent-color, #4b8266);
+  background-color: var(--bg-hover-color, #d9d1c7);
 }
 
 .admin-layout__nav {

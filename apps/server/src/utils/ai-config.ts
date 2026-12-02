@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { isMainThread } from 'node:worker_threads'
 import { logger } from '../utils/logger'
@@ -26,17 +26,61 @@ interface AiConfigFile {
   pricing?: Record<string, ModelPrice>
 }
 
-export function getAiConfig() {
-  let fileConfig: AiConfigFile = {}
+const STAT_CHECK_INTERVAL_MS = 5_000
+
+let cachedFileConfig: AiConfigFile = {}
+let cachedConfigPath = ''
+let cachedMtimeMs = -1
+let lastStatCheckedAt = 0
+
+export function invalidateAiConfigCache() {
+  cachedFileConfig = {}
+  cachedConfigPath = ''
+  cachedMtimeMs = -1
+  lastStatCheckedAt = 0
+}
+
+function loadAiConfigFile(configPath = CONFIG_PATH): AiConfigFile {
+  const now = Date.now()
+
+  if (cachedConfigPath === configPath && (now - lastStatCheckedAt) < STAT_CHECK_INTERVAL_MS) {
+    return cachedFileConfig
+  }
+
+  lastStatCheckedAt = now
 
   try {
-    if (existsSync(CONFIG_PATH)) {
-      fileConfig = JSON.parse(readFileSync(CONFIG_PATH, 'utf-8'))
+    const stat = statSync(configPath)
+
+    if (cachedConfigPath === configPath && cachedMtimeMs === stat.mtimeMs) {
+      return cachedFileConfig
     }
+
+    cachedFileConfig = JSON.parse(readFileSync(configPath, 'utf-8')) as AiConfigFile
+    cachedConfigPath = configPath
+    cachedMtimeMs = stat.mtimeMs
+
+    return cachedFileConfig
   }
   catch (e) {
+    const code = (e as NodeJS.ErrnoException | null)?.code
+
+    if (code === 'ENOENT') {
+      cachedFileConfig = {}
+      cachedConfigPath = configPath
+      cachedMtimeMs = -1
+
+      return cachedFileConfig
+    }
+
     logger.error(e, '[AI Config] Failed to read config file:')
+
+    return cachedFileConfig
   }
+}
+
+export function getAiConfig(configPath = CONFIG_PATH) {
+  const fileConfig = loadAiConfigFile(configPath)
 
   const llmUrl = fileConfig.llm?.url || process.env.LLM_API_URL || 'https://aihubmix.com/v1'
   const llmKey = fileConfig.llm?.key || process.env.LLM_API_KEY || ''

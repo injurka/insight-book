@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import type { PendingBook } from '~/03.domain/book'
 import { Icon } from '@iconify/vue'
+import { KitBtn, KitError, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { onMounted, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitSkeleton from '~/02.kit/atoms/kit-skeleton.vue'
-import KitError from '~/02.kit/organisms/kit-error.vue'
 
 const { admin } = useRepos()
 
@@ -16,6 +14,7 @@ const actionMsg = ref('')
 
 async function load() {
   loading.value = true
+
   try {
     books.value = await admin.pendingBooks()
   }
@@ -29,6 +28,7 @@ async function load() {
 
 async function handleAction(bookId: number, status: 'approved' | 'rejected') {
   actionMsg.value = ''
+
   try {
     await admin.setBookStatus(bookId, status)
     actionMsg.value = `Книга ${status === 'approved' ? 'одобрена' : 'отклонена'}`

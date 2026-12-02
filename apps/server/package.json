@@ -19,6 +19,7 @@
     "--------------------------------< BACKUP & DUMP >---------------------------------": "",
     "dump:create": "bun src/scripts/create-dump.ts",
     "dump:seed": "bun src/scripts/seed-from-dump.ts",
+    "books:migrate-images": "bun src/scripts/migrate-book-images.ts",
     "deck:generate": "bun src/scripts/deck/generate.ts",
     "deck:seed": "bun src/scripts/deck/seed-catalog.ts",
     "deck:inject": "bun src/scripts/deck/inject-cache.ts",
@@ -29,13 +30,13 @@
     "typecheck": "bunx tsc --noEmit"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.126",
     "@aws-sdk/client-s3": "^3.1182.0",
     "@clack/prompts": "^1.9.0",
+    "@injurka/insight-book-contracts": "workspace:*",
     "@injurka/insight-book-language-utils": "workspace:*",
     "@libsql/client": "^0.18.0",
+    "@sentry/bun": "^11.22.0",
     "adm-zip": "^0.6.1",
-    "ai": "^7.0.186",
     "az": "^0.2.3",
     "cheerio": "^1.2.0",
     "compromise": "^14.21.0",

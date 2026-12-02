@@ -5,6 +5,7 @@ import path from 'node:path'
 import { HTMLElement, parse as parseHtml } from 'node-html-parser'
 import { normalizeLanguageCode } from '~/utils/helpers'
 import { storageService } from '../storage.service'
+import { deriveBookAssetDir, storeBookImageAsset } from './book-asset.utils'
 import { escapeHtml, HtmlPageBuilder, insertParsedBookToDb, unreadableBook } from './book-parser.utils'
 
 async function extractCover(epub: EpubInstance): Promise<{ buffer: Buffer, ext: string, mime: string } | null> {
@@ -77,13 +78,13 @@ function extractLanguage(epub: EpubInstance): string {
   return normalizeLanguageCode(Array.isArray(lang) ? lang[0] : lang) || 'en'
 }
 
-async function getEpubImageBase64(epub: EpubInstance, imageId: string): Promise<string | null> {
+async function getEpubImageBuffer(epub: EpubInstance, imageId: string): Promise<{ data: Buffer, mimeType: string } | null> {
   return new Promise((resolve) => {
     epub.getImage(imageId, (err: Error | null, data: Buffer, mimeType: string) => {
       if (err || !data)
         return resolve(null)
 
-      resolve(`data:${mimeType || 'image/jpeg'};base64,${data.toString('base64')}`)
+      resolve({ data, mimeType: mimeType || 'image/jpeg' })
     })
   })
 }
@@ -244,7 +245,13 @@ function mapToc(toc: TocItem[], targets: Map<string, number>): TocItem[] {
   })
 }
 
-async function inlineImages(epub: EpubInstance, root: HTMLElement, chapterPath: string) {
+async function externalizeImages(
+  epub: EpubInstance,
+  root: HTMLElement,
+  chapterPath: string,
+  folderName: string,
+  imageCache: Map<string, string>,
+) {
   for (const img of root.querySelectorAll('img, image')) {
     const attribute = img.getAttribute('src') === undefined ? 'xlink:href' : 'src'
     const src = img.getAttribute(attribute)
@@ -257,10 +264,15 @@ async function inlineImages(epub: EpubInstance, root: HTMLElement, chapterPath: 
       : path.posix.join(path.posix.dirname(chapterPath), src)
     const item = Object.values(epub.manifest || {}).find(entry =>
       entry.href && normalizeArchivePath(entry.href) === normalizeArchivePath(target))
-    const data = item?.id ? await getEpubImageBase64(epub, item.id) : null
+    const imageData = item?.id ? await getEpubImageBuffer(epub, item.id) : null
 
-    if (data)
-      img.setAttribute(attribute, data)
+    if (!imageData)
+      continue
+
+    const placeholder = await storeBookImageAsset(folderName, imageData.data, imageCache)
+
+    if (placeholder)
+      img.setAttribute(attribute, placeholder)
   }
 }
 
@@ -274,6 +286,8 @@ function openEpub(filePath: string, EPub: typeof import('epub2').EPub): Promise<
 }
 
 export async function processEpub(filePath: string, filename: string, userId: number): Promise<number> {
+  const { assetDir, folderName } = deriveBookAssetDir(filePath)
+  const imageCache = new Map<string, string>()
   let coverKey: string | undefined
 
   try {
@@ -291,7 +305,13 @@ export async function processEpub(filePath: string, filename: string, userId: nu
       const root = parseHtml(html)
       root.querySelectorAll('script, style').forEach(node => node.remove())
       root.querySelectorAll('a').forEach(node => node.removeAttribute('href'))
-      await inlineImages(epub, root, item.href)
+      await externalizeImages(
+        epub,
+        root,
+        item.href,
+        folderName,
+        imageCache,
+      )
       const chapterPath = normalizeArchivePath(item.href)
 
       for (const block of extractBlocks(root.querySelector('body') || root)) {
@@ -321,7 +341,7 @@ export async function processEpub(filePath: string, filename: string, userId: nu
       type: 'epub',
       title: epub.metadata?.title || filename.replace(/\.epub$/i, ''),
       author: epub.metadata?.creator || null,
-      filePath,
+      filePath: assetDir,
       coverUrl: coverKey ? `/api/uploads/${coverKey}` : null,
       language: extractLanguage(epub),
       pages,
@@ -332,6 +352,7 @@ export async function processEpub(filePath: string, filename: string, userId: nu
     if (coverKey)
       await storageService.deleteFile(coverKey).catch(() => {})
 
+    await storageService.deleteFolder(`books/${folderName}`).catch(() => {})
     throw error
   }
   finally {

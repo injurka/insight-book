@@ -1,4 +1,4 @@
-import { watch } from 'vue'
+import { getCurrentScope, onScopeDispose, watch } from 'vue'
 import { useTts } from '~/01.shared/composables/use-tts'
 import { findQuoteTextAtPoint } from '~/01.shared/lib/dom-highlighter'
 import { safeDecodeURIComponent } from '~/01.shared/lib/helpers'
@@ -332,6 +332,13 @@ export function useTextSelection({ suppressClickAfterLongPress = false } = {}) {
       target,
       contextSentence,
     )
+  }
+
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      clearPressTimer()
+      currentPlayingBtn = null
+    })
   }
 
   return {

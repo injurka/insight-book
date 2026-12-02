@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import type { AdminEventsOverview } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitBtn, KitPanel } from '@injurka/insight-book-ui-kit'
 import { computed, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitPanel from '~/02.kit/organisms/kit-panel.vue'
 import { EVENT_CATEGORY_META } from '~/03.domain/user'
 
 interface Props {
@@ -22,8 +21,7 @@ const cleaning = ref(false)
 const cleanupMessage = ref('')
 
 const maxCount = computed(() =>
-  Math.max(1, ...props.overview.topEvents.map(e => e.totalCount)),
-)
+  Math.max(1, ...props.overview.topEvents.map(e => e.totalCount)))
 
 async function handleCleanup() {
   cleaning.value = true

@@ -1,11 +1,11 @@
-import type { Ref } from 'vue'
+import type { Ref, WatchSource } from 'vue'
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 
 /** Match logical sentence heights without replacing selectable book markup. */
 export function useParallelAlignment(
   root: Ref<HTMLElement | null>,
   enabled: () => boolean,
-  content: Ref<string>[],
+  content: WatchSource[],
   typography: () => unknown,
 ) {
   let observer: ResizeObserver | undefined

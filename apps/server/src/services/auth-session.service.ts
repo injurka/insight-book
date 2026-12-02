@@ -48,6 +48,12 @@ export class AuthSessionService {
 
     return { success: true }
   }
+
+  async revokeAllForUser(userId: number) {
+    await this.repository.revokeAllForUser(userId)
+
+    return { success: true }
+  }
 }
 
 export const authSessionService = new AuthSessionService()

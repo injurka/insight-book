@@ -8,11 +8,13 @@ import { i18n } from '~/00.plugins/i18n'
 import { useTracking } from '~/01.shared/composables/use-tracking'
 import { buildBookTtsCacheKey, DEFAULT_TTS_VOICE } from '~/01.shared/constants/tts'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
-import { useLibraryStore } from '../store/library.store'
+import { registerBookCoverUrl } from './book-cover.service'
 import { startBookSyncNotification } from './book-sync-notification.service'
 import { extractPageData } from './book-sync-parser'
 
-const repos = useRepos()
+function getRepos() {
+  return useRepos()
+}
 
 export const syncState = ref<'idle' | 'running' | 'finished' | 'error'>('idle')
 export const syncErrorCode = ref<string | null>(null)
@@ -58,12 +60,20 @@ export const syncOptions = ref({
   ttsWords: false,
 })
 
-interface SyncBook {
+export interface SyncBook {
   id: number
   language: string
   totalPages: number
   coverUrl: string | null
   localCoverUrl?: string | null
+}
+
+export interface BookSyncOptions {
+  cachePages: boolean
+  analyzeSentences: boolean
+  analyzeWords?: boolean
+  ttsSentences?: boolean
+  ttsWords?: boolean
 }
 
 interface AnalysisContext {
@@ -113,7 +123,7 @@ async function fetchAndHydrateServerCache(ctx: AnalysisContext): Promise<void> {
     syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.downloadingServerCache')
     const settingsStore = useGlobalSettingsStore()
     const targetLang = settingsStore.appLanguage
-    const res = await repos.analysis.getAllCacheAll(ctx.bookId, targetLang)
+    const res = await getRepos().analysis.getAllCacheAll(ctx.bookId, targetLang)
 
     if (res && res.results && res.results.length > 0) {
       syncProgress.value.totalPreloadedCache = res.results.length
@@ -124,7 +134,7 @@ async function fetchAndHydrateServerCache(ctx: AnalysisContext): Promise<void> {
           throw new Error('Aborted')
 
         const chunk = res.results.slice(i, i + CHUNK_SIZE)
-        await Promise.all(chunk.map(item => repos.analysis.saveLocalAnalysis(item.sentence, item.analysis, ctx.language)))
+        await Promise.all(chunk.map(item => getRepos().analysis.saveLocalAnalysis(item.sentence, item.analysis, ctx.language)))
 
         syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.savingCache', {
           done: Math.min(i + CHUNK_SIZE, res.results.length),
@@ -146,6 +156,7 @@ async function fetchAndHydrateServerCache(ctx: AnalysisContext): Promise<void> {
 /** Синхронизирует оглавление книги (ошибки не прерывают синк). */
 async function syncBookToc(bookId: number): Promise<void> {
   try {
+    const repos = getRepos()
     const toc = await repos.book.getToc(bookId)
     await repos.book.saveLocalToc(bookId, toc)
   }
@@ -157,6 +168,7 @@ async function cacheBookCover(book: SyncBook, cachePages: boolean, signal: Abort
   if (!cachePages || !book.coverUrl || book.localCoverUrl || signal.aborted)
     return
 
+  const repos = getRepos()
   syncActivity.value.phase = 'cover'
   syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.cachingCover')
   const cachedCover = await repos.book.getLocalCover(book.id)
@@ -171,7 +183,7 @@ async function cacheBookCover(book: SyncBook, cachePages: boolean, signal: Abort
       return
 
     await repos.book.saveLocalCover(book.id, blob)
-    book.localCoverUrl = URL.createObjectURL(blob)
+    book.localCoverUrl = registerBookCoverUrl(book.id, blob)
   }
   catch (e) {
     if (signal.aborted)
@@ -195,6 +207,7 @@ async function cachePageAssets(
   if (!canCacheMangaPageImage(page, cachePages, signal))
     return
 
+  const repos = getRepos()
   const cachedImage = await repos.book.getLocalImage(bookId, pageNum)
 
   if (cachedImage || signal.aborted)
@@ -229,6 +242,7 @@ async function filterServerCachedTexts(
     return
 
   try {
+    const repos = getRepos()
     const checkItems = missingTexts.map(textItem => ({ text: textItem, type }))
     const res = await repos.analysis.checkCache(
       ctx.bookId,
@@ -267,6 +281,7 @@ async function analyzeMissingTexts(
   cacheKey: 'sentencesFromCache' | 'wordsFromCache',
   pageNum: number,
 ): Promise<void> {
+  const repos = getRepos()
   syncActivity.value.phase = type === 'sentence' ? 'sentences' : 'words'
   syncProgress.value[totalKey] += texts.length
   const missingTexts: string[] = []
@@ -343,6 +358,7 @@ async function analyzeMissingTexts(
 
 /** Генерирует TTS-аудио для предложений и слов страницы. */
 async function generateTtsForTexts(texts: string[], ctx: AnalysisContext, pageNum: number): Promise<void> {
+  const repos = getRepos()
   syncActivity.value.phase = 'audio'
   syncProgress.value.ttsTotal += texts.length
   const ttsConcurrency = 3
@@ -463,7 +479,7 @@ async function processPage(
   let page: PagePayload | null
 
   try {
-    page = await repos.book.getPage(
+    page = await getRepos().book.getPage(
       ctx.bookId,
       pageNum,
       true,
@@ -553,18 +569,11 @@ async function executeBookSync(book: SyncBook, options: typeof syncOptions.value
   }
 }
 
-export async function startWholeBookSync(bookId: number, options: {
-  cachePages: boolean
-  analyzeSentences: boolean
-  analyzeWords?: boolean
-  ttsSentences?: boolean
-  ttsWords?: boolean
-}, notificationOptions?: SyncProgressNotificationOptions): Promise<void> {
-  const libraryStore = useLibraryStore()
-  const book = libraryStore.books.find(b => b.id === bookId) || libraryStore.currentBookInfo
-
+export async function startWholeBookSync(book: SyncBook | null | undefined, options: BookSyncOptions, notificationOptions?: SyncProgressNotificationOptions): Promise<void> {
   if (!book)
     return
+
+  const bookId = book.id
 
   const { trackEvent } = useTracking()
   syncOptions.value = {

@@ -28,9 +28,6 @@
       ],
       "@injurka/insight-book-plugin-russian-analyzer": [
         "../../packages/plugin-russian-analyzer/src/index.ts"
-      ],
-      "@/*": [
-        "../../packages/plugin-dialogue-trainer/src/*"
       ]
     },
     "resolveJsonModule": true,

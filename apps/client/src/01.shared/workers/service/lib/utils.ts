@@ -9,9 +9,8 @@ class AssetAnalyzer {
   private static cache = new Map<string, AssetType>()
 
   static HASH_PATTERNS = [
-    /\.[a-f0-9]{8,}\.(js|css|mjs)$/i,
-    /\.[a-f0-9]{6,12}\.(js|css|mjs)$/i,
-    /assets\/.*\.[a-f0-9]{8,}\./i,
+    /\/assets\/.+-[\w-]{8}\.(?:js|css|mjs|woff2?|png|webp|svg)(?:\?.*)?$/i,
+    /\.[a-f0-9]{6,16}\.(?:js|css|mjs)(?:\?.*)?$/i,
     /\?v=[a-f0-9]{8,}/i,
   ]
 

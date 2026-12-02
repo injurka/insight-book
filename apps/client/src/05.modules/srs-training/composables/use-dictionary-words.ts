@@ -1,4 +1,4 @@
-import { dictionaryWords } from '~/05.modules/dictionary'
+import { dictionaryWords } from '~/01.shared/store/dictionary-words.state'
 
 /**
  * Предоставляет доступ к реактивному списку слов словаря.

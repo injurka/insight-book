@@ -6,11 +6,11 @@ import type {
   LexemeToken,
 } from '../../model'
 import { Icon } from '@iconify/vue'
+import { AnalyzerAudioIcon } from '@injurka/insight-book-analyzer-core'
 import HanziWriter from 'hanzi-writer'
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getPosClass, getToneBadgeLabel } from '../../../../shared/lib/tone-utils'
-import AnalyzerAudioIcon from './analyzer-audio-icon.vue'
 import CachedChineseEntry from './cached-chinese-entry.vue'
 
 interface Props {

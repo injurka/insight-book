@@ -302,6 +302,13 @@
       "when": 1795600188009,
       "tag": "0042_user_events_table",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1796200000000,
+      "tag": "0043_stage2_indexes_and_nlp_pk",
+      "breakpoints": true
     }
   ]
 }

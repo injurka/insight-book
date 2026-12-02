@@ -1,6 +1,84 @@
 import type { Ref } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
-import { ref } from 'vue'
+import { onUnmounted, ref } from 'vue'
+
+const SCROLL_KEY_PREFIX = 'insight_scroll_'
+const MAX_STORED_SCROLL_KEYS = 50
+
+function getScrollScope(): string {
+  try {
+    const uid = localStorage.getItem('insight_uid')
+
+    return uid ? `u${uid}` : 'local'
+  }
+  catch {
+    return 'local'
+  }
+}
+
+function buildScrollKey(bookId: number, pageNum: number): string {
+  return `${SCROLL_KEY_PREFIX}${getScrollScope()}_${bookId}_${pageNum}`
+}
+
+function pruneExcessScrollKeys(activeBookKeyPrefix: string, keepKey: string): void {
+  try {
+    const scopePrefix = `${SCROLL_KEY_PREFIX}${getScrollScope()}_`
+    const keys: string[] = []
+
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+
+      if (!key)
+        continue
+
+      // Remove older page positions for the same book so each book keeps only its latest page
+      if (key.startsWith(activeBookKeyPrefix) && key !== keepKey) {
+        localStorage.removeItem(key)
+        continue
+      }
+
+      if (key.startsWith(scopePrefix))
+        keys.push(key)
+    }
+
+    if (keys.length > MAX_STORED_SCROLL_KEYS) {
+      const toEvict = keys.filter(k => k !== keepKey).slice(0, keys.length - MAX_STORED_SCROLL_KEYS)
+
+      for (const key of toEvict)
+        localStorage.removeItem(key)
+    }
+  }
+  catch { }
+}
+
+function writeScrollPercent(bookId: number, pageNum: number, percent: string): void {
+  const key = buildScrollKey(bookId, pageNum)
+  const bookPrefix = `${SCROLL_KEY_PREFIX}${getScrollScope()}_${bookId}_`
+
+  try {
+    localStorage.setItem(key, percent)
+    pruneExcessScrollKeys(bookPrefix, key)
+  }
+  catch { }
+}
+
+function readScrollPercent(bookId: number, pageNum: number): number {
+  try {
+    const scopedKey = buildScrollKey(bookId, pageNum)
+    const legacyKey = `${SCROLL_KEY_PREFIX}${bookId}_${pageNum}`
+    const saved = localStorage.getItem(scopedKey) ?? localStorage.getItem(legacyKey)
+
+    if (saved === null)
+      return 0
+
+    const parsed = Number.parseFloat(saved)
+
+    return Number.isNaN(parsed) ? 0 : parsed
+  }
+  catch {
+    return 0
+  }
+}
 
 export function useScrollRestoration(
   scrollContainerRef: Ref<HTMLElement | null> | Readonly<Ref<HTMLElement | null>>,
@@ -10,6 +88,13 @@ export function useScrollRestoration(
 ) {
   const isRestoringScroll = ref(false)
   let restoreInterval: ReturnType<typeof setInterval> | null = null
+  let listenerAttachTimer: ReturnType<typeof setTimeout> | null = null
+  let activeCleanup: (() => void) | null = null
+
+  function stopActiveRestoration() {
+    activeCleanup?.()
+    activeCleanup = null
+  }
 
   const saveScrollPosition = useDebounceFn(() => {
     if (isRestoringScroll.value || !scrollContainerRef.value || getIsLoading())
@@ -28,23 +113,20 @@ export function useScrollRestoration(
       return
 
     const scrollPercent = Math.max(0, Math.min(1, el.scrollTop / maxScroll))
-    localStorage.setItem(`insight_scroll_${bookId}_${pageNum}`, scrollPercent.toString())
+    writeScrollPercent(bookId, pageNum, scrollPercent.toString())
   }, 300)
 
   function restoreScrollPosition() {
+    stopActiveRestoration()
+
     const bookId = getBookId()
     const pageNum = getPageNum()
 
     if (!scrollContainerRef.value || !bookId || !pageNum)
       return
 
-    const saved = localStorage.getItem(`insight_scroll_${bookId}_${pageNum}`)
-    const percent = saved !== null ? Number.parseFloat(saved) : 0
-
+    const percent = readScrollPercent(bookId, pageNum)
     isRestoringScroll.value = true
-
-    if (restoreInterval)
-      clearInterval(restoreInterval)
 
     const el = scrollContainerRef.value
     let attempts = 0
@@ -52,17 +134,28 @@ export function useScrollRestoration(
     let lastHeight = 0
 
     const stopRestoration = () => {
-      if (restoreInterval)
+      if (restoreInterval) {
         clearInterval(restoreInterval)
+        restoreInterval = null
+      }
+
+      if (listenerAttachTimer) {
+        clearTimeout(listenerAttachTimer)
+        listenerAttachTimer = null
+      }
 
       isRestoringScroll.value = false
-
       el.removeEventListener('wheel', stopRestoration)
       el.removeEventListener('touchstart', stopRestoration)
       el.removeEventListener('mousedown', stopRestoration)
+      activeCleanup = null
     }
 
-    setTimeout(() => {
+    activeCleanup = stopRestoration
+
+    listenerAttachTimer = setTimeout(() => {
+      listenerAttachTimer = null
+
       if (isRestoringScroll.value) {
         el.addEventListener('wheel', stopRestoration, { passive: true, once: true })
         el.addEventListener('touchstart', stopRestoration, { passive: true, once: true })
@@ -72,8 +165,7 @@ export function useScrollRestoration(
 
     const apply = () => {
       const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight)
-      const target = (Number.isNaN(percent) ? 0 : percent) * maxScroll
-      el.scrollTop = target
+      el.scrollTop = percent * maxScroll
 
       const mainContent = document.querySelector('.main-content')
 
@@ -101,8 +193,10 @@ export function useScrollRestoration(
 
   function setScrollIntent(bookId: number, pageNum: number, position: 'top' | 'bottom') {
     const percent = position === 'top' ? '0' : '1'
-    localStorage.setItem(`insight_scroll_${bookId}_${pageNum}`, percent)
+    writeScrollPercent(bookId, pageNum, percent)
   }
+
+  onUnmounted(stopActiveRestoration)
 
   return {
     isRestoringScroll,

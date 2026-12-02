@@ -12,6 +12,7 @@ import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store.ts'
 import { useAuthStore } from '~/01.shared/store/auth.store'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
@@ -255,7 +256,11 @@ onUnmounted(() => {
                   <KitSkeleton width="90%" height="16px" />
                 </div>
                 <div v-else key="content" class="popover-body">
-                  <div v-if="analysisStore.wordPopover.translation" class="translation" v-html="analysisStore.wordPopover.translation" />
+                  <KitSafeHtml
+                    v-if="analysisStore.wordPopover.translation"
+                    class="translation"
+                    :html="analysisStore.wordPopover.translation"
+                  />
                   <div class="ai-slot">
                     <Transition name="content-fade">
                       <div

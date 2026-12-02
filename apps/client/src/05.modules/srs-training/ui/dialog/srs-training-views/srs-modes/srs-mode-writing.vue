@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { UserDictItem } from '~/01.shared/types/models'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 
 interface Props {
   card: UserDictItem
@@ -19,7 +20,7 @@ const HanziBoard = lazyComponent(() => import('~/05.modules/dictionary/ui/hanzi-
     <p class="writing-hint">
       {{ $t('dictionary.writeHanzi') }}
     </p>
-    <div class="translation-hint" v-html="props.card.translation" />
+    <KitSafeHtml class="translation-hint" :html="props.card.translation" />
     <HanziBoard
       :text="props.card.word"
       mode="quiz"

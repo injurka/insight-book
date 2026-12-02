@@ -1,3 +1,4 @@
+import { CreateHighlightRequestSchema, UpdateHighlightRequestSchema } from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
 import { highlightService } from '../services/highlight.service'
 import { authPlugin } from '../utils/auth'
@@ -21,30 +22,13 @@ export const highlightRouter = new Elysia({ prefix: '/api/highlights' })
   .post('/', async ({ body, userId }) => {
     return highlightService.createHighlight(userId, body)
   }, {
-    body: t.Object({
-      bookId: t.Number(),
-      text: t.String(),
-      translation: t.Optional(t.Nullable(t.String())),
-      note: t.Optional(t.Nullable(t.String())),
-      color: t.Optional(t.Nullable(t.String())),
-      chapter: t.Optional(t.Nullable(t.String())),
-      pageNum: t.Number(),
-      analysisData: t.Optional(t.Nullable(t.Any())),
-    }),
+    body: CreateHighlightRequestSchema,
   })
   .put('/:id', async ({ params, body, userId }) => {
     return highlightService.updateHighlight(Number(params.id), userId, body)
   }, {
     params: t.Object({ id: t.String() }),
-    body: t.Object({
-      text: t.Optional(t.String()),
-      translation: t.Optional(t.Nullable(t.String())),
-      note: t.Optional(t.Nullable(t.String())),
-      color: t.Optional(t.Nullable(t.String())),
-      chapter: t.Optional(t.Nullable(t.String())),
-      pageNum: t.Optional(t.Number()),
-      analysisData: t.Optional(t.Nullable(t.Any())),
-    }),
+    body: UpdateHighlightRequestSchema,
   })
   .delete('/:id', async ({ params, userId }) => {
     return highlightService.deleteHighlight(Number(params.id), userId)

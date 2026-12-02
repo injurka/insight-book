@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { listen } from '@tauri-apps/api/event'
 import { useHead } from '@vueuse/head'
-import { computed, onMounted, provide, watch, watchEffect } from 'vue'
+import { computed, onMounted, onUnmounted, provide, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { loadLanguageAsync } from '~/00.plugins/i18n'
@@ -24,7 +24,7 @@ import KitNetworkTimeoutDialog from '~/02.kit/organisms/kit-network-timeout-dial
 import KitOfflineBadge from '~/02.kit/organisms/kit-offline-badge/ui/kit-offline-badge.vue'
 import KitReloadPrompt from '~/02.kit/organisms/kit-reload-prompt/ui/kit-reload-prompt.vue'
 import KitToastManager from '~/02.kit/organisms/kit-toast-manager/ui/kit-toast-manager.vue'
-import { useReaderStore } from '~/05.modules/reader'
+import { useReaderStore } from '~/05.modules/reader/store/reader.store'
 import DefaultLayout from '~/06.layouts/default/ui/default.vue'
 import ImmersiveLayout from '~/06.layouts/immersive/ui/immersive.vue'
 
@@ -44,6 +44,8 @@ const layouts: Record<string, Component> = {
 }
 const siteUrl = 'https://insight-book.ru'
 const siteName = 'InsightBook'
+let unlistenTauriBack: (() => void) | null = null
+let isUnmounted = false
 
 const description = computed(() => t('app.description'))
 const layoutName = computed(() => (route.meta.layout as string) || 'default')
@@ -67,7 +69,6 @@ const headScripts = computed(() => [
     }),
   },
 ])
-
 const titleChunk = computed(() => {
   const routeTitleKey = route.meta.titleKey
 
@@ -144,21 +145,29 @@ onMounted(async () => {
   const pwaStore = usePwaStore()
   pwaStore.checkPushStatus()
 
-  if (isTauri) {
-    if (/android/i.test(navigator.userAgent)) {
-      try {
-        await listen('tauri://go-back', () => {
-          const wasHandled = triggerBack()
+  if (isTauri && /android/i.test(navigator.userAgent)) {
+    try {
+      const unlisten = await listen('tauri://go-back', () => {
+        const wasHandled = triggerBack()
 
-          if (!wasHandled)
-            router.back()
-        })
-      }
-      catch (e) {
-        console.warn('Failed to attach Android back button listener', e)
-      }
+        if (!wasHandled)
+          router.back()
+      })
+
+      if (isUnmounted)
+        unlisten()
+      else
+        unlistenTauriBack = unlisten
+    }
+    catch (e) {
+      console.warn('Failed to attach Android back button listener', e)
     }
   }
+})
+onUnmounted(() => {
+  isUnmounted = true
+  unlistenTauriBack?.()
+  unlistenTauriBack = null
 })
 </script>
 

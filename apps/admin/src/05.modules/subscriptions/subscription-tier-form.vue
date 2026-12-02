@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import type { SubscriptionTier } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitBtn, KitError, KitFormGroup, KitInput, KitTextarea, KitToggle } from '@injurka/insight-book-ui-kit'
 import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitInput from '~/02.kit/atoms/kit-input.vue'
-import KitFormGroup from '~/02.kit/molecules/kit-form-group.vue'
-import KitError from '~/02.kit/organisms/kit-error.vue'
 
 interface Props {
   tier?: SubscriptionTier | null
@@ -20,8 +17,6 @@ const props = withDefaults(defineProps<Props>(), {
 const { admin } = useRepos()
 const router = useRouter()
 
-const isEdit = computed(() => !!props.tier)
-
 const form = reactive({
   id: '',
   sortOrder: 0,
@@ -33,25 +28,23 @@ const form = reactive({
   gradient: '',
   accentColor: '#94a3b8',
 })
-
 const en = reactive({ badge: '', name: '', description: '', features: '' })
 const ru = reactive({ badge: '', name: '', description: '', features: '' })
 const zh = reactive({ badge: '', name: '', description: '', features: '' })
-
 const langSections = [
   { code: 'En', label: 'English', model: en },
   { code: 'Ru', label: 'Русский', model: ru },
   { code: 'Zh', label: '中文', model: zh },
 ]
-
 const saving = ref(false)
 const error = ref('')
 const success = ref('')
 
+const isEdit = computed(() => !!props.tier)
+
 function featuresToText(list: string[]): string {
   return (list || []).join('\n')
 }
-
 function populate(tier: SubscriptionTier) {
   form.id = tier.id
   form.sortOrder = tier.sortOrder
@@ -75,14 +68,9 @@ function populate(tier: SubscriptionTier) {
   zh.description = tier.descriptionZh
   zh.features = featuresToText(tier.featuresZh)
 }
-
-if (props.tier)
-  populate(props.tier)
-
 function toFeatures(text: string): string[] {
   return text.split('\n').map(s => s.trim()).filter(Boolean)
 }
-
 function buildPayload() {
   const payload: Record<string, unknown> = {
     sortOrder: Number(form.sortOrder) || 0,
@@ -112,7 +100,6 @@ function buildPayload() {
 
   return payload
 }
-
 async function handleSave() {
   saving.value = true
   error.value = ''
@@ -120,6 +107,7 @@ async function handleSave() {
 
   try {
     const payload = buildPayload()
+
     if (isEdit.value) {
       await admin.updateSubscriptionTier(props.tier!.id, payload)
       success.value = 'Сохранено!'
@@ -138,10 +126,10 @@ async function handleSave() {
   }
   finally { saving.value = false }
 }
-
 async function handleDelete() {
   if (!confirm(`Удалить тариф "${ru.name || form.id}"?`))
     return
+
   try {
     await admin.deleteSubscriptionTier(props.tier!.id)
     router.push({ name: 'subscriptions' })
@@ -150,6 +138,9 @@ async function handleDelete() {
     error.value = (e as Error).message
   }
 }
+
+if (props.tier)
+  populate(props.tier)
 </script>
 
 <template>
@@ -243,11 +234,9 @@ async function handleDelete() {
       </div>
 
       <div class="subscription-tier-form__popular">
-        <v-switch
+        <KitToggle
           v-model="form.isPopular"
-          color="#4b8266"
-          density="compact"
-          hide-details
+          label="Популярный тариф"
         />
         <span class="subscription-tier-form__popular-label">Популярный тариф (бейдж «Выбор читателей»)</span>
       </div>
@@ -286,13 +275,9 @@ async function handleDelete() {
             <template #label>
               Описание
             </template>
-            <v-textarea
+            <KitTextarea
               v-model="lang.model.description"
-              class="subscription-tier-form__textarea"
-              variant="outlined"
-              density="compact"
-              hide-details
-              rows="2"
+              :rows="2"
               auto-grow
             />
           </KitFormGroup>
@@ -301,13 +286,9 @@ async function handleDelete() {
             <template #label>
               Возможности (по одной на строку)
             </template>
-            <v-textarea
+            <KitTextarea
               v-model="lang.model.features"
-              class="subscription-tier-form__textarea"
-              variant="outlined"
-              density="compact"
-              hide-details
-              rows="6"
+              :rows="6"
               auto-grow
             />
           </KitFormGroup>
@@ -419,12 +400,6 @@ async function handleDelete() {
   font-weight: 600;
   color: var(--fg-accent-color, #4b8266);
   margin: 0 0 12px;
-}
-.subscription-tier-form__textarea :deep(.v-field) {
-  background-color: var(--bg-primary-color, #f3efe9) !important;
-  border-radius: 6px !important;
-  font-size: 14px;
-  color: var(--fg-primary-color, #4a443c) !important;
 }
 .subscription-tier-form__actions {
   display: flex;

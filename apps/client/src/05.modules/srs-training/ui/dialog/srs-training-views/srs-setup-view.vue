@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SelectOption } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { computed, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { pluginManager } from '~/00.plugins/plugin-manager'
@@ -499,12 +500,17 @@ function start() {
         </template>
 
         <!-- Dynamic plugin training mode widgets -->
-        <component
-          :is="widget.component"
+        <KitErrorBoundary
           v-for="widget in customTrainingModes"
-          :key="widget.id"
-          v-bind="widget.props"
-        />
+          :key="JSON.stringify([widget.pluginId, widget.id])"
+          :label="widget.pluginId"
+          compact
+        >
+          <component
+            :is="widget.component"
+            v-bind="widget.props"
+          />
+        </KitErrorBoundary>
       </div>
     </div>
 

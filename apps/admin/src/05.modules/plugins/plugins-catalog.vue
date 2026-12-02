@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import type { CatalogPlugin } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitBadge, KitBtn, KitError, KitInput, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
-import KitBadge from '~/02.kit/atoms/kit-badge.vue'
-import KitBtn from '~/02.kit/atoms/kit-btn.vue'
-import KitInput from '~/02.kit/atoms/kit-input.vue'
-import KitSkeleton from '~/02.kit/atoms/kit-skeleton.vue'
-import KitError from '~/02.kit/organisms/kit-error.vue'
 
 const { admin } = useRepos()
 
@@ -20,6 +16,7 @@ const selectedStatus = ref<'all' | 'approved' | 'rejected' | 'pending'>('all')
 
 const statusCounts = computed(() => {
   const counts = { all: plugins.value.length, approved: 0, rejected: 0, pending: 0 }
+
   for (const p of plugins.value) {
     if (p.status in counts) {
       counts[p.status as 'approved' | 'rejected' | 'pending']++
@@ -52,6 +49,7 @@ const filteredPlugins = computed(() => {
 async function load() {
   loading.value = true
   error.value = ''
+
   try {
     plugins.value = await admin.listPlugins()
   }
@@ -65,6 +63,7 @@ async function load() {
 
 async function handleStatusChange(pluginId: string, version: string, status: 'approved' | 'rejected') {
   actionMsg.value = ''
+
   try {
     await admin.setPluginStatus(pluginId, version, status)
     actionMsg.value = `Статус плагина "${pluginId}" изменён на "${status === 'approved' ? 'одобрен' : 'отклонён / отозван'}"`
@@ -81,6 +80,7 @@ async function handleDelete(p: CatalogPlugin) {
   }
 
   actionMsg.value = ''
+
   try {
     await admin.deletePlugin(p.id)
     actionMsg.value = `Плагин "${p.name}" успешно удалён из каталога`
@@ -111,6 +111,7 @@ async function handleDownload(p: CatalogPlugin) {
 function statusBadgeVariant(status: CatalogPlugin['status']): 'approved' | 'rejected' | 'pending' {
   if (status === 'approved')
     return 'approved'
+
   if (status === 'rejected')
     return 'rejected'
 
@@ -120,6 +121,7 @@ function statusBadgeVariant(status: CatalogPlugin['status']): 'approved' | 'reje
 function statusLabel(status: CatalogPlugin['status']): string {
   if (status === 'approved')
     return 'Одобрен'
+
   if (status === 'rejected')
     return 'Отозван / Отклонён'
 

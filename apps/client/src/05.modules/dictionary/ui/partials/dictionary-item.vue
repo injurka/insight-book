@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
+import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 
 interface Props {
   item: UserDictItem
@@ -92,7 +93,7 @@ function getDifficultyClass(lang: string, diffValue: string | null) {
           </span>
         </div>
       </div>
-      <div class="dict-translation" v-html="item.translation" />
+      <KitSafeHtml class="dict-translation" :html="item.translation" />
     </div>
 
     <div v-if="isEditMode" class="dict-actions" @click.stop>

@@ -6,6 +6,9 @@ import { catalogPluginService, getPluginContentType } from '../services/catalog-
 import { optionalAuthPlugin } from '../utils/auth'
 import { cachePlugin } from '../utils/cache'
 import { AppError } from '../utils/errors'
+import { createRateLimiter, getClientIp } from '../utils/rate-limit'
+
+const pluginUploadLimiter = createRateLimiter(10, 60_000)
 
 function requireUserId(userId: number | null): number {
   if (!userId) {
@@ -43,6 +46,8 @@ export const catalogRouter = new Elysia({ prefix: '/api/catalog/plugins' })
     set.headers = {
       ...CORS_HEADERS,
       'Content-Type': getPluginContentType(storageKey),
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': 'sandbox; default-src \'none\'',
     }
 
     return Buffer.from(fileData.buffer)
@@ -53,8 +58,11 @@ export const catalogRouter = new Elysia({ prefix: '/api/catalog/plugins' })
     params: t.Object({ id: t.String() }),
     cache: 'mediumPublic',
   })
-  .post('/upload', async ({ body, userId }) => {
-    return catalogPluginService.uploadPlugin(requireUserId(userId), body.file, body.pluginId)
+  .post('/upload', async ({ body, userId, request }) => {
+    const uid = requireUserId(userId)
+    pluginUploadLimiter(`plugin-upload:${uid}:${getClientIp(request)}`)
+
+    return catalogPluginService.uploadPlugin(uid, body.file, body.pluginId)
   }, {
     body: t.Object({
       file: t.File(),

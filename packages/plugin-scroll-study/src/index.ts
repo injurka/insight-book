@@ -5,7 +5,9 @@ import { registerScrollStudyIcons } from './shared/icons'
 import en from './shared/locales/en'
 import ru from './shared/locales/ru'
 import zh from './shared/locales/zh'
-import '../../../apps/client/public/fonts/fonts.css'
+import '../../../apps/client/public/fonts/split/regular/result-critical.css'
+import '../../../apps/client/public/fonts/split/medium/result-critical.css'
+import '../../../apps/client/public/fonts/split/semibold/result-critical.css'
 
 const TrainingModeWidget = defineAsyncComponent(() => import('./modules/scroll-study/ui/partials/training-mode-widget.vue'))
 

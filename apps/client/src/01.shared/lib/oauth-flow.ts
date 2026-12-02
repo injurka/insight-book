@@ -1,4 +1,5 @@
 export const WEB_OAUTH_ATTEMPT_KEY = 'insight-yandex-oauth-attempt'
+export const WEB_OAUTH_SECRET_KEY = 'insight-yandex-oauth-secret'
 
 export function oauthErrorKey(error?: string) {
   switch (error) {
@@ -23,11 +24,19 @@ export function claimWebOAuthAttempt(sessionId: unknown, identity: string | null
   return true
 }
 
+export function claimWebOAuthPollSecret(storage: Pick<Storage, 'getItem' | 'removeItem'>): string | undefined {
+  const secret = storage.getItem(WEB_OAUTH_SECRET_KEY)
+  storage.removeItem(WEB_OAUTH_SECRET_KEY)
+
+  return secret || undefined
+}
+
 export const OAUTH_ATTEMPT_TTL_MS = 10 * 60_000
 const NATIVE_OAUTH_ATTEMPT_KEY = 'insight-native-yandex-oauth-attempt'
 
 export interface NativeOAuthAttempt {
   sessionId: string
+  pollSecret?: string
   identity: string | null
   expiresAt: number
 }
@@ -47,7 +56,12 @@ export function loadNativeOAuthAttempt(storage: Storage, identity: string | null
 
     if (value && typeof value.sessionId === 'string' && value.identity === identity
       && typeof value.expiresAt === 'number' && value.expiresAt > Date.now()) {
-      return { sessionId: value.sessionId, identity, expiresAt: value.expiresAt }
+      return {
+        sessionId: value.sessionId,
+        ...(typeof value.pollSecret === 'string' ? { pollSecret: value.pollSecret } : {}),
+        identity,
+        expiresAt: value.expiresAt,
+      }
     }
   }
   catch {
