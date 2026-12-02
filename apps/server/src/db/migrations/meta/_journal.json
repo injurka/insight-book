@@ -309,6 +309,13 @@
       "when": 1796200000000,
       "tag": "0043_stage2_indexes_and_nlp_pk",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1796243000000,
+      "tag": "0044_idempotency_keys",
+      "breakpoints": true
     }
   ]
 }

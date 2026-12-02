@@ -268,6 +268,46 @@ jobs:
         env:
           SKIP_INSTALL_SIMPLE_GIT_HOOKS: 1
 
+      - name: Validate Desktop updater signing
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          bun - <<'JS'
+          import { readFileSync } from 'node:fs'
+
+          if (!process.env.TAURI_SIGNING_PRIVATE_KEY?.trim()) {
+            throw new Error('Set the TAURI_SIGNING_PRIVATE_KEY repository secret before releasing Desktop.')
+          }
+
+          const config = JSON.parse(readFileSync('apps/native/src-tauri/tauri.conf.json', 'utf8'))
+          const pubkey = config.plugins?.updater?.pubkey
+          const [comment, encoded] = Buffer.from(pubkey ?? '', 'base64').toString('utf8').trim().split(/\r?\n/)
+          const key = Buffer.from(encoded ?? '', 'base64')
+
+          if (!comment.startsWith('untrusted comment: ') || key.length !== 42
+            || key.subarray(0, 2).toString() !== 'Ed' || key.subarray(10).every(byte => byte === 0)) {
+            throw new Error('Configure a valid Tauri updater public key before releasing Desktop.')
+          }
+          JS
+
+      - name: Verify Tauri updater public key
+        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          PUBKEY=$(jq -r '.plugins.updater.pubkey // ""' apps/native/src-tauri/tauri.conf.json)
+          if [ -z "$PUBKEY" ]; then
+            echo "::error::plugins.updater.pubkey is empty in apps/native/src-tauri/tauri.conf.json"
+            exit 1
+          fi
+          DECODED=$(printf '%s' "$PUBKEY" | base64 -d 2>/dev/null || true)
+          if printf '%s' "$DECODED" | grep -q 'RWQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'; then
+            echo "::error::plugins.updater.pubkey is still the zero placeholder! Generate a real keypair via 'bunx tauri signer generate' and update tauri.conf.json."
+            exit 1
+          fi
+
       - name: Build Tauri
         uses: tauri-apps/tauri-action@v0
         env:
@@ -431,7 +471,7 @@ jobs:
         env:
           PORTAINER_WEBHOOK: ${{ secrets.PORTAINER_WEBHOOK }}
         run: |
-          curl \
+          curl -k \
                --fail-with-body \
                --silent \
                --show-error \

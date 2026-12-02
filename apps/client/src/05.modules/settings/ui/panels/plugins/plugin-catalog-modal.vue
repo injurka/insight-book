@@ -21,7 +21,7 @@ watch(visible, (isOpen) => {
 
 async function installCatalogPlugin(record: CatalogPluginRecord) {
   installingCatalogId.value = record.id
-  await pluginsStore.installPluginByUrl(record.manifestUrl)
+  await pluginsStore.installPluginByUrl(record.manifestUrl, { fromApprovedCatalog: true })
   installingCatalogId.value = null
 }
 </script>

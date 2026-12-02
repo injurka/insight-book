@@ -599,3 +599,15 @@ export const catalogPluginVersions = sqliteTable('catalog_plugin_versions', {
 export const catalogPluginVersionsRelations = relations(catalogPluginVersions, ({ one }) => ({
   uploader: one(users, { fields: [catalogPluginVersions.uploadedBy], references: [users.id] }),
 }))
+
+export const idempotencyKeys = sqliteTable('idempotency_keys', {
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  method: text('method').notNull(),
+  path: text('path').notNull(),
+  responseJson: text('response_json').notNull(),
+  createdAt: text('created_at').notNull().default(sql`(datetime('now'))`),
+}, table => [
+  primaryKey({ columns: [table.userId, table.key, table.method, table.path] }),
+  index('idx_idempotency_keys_created_at').on(table.createdAt),
+])

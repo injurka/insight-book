@@ -129,8 +129,19 @@ describe('outboxService', () => {
     expect(result.synced).toBe(3)
     expect(result.remaining).toBe(0)
     expect(apiMocks.dictionary.upsert).not.toHaveBeenCalled()
-    expect(apiMocks.dictionary.submitReview).toHaveBeenNthCalledWith(1, 101, 3)
-    expect(apiMocks.dictionary.submitReview).toHaveBeenNthCalledWith(2, 102, 4)
+    expect(apiMocks.dictionary.submitReview).toHaveBeenNthCalledWith(
+      1,
+      101,
+      3,
+      { idempotencyKey: expect.any(String) },
+    )
+    expect(apiMocks.dictionary.submitReview).toHaveBeenNthCalledWith(
+      2,
+      102,
+      4,
+      { idempotencyKey: expect.any(String) },
+    )
+    expect(apiMocks.dictionary.submitReview.mock.calls[0][2].idempotencyKey).not.toBe(apiMocks.dictionary.submitReview.mock.calls[1][2].idempotencyKey)
     expect(apiMocks.dictionary.remove).toHaveBeenCalledExactlyOnceWith('gift', 'en')
   })
 
@@ -176,7 +187,7 @@ describe('outboxService', () => {
       text: 'Quote',
       color: 'blue',
       note: 'Updated note',
-    }))
+    }), { idempotencyKey: expect.any(String) })
     expect(apiMocks.highlights.delete).not.toHaveBeenCalled()
 
     const cachedHighlights = await offlineService.getHighlights(5)
@@ -255,5 +266,43 @@ describe('outboxService', () => {
     const failedRows = await offlineDb.outboxMutations.where('[scope+status]').equals(['u1', 'failed']).toArray()
     expect(failedRows).toHaveLength(1)
     expect(failedRows[0].type).toBe('book.progress')
+  })
+
+  it('reuses the exact same idempotencyKey across network retries for SRS reviews and highlight creation', async () => {
+    await outboxService.enqueueDictionaryReview(201, 3)
+    await outboxService.enqueueHighlightCreate(-30, { bookId: 9, text: 'Retry quote', color: 'yellow', pageNum: 1 })
+
+    apiMocks.dictionary.submitReview
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ success: true })
+    apiMocks.highlights.create
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({
+        id: 301,
+        userId: 1,
+        bookId: 9,
+        text: 'Retry quote',
+        color: 'yellow',
+        pageNum: 1,
+        createdAt: '2026-01-01',
+      })
+
+    // First attempt fails on SRS review
+    await outboxService.flush()
+    await offlineDb.outboxMutations.toCollection().modify({ nextRetryAt: 0 })
+
+    // Second attempt succeeds on SRS review, fails on highlight create
+    await outboxService.flush()
+    await offlineDb.outboxMutations.toCollection().modify({ nextRetryAt: 0 })
+
+    // Third attempt succeeds on highlight create
+    const finalResult = await outboxService.flush()
+    expect(finalResult.remaining).toBe(0)
+
+    expect(apiMocks.dictionary.submitReview).toHaveBeenCalledTimes(2)
+    expect(apiMocks.dictionary.submitReview.mock.calls[0][2].idempotencyKey).toBe(apiMocks.dictionary.submitReview.mock.calls[1][2].idempotencyKey)
+
+    expect(apiMocks.highlights.create).toHaveBeenCalledTimes(2)
+    expect(apiMocks.highlights.create.mock.calls[0][1].idempotencyKey).toBe(apiMocks.highlights.create.mock.calls[1][1].idempotencyKey)
   })
 })

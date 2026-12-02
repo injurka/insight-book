@@ -89,6 +89,20 @@ async function refreshPendingCountForScope(scope: string | null): Promise<number
   }
 }
 
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+    return crypto.randomUUID()
+
+  return `ob-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+}
+
+function resolveIdempotencyKey(record: OutboxMutationRecord): string {
+  if (record.idempotencyKey)
+    return record.idempotencyKey
+
+  return `ob-rec-${record.id ?? 'x'}-${record.createdAt}`
+}
+
 async function upsertCoalescedMutation(
   scope: string,
   type: OutboxMutationType,
@@ -105,6 +119,7 @@ async function upsertCoalescedMutation(
   if (existing?.id !== undefined) {
     await offlineDb.outboxMutations.update(existing.id, {
       payload: cloneForStorage(payload),
+      idempotencyKey: type === 'highlights.create' ? (existing.idempotencyKey || generateIdempotencyKey()) : generateIdempotencyKey(),
       updatedAt: now,
       nextRetryAt: 0,
       attempts: 0,
@@ -116,6 +131,7 @@ async function upsertCoalescedMutation(
       scope,
       type,
       dedupeKey,
+      idempotencyKey: generateIdempotencyKey(),
       payload: cloneForStorage(payload),
       status: 'pending',
       attempts: 0,
@@ -235,14 +251,14 @@ async function executeOutboxRecord(record: OutboxMutationRecord): Promise<void> 
     }
     case 'dictionary.submitReview': {
       const payload = record.payload as DictionaryReviewPayload
-      await api.dictionary.submitReview(payload.wordId, payload.grade)
+      await api.dictionary.submitReview(payload.wordId, payload.grade, { idempotencyKey: resolveIdempotencyKey(record) })
       await offlineService.invalidateDictionaryCache().catch(() => {})
 
       return
     }
     case 'dictionary.upsert': {
       const payload = record.payload as DictionaryUpsertPayload
-      await api.dictionary.upsert(payload.item)
+      await api.dictionary.upsert(payload.item, { idempotencyKey: resolveIdempotencyKey(record) })
       await offlineService.invalidateDictionaryCache().catch(() => {})
 
       return
@@ -256,7 +272,7 @@ async function executeOutboxRecord(record: OutboxMutationRecord): Promise<void> 
     }
     case 'highlights.create': {
       const payload = record.payload as HighlightCreatePayload
-      const raw = await api.highlights.create(payload.data)
+      const raw = await api.highlights.create(payload.data, { idempotencyKey: resolveIdempotencyKey(record) })
       const created = applyAcl(HighlightSchema, raw, 'outbox.highlights.create()')
       await completeHighlightCreation(record, payload, created)
 
@@ -504,6 +520,7 @@ export const outboxService = {
       scope,
       type: 'dictionary.submitReview',
       dedupeKey: `dictionary.review:${wordId}:${now}:${Math.random().toString(36).slice(2, 7)}`,
+      idempotencyKey: generateIdempotencyKey(),
       payload,
       status: 'pending',
       attempts: 0,

@@ -49,6 +49,34 @@ jobs:
       - name: Unit tests
         run: bun run test
 
+      - name: Verify clean DB boot & /health/ready
+        run: |
+          TMPDIR="$(mktemp -d)"
+          trap 'rm -rf "$TMPDIR"' EXIT
+          (
+            cd apps/server
+            PORT=4498 NODE_ENV=production AUTH_MODE=multi \
+            JWT_SECRET=ci-clean-boot-secret-key-at-least-32-chars \
+            ADMIN_PASSWORD=ci-clean-boot-admin-password-12345 \
+            FRONTEND_URL=https://insight-book.ru ADMIN_FRONTEND_URL=https://admin.insight-book.ru \
+            DB_PATH="$TMPDIR/insight-book.sqlite" CATALOG_DB_PATH="$TMPDIR/catalog.sqlite" \
+            UPLOADS_PATH="$TMPDIR/uploads" DUMPS_PATH="$TMPDIR/dumps" ENABLE_AUTO_DUMP=false \
+            bun src/index.ts &
+            PID=$!
+            OK=0
+            for i in $(seq 1 40); do
+              if curl -sf http://127.0.0.1:4498/health/ready; then
+                echo ""
+                OK=1
+                break
+              fi
+              sleep 0.5
+            done
+            kill -TERM "$PID" 2>/dev/null || true
+            wait "$PID" 2>/dev/null || true
+            exit $((1 - OK))
+          )
+
       - name: Build Client (Web), Client (Tauri) & Admin
         run: |
           bun --cwd=apps/admin run build

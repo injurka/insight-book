@@ -206,6 +206,7 @@ const ALLOWED_REQUEST_HEADERS_LIST = [
   'baggage',
   'X-Requested-With',
   'X-App-Language',
+  'Idempotency-Key',
 ]
 
 const ALLOWED_REQUEST_HEADERS_LOWER = new Set(ALLOWED_REQUEST_HEADERS_LIST.map(h => h.toLowerCase()))

@@ -16,6 +16,7 @@ import { authPlugin } from '../utils/auth'
 import { cachePlugin } from '../utils/cache'
 import { AppError, handleElysiaError } from '../utils/errors'
 import { extractLlmConfig, normalizeLanguageCode, safeDecodeUriComponent } from '../utils/helpers'
+import { withIdempotency } from '../utils/idempotency'
 
 function reviewDeckId(value: string | undefined) {
   let deckId: number | 'none' | (number | 'none')[] | undefined
@@ -126,15 +127,17 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
       statuses: t.Optional(t.String({ pattern: '^(all|[0-3])(,(all|[0-3]))*$' })),
     }),
   })
-  .post('/', async ({ userId, body, query }) => {
-    const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
-    const lang = body.language ? normalizeLanguageCode(body.language) : undefined
-    await dictionaryService.upsertToUserDictionary({
-      ...body,
-      language: lang,
-    }, userId, targetLang)
+  .post('/', async ({ userId, body, query, request }) => {
+    return withIdempotency({ userId, request, method: 'POST', path: '/api/dictionary' }, async () => {
+      const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
+      const lang = body.language ? normalizeLanguageCode(body.language) : undefined
+      await dictionaryService.upsertToUserDictionary({
+        ...body,
+        language: lang,
+      }, userId, targetLang)
 
-    return { success: true }
+      return { success: true }
+    })
   }, {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
     body: UpsertUserDictRequestSchema,
@@ -368,10 +371,12 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
       difficulty: t.Optional(t.String()),
     }),
   })
-  .post('/review', async ({ userId, body }) => {
-    await dictionaryService.processSrsReview(body.wordId, userId, body.grade)
+  .post('/review', async ({ userId, body, request }) => {
+    return withIdempotency({ userId, request, method: 'POST', path: '/api/dictionary/review' }, async () => {
+      await dictionaryService.processSrsReview(body.wordId, userId, body.grade)
 
-    return { success: true }
+      return { success: true }
+    })
   }, {
     body: SrsReviewRequestSchema,
   })

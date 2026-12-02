@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitTabs } from '~/02.kit/molecules/kit-tabs/ui'
+import { usePluginsStore } from '../../store/plugins.store'
 import PluginCatalogModal from './plugins/plugin-catalog-modal.vue'
 import PluginInstallUrlModal from './plugins/plugin-install-url-modal.vue'
 import PluginUploadModal from './plugins/plugin-upload-modal.vue'
@@ -12,6 +13,7 @@ import StaticPluginsList from './plugins/static-plugins-list.vue'
 import UploadedPluginsList from './plugins/uploaded-plugins-list.vue'
 
 const { t } = useI18n()
+const pluginsStore = usePluginsStore()
 
 const isInstallModalOpen = ref(false)
 const isCatalogModalOpen = ref(false)
@@ -58,6 +60,7 @@ function openUpload(plugin: CatalogPluginRecord | null = null) {
           {{ t('settings.uploadPlugin', 'Загрузить плагин') }}
         </KitBtn>
         <KitBtn
+          v-if="pluginsStore.canInstallArbitraryPluginUrl"
           color="primary"
           class="add-remote-plugin-btn"
           icon="mdi:plus"
@@ -85,7 +88,7 @@ function openUpload(plugin: CatalogPluginRecord | null = null) {
       </template>
     </KitTabs>
 
-    <PluginInstallUrlModal v-model:visible="isInstallModalOpen" />
+    <PluginInstallUrlModal v-if="pluginsStore.canInstallArbitraryPluginUrl" v-model:visible="isInstallModalOpen" />
     <PluginCatalogModal v-model:visible="isCatalogModalOpen" />
     <PluginUploadModal v-model:visible="isUploadModalOpen" :plugin="selectedPlugin" />
   </div>

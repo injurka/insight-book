@@ -6,7 +6,7 @@ CREATE TABLE `__new_tts_cache` (
 	`createdAt` text DEFAULT (datetime('now')) NOT NULL
 );
 --> statement-breakpoint
-INSERT INTO `__new_tts_cache`("textHash", "text", "audioBlob", "createdAt") SELECT "textHash", "text", "audioBlob", "createdAt" FROM `tts_cache`;--> statement-breakpoint
+INSERT INTO `__new_tts_cache`("textHash", "text", "audioBlob", "createdAt") SELECT "textHash", "text", CAST("audioBase64" AS BLOB), "createdAt" FROM `tts_cache`;--> statement-breakpoint
 DROP TABLE `tts_cache`;--> statement-breakpoint
 ALTER TABLE `__new_tts_cache` RENAME TO `tts_cache`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint

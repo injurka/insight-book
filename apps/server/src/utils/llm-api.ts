@@ -3,7 +3,7 @@ import { logger } from '../utils/logger'
 import { AppError } from './errors'
 import { parseLlmJson } from './helpers'
 import { recordAiMetric } from './metrics'
-import { assertSafeOutboundUrl } from './outbound-url'
+import { assertSafeOutboundUrl, pinnedFetch } from './outbound-url'
 
 const MAX_OUTPUT_TOKENS = 8192
 
@@ -489,13 +489,22 @@ async function postJson<T>(params: {
     disallowRedirects = false,
   } = params
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-    signal,
-    redirect: disallowRedirects ? 'error' : 'follow',
-  })
+  const response = disallowRedirects
+    ? await pinnedFetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal,
+        disallowRedirects: true,
+        label: 'Custom LLM URL',
+      })
+    : await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal,
+        redirect: 'follow',
+      })
 
   const text = await response.text()
 

@@ -6,13 +6,16 @@ import { pluginManager } from '~/00.plugins/plugin-manager'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
 import router from '~/01.shared/lib/router'
+import { useAuthStore } from '~/01.shared/store/auth.store'
 
 export const usePluginsStore = defineStore('settings-plugins', () => {
   const toast = useToast()
   const repos = useRepos()
+  const authStore = useAuthStore()
   const t = i18n.global.t
 
   const isCatalogRequested = ref(false)
+  const canInstallArbitraryPluginUrl = computed(() => import.meta.env.DEV || authStore.user?.role === 'admin')
 
   // --- QUERY: Установленные пользователем динамические плагины ---
   const {
@@ -65,7 +68,11 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
     mutateAsync: installPluginByUrlMutation,
     isLoading: isInstallingPlugin,
   } = useMutation({
-    mutation: async (manifestUrl: string) => {
+    mutation: async ({ manifestUrl, fromApprovedCatalog = false }: { manifestUrl: string, fromApprovedCatalog?: boolean }) => {
+      if (!fromApprovedCatalog && !canInstallArbitraryPluginUrl.value) {
+        throw new Error(t('settings.plugins.arbitraryUrlRestricted', 'Установка сторонних плагинов по произвольному URL доступна только администраторам'))
+      }
+
       const loadedPlugin = await pluginManager.loadRemotePlugin(manifestUrl, router)
 
       if (!loadedPlugin)
@@ -95,9 +102,12 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
     },
   })
 
-  async function installPluginByUrl(manifestUrl: string): Promise<boolean> {
+  async function installPluginByUrl(manifestUrl: string, options?: { fromApprovedCatalog?: boolean }): Promise<boolean> {
     try {
-      return !!(await installPluginByUrlMutation(manifestUrl))
+      return !!(await installPluginByUrlMutation({
+        manifestUrl,
+        fromApprovedCatalog: options?.fromApprovedCatalog,
+      }))
     }
     catch {
       return false
@@ -222,6 +232,7 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
     isCatalogLoading,
     isInstallingPlugin,
     isUploadingPlugin,
+    canInstallArbitraryPluginUrl,
     loadCatalog,
     isCatalogPluginInstalled,
     installPluginByUrl,

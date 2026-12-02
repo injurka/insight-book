@@ -611,10 +611,13 @@ export const api = {
       request<{ success: boolean }>(`/api/dictionary/decks/${id}?mode=${mode}`, { method: 'DELETE' }),
 
     get: async (word: string, language?: string) => request<UserDictItem>(`/api/dictionary/${encodeURIComponent(word)}`, { query: { language }, silentErrors: true }),
-    upsert: async (item: Partial<UserDictItem> & { contextSentence?: string, contextBookId?: number }) =>
+    upsert: async (item: Partial<UserDictItem> & { contextSentence?: string, contextBookId?: number }, options?: { idempotencyKey?: string }) =>
       request<{ success: boolean }>('/api/dictionary', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+        },
         body: JSON.stringify(item),
       }),
     remove: async (word: string, language: string) =>
@@ -641,10 +644,13 @@ export const api = {
       return request<UserDictItem[]>(`/api/dictionary/review?${queryParams.toString()}`)
     },
 
-    submitReview: async (wordId: number, grade: number) =>
+    submitReview: async (wordId: number, grade: number, options?: { idempotencyKey?: string }) =>
       request<{ success: boolean }>('/api/dictionary/review', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+        },
         body: JSON.stringify({ wordId, grade }),
       }),
 
@@ -778,10 +784,13 @@ export const api = {
       chapter?: string | null
       pageNum: number
       analysisData?: LlmAnalysis | null
-    }) =>
+    }, options?: { idempotencyKey?: string }) =>
       request<Highlight>('/api/highlights', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+        },
         body: JSON.stringify(data),
       }),
     update: async (id: number, data: {

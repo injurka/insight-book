@@ -4,6 +4,7 @@ import { highlightService } from '../services/highlight.service'
 import { authPlugin } from '../utils/auth'
 import { cachePlugin } from '../utils/cache'
 import { handleElysiaError } from '../utils/errors'
+import { withIdempotency } from '../utils/idempotency'
 
 export const highlightRouter = new Elysia({ prefix: '/api/highlights' })
   .use(authPlugin)
@@ -19,8 +20,8 @@ export const highlightRouter = new Elysia({ prefix: '/api/highlights' })
       bookId: t.Optional(t.String()),
     })),
   })
-  .post('/', async ({ body, userId }) => {
-    return highlightService.createHighlight(userId, body)
+  .post('/', async ({ body, userId, request }) => {
+    return withIdempotency({ userId, request, method: 'POST', path: '/api/highlights' }, () => highlightService.createHighlight(userId, body))
   }, {
     body: CreateHighlightRequestSchema,
   })

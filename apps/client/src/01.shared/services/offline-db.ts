@@ -194,6 +194,7 @@ export interface OutboxMutationRecord {
   scope: string
   type: OutboxMutationType
   dedupeKey: string
+  idempotencyKey?: string
   payload: OutboxMutationPayload
   status: 'pending' | 'failed'
   attempts: number

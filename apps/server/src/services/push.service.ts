@@ -10,7 +10,7 @@ import { AppError } from '../utils/errors'
 import { parseLlmJson } from '../utils/helpers'
 import { callLlmJsonWithRetry } from '../utils/llm-api'
 import { logger } from '../utils/logger'
-import { assertSafeOutboundUrl } from '../utils/outbound-url'
+import { assertSafeOutboundUrl, createPinnedHttpsAgent, resolveSafeOutboundUrl } from '../utils/outbound-url'
 import { checkTokenLimit } from './limits.service'
 import { trackTokenUsage } from './token.service'
 
@@ -280,13 +280,20 @@ export async function sendDailyMotivations(customMessage?: string) {
       let sentCount = 0
 
       for (const sub of data.web) {
+        let pinnedAgent: ReturnType<typeof createPinnedHttpsAgent> | undefined
+
         try {
-          await assertSafeOutboundUrl(sub.endpoint, { label: 'Web Push endpoint' })
+          const target = await resolveSafeOutboundUrl(sub.endpoint, { label: 'Web Push endpoint' })
+
+          if (target.pinned && target.url.protocol === 'https:') {
+            pinnedAgent = createPinnedHttpsAgent(target)
+          }
+
           const keys = JSON.parse(sub.keys)
           await sendNotification({
             endpoint: sub.endpoint,
             keys,
-          }, payload)
+          }, payload, pinnedAgent ? { agent: pinnedAgent } : undefined)
           sentCount++
         }
         catch (error: unknown) {
@@ -297,6 +304,9 @@ export async function sendDailyMotivations(customMessage?: string) {
           else {
             logger.error(error as Error, `[Push] Error sending to user ${userId}:`)
           }
+        }
+        finally {
+          pinnedAgent?.destroy()
         }
       }
 
