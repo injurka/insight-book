@@ -1,6 +1,6 @@
 * text=auto
 
-* vue eol=lf encoding=UTF-8
+*.vue eol=lf encoding=UTF-8
 *.css eol=lf encoding=UTF-8
 *.html eol=lf encoding=UTF-8
 *.js eol=lf encoding=UTF-8

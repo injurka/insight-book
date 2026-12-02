@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import { rmSync } from 'node:fs'
+
 /**
  * Собирает и упаковывает плагин в ZIP для загрузки в каталог InsightBook.
  *
@@ -8,6 +10,8 @@
  * Или напрямую:
  *   bun run src/index.ts packages/plugin-scroll-study
  */
+
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Z.-]+)?(?:\+[0-9A-Z.-]+)?$/i
 
 const pluginDir = Bun.argv[2]
 
@@ -29,6 +33,7 @@ if (!(await Bun.file(pkgPath).exists())) {
   console.error(`❌ package.json не найден в ${pluginDir}`)
   process.exit(1)
 }
+
 if (!(await Bun.file(manifestPath).exists())) {
   console.error(`❌ manifest.json не найден в ${pluginDir}`)
   process.exit(1)
@@ -37,14 +42,21 @@ if (!(await Bun.file(manifestPath).exists())) {
 const pkg = await Bun.file(pkgPath).json()
 const manifest = await Bun.file(manifestPath).json()
 const pluginId = manifest.id || pkg.name?.split('/').pop() || pluginDir.split('/').pop()!
-const version = manifest.version || pkg.version || '0.0.0'
+const version = String(manifest.version || pkg.version || '0.0.0')
+
+if (!SEMVER_RE.test(version)) {
+  console.error(`❌ Некорректная semver-версия плагина: "${version}"`)
+  process.exit(1)
+}
 
 const zipName = `${pluginId}-v${version}.zip`
 const zipPath = join(pluginDir, zipName)
 
 function sh(cmd: string[], dir: string) {
   const result = Bun.spawnSync({ cmd, cwd: dir, stdout: 'inherit', stderr: 'inherit' })
-  if (result.exitCode !== 0) process.exit(result.exitCode)
+
+  if (result.exitCode !== 0)
+    process.exit(result.exitCode ?? 1)
 }
 
 // 1. Сборка
@@ -55,18 +67,27 @@ if (!(await Bun.file(distManifest).exists())) {
   console.error('❌ manifest.json не найден в dist/ — проверьте скрипт build в package.json')
   process.exit(1)
 }
+
 if (!(await Bun.file(distRemoteEntry).exists())) {
   console.error('❌ remoteEntry.js не найден в dist/ — сборка Module Federation не сработала?')
   process.exit(1)
 }
 
-// 2. Упаковка
+if (!Bun.which('zip')) {
+  console.error('❌ Утилита `zip` не найдена в PATH — установите пакет zip для упаковки плагина.')
+  process.exit(1)
+}
+
+// 2. Удаляем предыдущий архив, чтобы в ZIP не оставались устаревшие чанки
+rmSync(zipPath, { force: true })
+
+// 3. Упаковка с нуля
 console.log(`🗜️  Упаковка ${distDir} → ${zipName}...`)
 sh(['zip', '-r', zipPath, '.'], distDir)
 
 const size = Bun.file(zipPath).size
 const sizeMB = (size / 1024 / 1024).toFixed(2)
 console.log(`\n✅ Плагин упакован: ${zipName} (${sizeMB} MB)`)
-console.log(`   Готов к загрузке через Настройки → Плагины → Загрузить в каталог`)
+console.log('   Готов к загрузке через Настройки → Плагины → Загрузить в каталог')
 
-export { }
+export {}

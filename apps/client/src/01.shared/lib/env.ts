@@ -22,6 +22,14 @@ export const isMobile = typeof navigator !== 'undefined'
 /** Мобильная сборка приложения (APK/iOS через Tauri) */
 export const isMobileApp = isTauri && isMobile
 
+/** Android-сборка приложения (Tauri Android APK) */
+export const isAndroidApp = isTauri
+  && typeof navigator !== 'undefined'
+  && /android/i.test(navigator.userAgent)
+
+/** Десктопная сборка приложения (Windows / Linux / macOS через Tauri) */
+export const isDesktopTauri = isTauri && !isMobile
+
 export const DEFAULT_API_URL = 'https://insight-book-api.limited-dissolve.ru'
 
 function isLocalhost(url?: string | null): boolean {

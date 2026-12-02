@@ -1,0 +1,26 @@
+{
+  "name": "@injurka/insight-book-postcss-hover",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "exports": {
+    ".": "./hover-capability.ts"
+  },
+  "main": "hover-capability.ts",
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "dependencies": {
+    "postcss": "8.5.26",
+    "postcss-selector-parser": "7.1.4"
+  },
+  "devDependencies": {
+    "@injurka/insight-book-eslint-config": "workspace:*",
+    "@types/bun": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  }
+}

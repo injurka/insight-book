@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "@injurkx/insight-book",
+        "title": "InsightBook",
         "width": 800,
         "height": 600,
         "resizable": true,
@@ -21,11 +21,13 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' tauri: http://tauri.localhost https://tauri.localhost; script-src 'self' 'unsafe-inline' https://insight-book-api.limited-dissolve.ru https://*.insight-book.ru https://*.limited-dissolve.ru; style-src 'self' 'unsafe-inline' https://insight-book-api.limited-dissolve.ru https://*.insight-book.ru https://*.limited-dissolve.ru https://cdn.insight-book.ru; img-src 'self' data: blob: asset: https://asset.localhost https://cdn.insight-book.ru https://insight-book-api.limited-dissolve.ru https://*.insight-book.ru https://*.limited-dissolve.ru; media-src 'self' data: blob: https://cdn.insight-book.ru https://insight-book-api.limited-dissolve.ru https://*.insight-book.ru https://*.limited-dissolve.ru; font-src 'self' data: blob: https://cdn.insight-book.ru; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https://insight-book-api.limited-dissolve.ru https://*.insight-book.ru https://*.limited-dissolve.ru https://cdn.insight-book.ru https://api.github.com https://github.com https://*.ingest.sentry.io https://api.iconify.design; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+      "devCsp": "default-src 'self' tauri: http://tauri.localhost https://tauri.localhost http://localhost:* ws://localhost:*; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:*; style-src 'self' 'unsafe-inline' http://localhost:*; img-src 'self' data: blob: asset: https://asset.localhost http://localhost:* https://cdn.insight-book.ru https://*.insight-book.ru https://*.limited-dissolve.ru; media-src 'self' data: blob: http://localhost:* https://cdn.insight-book.ru https://*.insight-book.ru https://*.limited-dissolve.ru; font-src 'self' data: blob: http://localhost:* https://cdn.insight-book.ru; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost http://localhost:* ws://localhost:* https://insight-book-api.limited-dissolve.ru https://*.insight-book.ru https://*.limited-dissolve.ru https://cdn.insight-book.ru https://api.github.com https://github.com https://*.ingest.sentry.io https://api.iconify.design; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     }
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "icon": [
       "icons/32x32.png",
@@ -50,6 +52,12 @@
           "host": "auth"
         }
       ]
+    },
+    "updater": {
+      "endpoints": [
+        "https://github.com/injurka/insight-book/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAwMDAwMDAwMDAwMDAwMDAKUldRQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEK"
     }
   }
 }

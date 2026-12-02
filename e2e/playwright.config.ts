@@ -60,7 +60,7 @@ export default defineConfig({
       env: {
         PORT: String(SERVER_PORT),
         AUTH_MODE: 'multi',
-        JWT_SECRET: 'e2e-test-secret',
+        JWT_SECRET: 'e2e-test-jwt-secret-key-for-playwright-min-32-chars',
         DB_PATH: path.join(E2E_TMP_DIR, 'insight-book.sqlite'),
         CATALOG_DB_PATH: path.join(E2E_TMP_DIR, 'catalog.sqlite'),
         UPLOADS_PATH: path.join(E2E_TMP_DIR, 'uploads'),

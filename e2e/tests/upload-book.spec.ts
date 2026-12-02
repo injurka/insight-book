@@ -13,13 +13,6 @@ import { expect, loginAsAdmin, test } from '../fixtures'
  * Обработка книги на сервере СИНХРОННАЯ (book-upload.service.ts ждёт воркер),
  * поэтому книга готова сразу в ответе POST /api/books/upload — ожидания
  * processStatus 'processing' -> 'ready' не требуется (в схеме БД такого поля нет).
- *
- * ВАЖНО: перед аплоадом обязательно дожидаемся ответа начального
- * GET /api/books (см. openLibrary). В library.store книга из ответа аплоада
- * добавляется через books.value.unshift(), а watch на booksData затем
- * перезаписывает books.value результатом запроса, который был в полёте.
- * Если начальный GET ещё не завершился к моменту аплоада, он перезатирает
- * добавленную книгу — и та пропадает из сетки (гонка в приложении).
  */
 const ASSETS = path.resolve(import.meta.dirname, '../assets')
 
@@ -31,19 +24,10 @@ const FB2_FILE = path.join(ASSETS, 'upload-book-e2e.fb2')
 const FB2_TITLE = 'E2E Upload Autotest FB2'
 const FB2_AUTHOR = 'E2E FB2 Author'
 
-/** GET персонального списка книг (не публичный каталог tab=public, не /api/books/:id). */
-function isPersonalBooksList(url: string, method: string) {
-  const u = new URL(url)
-  return method === 'GET' && u.pathname === '/api/books' && u.searchParams.get('tab') !== 'public'
-}
-
 async function openLibrary(page: Page) {
-  // Регистрируем ожидание ДО логина: запрос улетает сразу после редиректа на '/'
-  const booksLoaded = page.waitForResponse(resp => isPersonalBooksList(resp.url(), resp.request().method()))
   await loginAsAdmin(page)
   await page.waitForURL(url => new URL(url).pathname === '/')
   await expect(page.locator('.library-view')).toBeVisible()
-  await booksLoaded
 }
 
 async function openUploadModal(page: Page) {
@@ -115,14 +99,6 @@ test.describe('добавление книги (upload)', () => {
     expect(body.book.title).toBe(FB2_TITLE)
     expect(body.book.author).toBe(FB2_AUTHOR)
     expect(body.book.totalPages).toBeGreaterThan(0)
-
-    // Клиентская гонка в library.store: книга из ответа аплоада добавляется
-    // через books.value.unshift(), но watch на booksData затем перезаписывает
-    // список результатом GET /api/books, улетевшего ДО аплоада (без новой книги),
-    // и карточка пропадает из сетки до следующего рефетча. Поэтому проверяем
-    // отображение после перезагрузки — книга уже обработана и лежит на сервере.
-    await page.reload()
-    await page.waitForResponse(resp => isPersonalBooksList(resp.url(), resp.request().method()))
 
     const card = bookCard(page, FB2_TITLE)
     await expect(card).toBeVisible()

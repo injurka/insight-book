@@ -5,13 +5,13 @@ pre-commit:
   parallel: true
   commands:
     lint:
-      # Запустится, только если в коммите есть измененные JS/TS файлы
-      glob: "**/*.{js,ts,tsx}"
+      # Запустится, только если в коммите есть измененные JS/TS/Vue файлы
+      glob: "**/*.{js,ts,tsx,vue}"
       run: bun run lint
-      
+
     typecheck:
       # Тайпчек нужен только при изменении исходного кода
-      glob: "**/*.{ts,tsx}"
+      glob: "**/*.{ts,tsx,vue}"
       run: bun run typecheck
 
 post-commit:

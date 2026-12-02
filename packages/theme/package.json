@@ -2,6 +2,7 @@
   "name": "@injurka/insight-book-theme",
   "type": "module",
   "version": "1.0.0",
+  "private": true,
   "exports": {
     "./styles/*": "./styles/*"
   }

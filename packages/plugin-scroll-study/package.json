@@ -2,32 +2,35 @@
   "name": "@injurka/insight-book-plugin-scroll-study",
   "type": "module",
   "version": "1.0.6",
+  "private": true,
   "main": "src/index.ts",
   "scripts": {
     "dev": "vite",
     "build": "vite build && cp manifest.json dist/manifest.json",
     "pack": "bun run --filter @injurka/insight-book-pack-plugin pack $PWD",
     "lint": "eslint .",
-    "lint:fix": "eslint . --fix"
+    "lint:fix": "eslint . --fix",
+    "test": "bun test src"
   },
   "dependencies": {
-    "@iconify/vue": "^5.0.1",
+    "@iconify/vue": "catalog:",
     "@injurka/insight-book-plugin-api": "workspace:*",
-    "pinia": "4.1.0",
+    "pinia": "catalog:",
     "pixi.js": "^8.20.1",
     "simplebar": "^6.3.3",
-    "vue": "3.5.46",
-    "vue-i18n": "^11.4.10",
-    "vue-router": "^5.6.0"
+    "vue": "catalog:",
+    "vue-i18n": "catalog:",
+    "vue-router": "catalog:"
   },
   "devDependencies": {
     "@injurka/insight-book-eslint-config": "workspace:*",
-    "@module-federation/vite": "^1.21.2",
+    "@injurka/insight-book-postcss-hover": "workspace:*",
+    "@module-federation/vite": "catalog:",
     "@pixi/devtools": "^2.0.1",
-    "@vitejs/plugin-vue": "^6.0.8",
-    "eslint": "^10.9.1",
-    "sass": "1.103.1",
-    "vite": "^8.2.2",
+    "@vitejs/plugin-vue": "catalog:",
+    "eslint": "catalog:",
+    "sass": "catalog:",
+    "vite": "catalog:",
     "vite-plugin-top-level-await": "^1.6.0"
   }
 }

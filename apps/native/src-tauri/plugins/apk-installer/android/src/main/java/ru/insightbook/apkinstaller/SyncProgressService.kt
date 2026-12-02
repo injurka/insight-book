@@ -35,13 +35,38 @@ class SyncProgressService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onDestroy() {
-        wakeLock?.let { if (it.isHeld) it.release() }
-
-        if (isForeground)
+    /**
+     * Required on Android 15+ (API 35) for FOREGROUND_SERVICE_TYPE_DATA_SYNC:
+     * gracefully stop the service when the OS dataSync quota expires to avoid RemoteServiceException.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        releaseWakeLock()
+        if (isForeground) {
             stopForeground(STOP_FOREGROUND_REMOVE)
+            isForeground = false
+        }
+        NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
+        stopSelf(startId)
+    }
+
+    override fun onDestroy() {
+        releaseWakeLock()
+
+        if (isForeground) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            isForeground = false
+        }
 
         super.onDestroy()
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.let {
+            if (it.isHeld) {
+                it.release()
+            }
+        }
+        wakeLock = null
     }
 
     private fun showAsForeground(intent: Intent) {
@@ -62,15 +87,14 @@ class SyncProgressService : Service() {
     }
 
     private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true)
-            return
-
-        wakeLock = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "InsightBook:BackgroundGeneration")
-            .apply {
-                setReferenceCounted(false)
-                acquire(6 * 60 * 60 * 1000L)
-            }
+        if (wakeLock == null) {
+            wakeLock = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "InsightBook:BackgroundGeneration")
+                .apply {
+                    setReferenceCounted(false)
+                }
+        }
+        wakeLock?.acquire(WAKELOCK_TIMEOUT_MS)
     }
 
     private fun createNotificationChannel() {
@@ -89,6 +113,7 @@ class SyncProgressService : Service() {
     companion object {
         private const val CHANNEL_ID = "insightbook_sync_progress"
         private const val NOTIFICATION_ID = 4102
+        private const val WAKELOCK_TIMEOUT_MS = 30 * 60 * 1000L
         private const val ACTION_START = "ru.insightbook.apkinstaller.SYNC_START"
         private const val EXTRA_TITLE = "notification_title"
         private const val EXTRA_BODY = "notification_body"

@@ -1,5 +1,5 @@
 import antfu from '@antfu/eslint-config'
-import vueSetupOrder from 'eslint-plugin-vue-setup-order'
+import { vueSetupOrderPlugin } from './vue-setup-order'
 
 export interface InsightBookVueConfigOptions {
   ignores?: string[]
@@ -69,7 +69,7 @@ export function insightBookVueConfig({ ignores = [] }: InsightBookVueConfigOptio
   }, {
     files: ['**/*.vue'],
     plugins: {
-      'vue-setup-order': vueSetupOrder,
+      'vue-setup-order': vueSetupOrderPlugin,
     },
     rules: {
       'vue-setup-order/order': ['error', {

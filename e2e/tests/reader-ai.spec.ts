@@ -66,12 +66,15 @@ test.describe('reader-ai: чтение и ИИ-анализ', () => {
 
   test.beforeEach(async ({ page }) => {
     await mockAnalyzeRoute(page)
-    // Авторизация токеном из beforeAll (UI-логин покрыт в auth.spec.ts;
-    // так избегаем rate-limit 5 req/min на /api/auth/login и флаков long-press формы).
-    // Клиент восстанавливает сессию по insight_token через /api/auth/me (auth.store.syncUser).
-    await page.addInitScript((token) => {
-      localStorage.setItem('insight_token', token)
-    }, adminToken)
+    // Создаём браузерную HttpOnly refresh-сессию через /api/auth/session/upgrade
+    // по Bearer-токену из beforeAll (UI-логин покрыт в auth.spec.ts; так избегаем
+    // rate-limit 5 req/min на /api/auth/login и не полагаемся на localStorage).
+    const upgradeRes = await page.request.post('/api/auth/session/upgrade', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
+    if (!upgradeRes.ok())
+      throw new Error(`E2E session upgrade failed: ${upgradeRes.status()} ${await upgradeRes.text()}`)
+
     await page.goto(`/reader?bookId=${bookId}`)
     // ждём готовности страницы ридера: токенизированные слова
     await expect(page.locator('.reader-content .word').first()).toBeVisible()
@@ -137,16 +140,10 @@ test.describe('reader-ai: чтение и ИИ-анализ', () => {
     await expect(page.locator('.grammar-card .rule-pattern').first()).toHaveText('Past Simple')
     await expect(page.locator('.grammar-card .rule-exp').first()).toContainText('в прошлом')
 
-    // 4. Кнопка-закладка в сайдбаре → QuoteModal → сохранить цитату
+    // 4. Кнопка-закладка в сайдбаре → QuoteModal → сохранить цитату (без заполнения заметки: note: null)
     await page.locator('.sentence-actions .action-btn').nth(1).click()
     const quoteModal = page.locator('.save-quote-content')
     await expect(quoteModal).toBeVisible()
-
-    // NB: сервер валидирует note как Optional(String) и отклоняет null (422),
-    // а клиент при пустой заметке шлёт `note || null` — поэтому в happy-path
-    // заполняем заметку, как это сделал бы пользователь.
-    await quoteModal.getByRole('button', { name: /дополнительные поля/ }).click()
-    await quoteModal.locator('textarea.note-textarea').fill('E2E-заметка к цитате')
 
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
     await expect(quoteModal).toBeHidden()

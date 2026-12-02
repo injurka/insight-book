@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "enables the default permissions",
+  "description": "Minimal production permissions for InsightBook WebView",
   "windows": [
     "main"
   ],
@@ -55,10 +55,24 @@
     {
       "identifier": "opener:allow-open-url",
       "allow": [
-        { "url": "https://insight-book-api.limited-dissolve.ru/*" },
-        { "url": "https://oauth.yandex.ru/authorize?*" },
-        { "url": "https://cdn.insight-book.ru/*" },
-        { "url": "https://github.com/injurka/insight-book/*" }
+        {
+          "url": "https://insight-book-api.limited-dissolve.ru/*"
+        },
+        {
+          "url": "https://*.limited-dissolve.ru/*"
+        },
+        {
+          "url": "https://*.insight-book.ru/*"
+        },
+        {
+          "url": "https://oauth.yandex.ru/authorize?*"
+        },
+        {
+          "url": "https://cdn.insight-book.ru/*"
+        },
+        {
+          "url": "https://github.com/injurka/insight-book/*"
+        }
       ]
     }
   ]

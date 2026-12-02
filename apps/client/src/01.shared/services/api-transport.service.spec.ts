@@ -210,6 +210,29 @@ describe('aPI transport', () => {
     await expect(apiFetch(url)).rejects.toThrow('offline')
   })
 
+  it('uses XMLHttpRequest for upload progress even inside Tauri so book upload progress works', async () => {
+    envState.isTauri = true
+    vi.stubGlobal('XMLHttpRequest', FakeXMLHttpRequest)
+    const { createApiFetch } = await import('./api-transport.service')
+    const apiFetch = createApiFetch()
+
+    const progressEvents: { loaded: number, total: number }[] = []
+    const promise = apiFetch('https://api.example.test/api/books/upload', {
+      method: 'POST',
+      body: 'book-data',
+      onUploadProgress: p => progressEvents.push(p),
+    } as RequestInit)
+
+    expect(tauriFetchMock).not.toHaveBeenCalled()
+    const xhr = FakeXMLHttpRequest.instances[0]
+    xhr.emitUpload('progress', { loaded: 40, total: 100, lengthComputable: true })
+    xhr.emit('load')
+
+    const response = await promise
+    expect(response.status).toBe(200)
+    expect(progressEvents).toEqual([{ loaded: 40, total: 100 }])
+  })
+
   it('enforces timeout even when a caller AbortSignal is provided', async () => {
     vi.useFakeTimers()
 

@@ -181,9 +181,6 @@ function executeTransport(
   timeout: number | undefined,
   onUploadProgress?: (progress: UploadProgress) => void,
 ): Promise<Response> {
-  if (tauriTransport)
-    return tauriTransport(input, requestInit)
-
   if (onUploadProgress) {
     return xhrFetch(
       input,
@@ -192,6 +189,9 @@ function executeTransport(
       onUploadProgress,
     )
   }
+
+  if (tauriTransport)
+    return tauriTransport(input, requestInit)
 
   return globalThis.fetch(input, requestInit)
 }
@@ -203,13 +203,8 @@ function normalizeTransportError(error: unknown, isTimedOut: boolean): unknown {
   return error
 }
 
-function resolveBoundSignal(
-  tauriTransport: FetchTransport | null,
-  onUploadProgress: ((progress: UploadProgress) => void) | undefined,
-  signal: AbortSignal | null | undefined,
-  timeout: number | undefined,
-): BoundRequestSignal {
-  if (!tauriTransport && onUploadProgress)
+function resolveBoundSignal(onUploadProgress: ((progress: UploadProgress) => void) | undefined, signal: AbortSignal | null | undefined, timeout: number | undefined): BoundRequestSignal {
+  if (onUploadProgress)
     return { signal: signal ?? undefined, isTimedOut: () => false, cleanup: () => undefined }
 
   return bindRequestSignal(signal, timeout)
@@ -225,12 +220,7 @@ export function createApiFetch(): typeof globalThis.fetch {
     const { onUploadProgress, timeout, ...standardOptions } = fetchOptions || {}
     const headers = createRequestHeaders(input, init)
 
-    const boundSignal = resolveBoundSignal(
-      tauriTransport,
-      onUploadProgress,
-      standardOptions.signal,
-      timeout,
-    )
+    const boundSignal = resolveBoundSignal(onUploadProgress, standardOptions.signal, timeout)
     const requestInit: RequestInit = boundSignal.signal
       ? { ...standardOptions, headers, signal: boundSignal.signal }
       : { ...standardOptions, headers }

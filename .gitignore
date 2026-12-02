@@ -25,10 +25,15 @@ dist-ssr
 *.venv
 .env
 src_prompt.md
-./db/*
+/db/*
+apps/server/db/*.sqlite*
+docker/db/*.sqlite*
 ORIGINAL_REQUEST.md
 auto-imports.d.ts
 .turbo
+coverage/
+**/coverage/
+**/*.tsbuildinfo
 
 # Playwright e2e
 playwright-report/

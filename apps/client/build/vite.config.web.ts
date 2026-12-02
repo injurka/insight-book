@@ -1,4 +1,5 @@
 import { fileURLToPath, URL } from 'node:url'
+import { hoverCapabilityPostcss } from '@injurka/insight-book-postcss-hover'
 import { federation } from '@module-federation/vite'
 import Vue from '@vitejs/plugin-vue'
 import AutoImport from 'unplugin-auto-import/vite'
@@ -6,7 +7,6 @@ import Icons from 'unplugin-icons/vite'
 import { defineConfig } from 'vite'
 import { compression as Compression } from 'vite-plugin-compression2'
 import { VitePWA } from 'vite-plugin-pwa'
-import { hoverCapabilityPostcss } from '../../../tools/css/hover-capability.ts'
 import packageJson from '../package.json' with { type: 'json' }
 import { autoImportOptionsCfg } from './cfg/auto-import.ts'
 import { iconsCfg } from './cfg/icons.ts'

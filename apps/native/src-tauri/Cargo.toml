@@ -9,11 +9,11 @@ edition = "2021"
 rust-version = "1.77.2"
 
 [profile.release]
-codegen-units = 1 
-lto = true        
-opt-level = "z"   
-panic = "abort"   
-strip = true      
+codegen-units = 1
+lto = true
+opt-level = "z"
+panic = "abort"
+strip = true
 
 [lib]
 name = "app_lib"
@@ -38,6 +38,11 @@ tauri-plugin-opener = "2"
 tauri-plugin-apk-installer = { path = "./plugins/apk-installer" }
 reqwest = { version = "0.12", default-features = false, features = [ "rustls-tls", "stream" ] }
 futures-util = "0.3"
+sha2 = "0.10"
+hex = "0.4"
+url = "2"
 
-[target.'cfg(not(target_os = "android"))'.dependencies]
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 keyring = { version = "3", features = [ "apple-native", "windows-native", "sync-secret-service", "crypto-rust" ] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"

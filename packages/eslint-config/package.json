@@ -9,7 +9,9 @@
   },
   "dependencies": {
     "@antfu/eslint-config": "9.5.1",
-    "eslint-plugin-format": "2.0.1",
-    "eslint-plugin-vue-setup-order": "^1.1.1"
+    "eslint-plugin-format": "2.0.1"
+  },
+  "devDependencies": {
+    "eslint": "catalog:"
   }
 }

@@ -2,7 +2,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { federation } from '@module-federation/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
-import { hoverCapabilityPostcss } from '../../tools/css/hover-capability.ts'
+import { hoverCapabilityPostcss } from '@injurka/insight-book-postcss-hover'
 
 export default defineConfig(({ command }) => ({
   css: { postcss: hoverCapabilityPostcss },

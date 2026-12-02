@@ -1,7 +1,66 @@
-node_modules
-apps/*/node_modules
-packages/*/node_modules
+# Version control & IDE
 .git
+.github
+.gitignore
+.gitattributes
+.vscode
+.idea
+.agents
+.firecrawl
+
+# Dependencies & caches
+node_modules
+**/node_modules
+.turbo
+**/.turbo
+**/*.tsbuildinfo
+
+# Secrets & local environment
 .env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+
+# Databases, uploads & dumps
+db
+apps/server/db
+docker/db
+**/*.sqlite
+**/*.sqlite-*
+uploads
+apps/server/uploads
+docker/uploads
+dumps
+apps/server/dumps
+docker/dumps
+
+# Build outputs & native artifacts
 dist
-build
+**/dist
+dist-tauri
+**/dist-tauri
+**/storybook-static
+apps/native/src-tauri/target
+apps/native/src-tauri/gen
+
+# Test reports, coverage & logs
+coverage
+**/coverage
+playwright-report
+e2e/playwright-report
+test-results
+e2e/test-results
+*.log
+**/*.log
+
+# Standalone tools not part of Docker builds
+tools/manhuagui-parser
+tools/quickshell-bar
+e2e
+
+# Docs & OS junk
+*.md
+!README.md
+.DS_Store
+Thumbs.db

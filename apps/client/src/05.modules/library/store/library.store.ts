@@ -386,8 +386,12 @@ export const useLibraryStore = defineStore('library', () => {
       const ext = file.name.split('.').pop()?.toLowerCase() || 'unknown'
 
       if (book) {
-        books.value = [book, ...books.value]
-        await refetchBooks()
+        const booksKey = scopedQueryKey(queryKeys.books.all)
+        queryCache.cancelQueries({ key: booksKey })
+        const nextBooks = [book, ...books.value.filter(b => b.id !== book.id)]
+        books.value = nextBooks
+        queryCache.setQueryData(booksKey, nextBooks)
+        await queryCache.invalidateQueries({ key: booksKey })
       }
 
       trackEvent('book_uploaded', { format: ext, size_mb: Math.round(file.size / 1048576) })
@@ -407,8 +411,12 @@ export const useLibraryStore = defineStore('library', () => {
     mutation: async (params: { title: string, author: string, language: string }) =>
       repos.book.createCustomManga({ ...params, type: 'manga' }),
     async onSuccess(res, params) {
-      books.value = [res.book, ...books.value]
-      await refetchBooks()
+      const booksKey = scopedQueryKey(queryKeys.books.all)
+      queryCache.cancelQueries({ key: booksKey })
+      const nextBooks = [res.book, ...books.value.filter(b => b.id !== res.book.id)]
+      books.value = nextBooks
+      queryCache.setQueryData(booksKey, nextBooks)
+      await queryCache.invalidateQueries({ key: booksKey })
       trackEvent('custom_manga_created', { language: params.language })
 
       return res.book

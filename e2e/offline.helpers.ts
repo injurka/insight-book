@@ -33,17 +33,23 @@ export interface BookFixture {
 
 /**
  * Загружает минимальный EPUB через API (POST /api/books/upload),
- * используя токен залогиненного в page пользователя.
+ * получая accessToken по HttpOnly refresh-cookie залогиненного пользователя.
  * Возвращает id и title созданной книги.
  */
 export async function uploadEpubViaApi(page: Page, book: BookFixture): Promise<UploadedBook> {
-  const token = await page.evaluate(() => localStorage.getItem('insight_token'))
-  if (!token)
-    throw new Error('Нет токена — сначала выполните loginAsAdmin(page)')
+  const refreshRes = await page.request.post('/api/auth/session/refresh', {
+    data: {},
+  })
+  if (!refreshRes.ok())
+    throw new Error(`Нет активной сессии (${refreshRes.status()}) — сначала выполните loginAsAdmin(page)`)
+
+  const { accessToken } = await refreshRes.json() as { accessToken?: string }
+  if (!accessToken)
+    throw new Error('Сервер не вернул accessToken при refresh')
 
   const buffer = readFileSync(book.fixture)
   const res = await page.request.post('/api/books/upload', {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${accessToken}` },
     multipart: {
       file: {
         name: book.filename,

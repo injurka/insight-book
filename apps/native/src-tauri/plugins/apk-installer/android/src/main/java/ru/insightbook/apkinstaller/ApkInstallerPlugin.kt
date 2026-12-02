@@ -5,6 +5,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -23,6 +25,7 @@ import app.tauri.plugin.Plugin
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -157,13 +160,88 @@ class ApkInstallerPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    private fun extractSigningCertificateDigests(pkgInfo: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = pkgInfo.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.signatures
+        } ?: return emptySet()
+
+        val md = MessageDigest.getInstance("SHA-256")
+        return signatures.map { sig ->
+            md.reset()
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
+    private fun verifyApkSignatureMatchesApp(apk: File): String? {
+        val pm = activity.packageManager
+        val installedInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(
+                activity.packageName,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(activity.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(activity.packageName, PackageManager.GET_SIGNATURES)
+        }
+
+        val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(
+                apk.absolutePath,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNATURES)
+        } ?: return "Downloaded file is not a valid Android APK package"
+
+        if (archiveInfo.packageName != activity.packageName) {
+            return "APK package name mismatch (${archiveInfo.packageName})"
+        }
+
+        val installedDigests = extractSigningCertificateDigests(installedInfo)
+        val archiveDigests = extractSigningCertificateDigests(archiveInfo)
+        if (installedDigests.isEmpty() || archiveDigests.isEmpty()) {
+            return "APK signing certificate could not be verified"
+        }
+
+        if (installedDigests.intersect(archiveDigests).isEmpty()) {
+            return "APK signing certificate does not match installed application"
+        }
+
+        return null
+    }
+
     @Command
     fun installApk(invoke: Invoke) {
         try {
             val path = invoke.getArgs().getString("path")
-            val apk = File(path)
-            if (!apk.isFile) {
-                invoke.reject("Downloaded APK does not exist")
+            val apk = File(path).canonicalFile
+            val expectedDir = File(activity.cacheDir, "updates").canonicalFile
+            val expectedFile = File(expectedDir, "update.apk").canonicalFile
+
+            if (apk != expectedFile || !apk.isFile) {
+                invoke.reject("Invalid APK update path")
+                return
+            }
+
+            val signatureError = verifyApkSignatureMatchesApp(apk)
+            if (signatureError != null) {
+                apk.delete()
+                invoke.reject(signatureError)
                 return
             }
 

@@ -3,8 +3,12 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.client
+      args:
+        APP_VERSION: ${V_CLIENT:-latest}
     image: ${REGISTRY:-docker.io}/injurka/insight-book-client:${V_CLIENT:-latest}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       - VITE_API_URL=${VITE_API_URL:-}
       - VITE_CDN_URL=${VITE_CDN_URL:-}
@@ -25,6 +29,8 @@ services:
       dockerfile: docker/Dockerfile.server
     image: ${REGISTRY:-docker.io}/injurka/insight-book-server:${V_SERVER:-latest}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       - NODE_ENV=${NODE_ENV:-production}
       - PORT=4445
@@ -84,8 +90,12 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.admin
+      args:
+        APP_VERSION: ${V_ADMIN:-latest}
     image: ${REGISTRY:-docker.io}/injurka/insight-book-admin:${V_ADMIN:-latest}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       - VITE_API_URL=${VITE_API_URL:-}
     networks:

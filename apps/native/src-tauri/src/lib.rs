@@ -1,5 +1,118 @@
 use std::fs;
+use std::path::PathBuf;
 use tauri::Manager;
+
+#[cfg(any(target_os = "android", test))]
+const ALLOWED_GITHUB_APK_PREFIX: &str = "/injurka/insight-book/releases/download/";
+#[cfg(target_os = "android")]
+const MAX_APK_SIZE_BYTES: u64 = 250 * 1024 * 1024; // 250 MiB
+#[cfg(target_os = "android")]
+const FIXED_APK_FILENAME: &str = "update.apk";
+#[cfg(target_os = "android")]
+const FIXED_APK_PART_FILENAME: &str = "update.apk.part";
+
+#[cfg(any(target_os = "android", test))]
+fn is_allowed_apk_host(host: &str) -> bool {
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "github.com" | "objects.githubusercontent.com" | "release-assets.githubusercontent.com"
+    )
+}
+
+#[cfg(any(target_os = "android", test))]
+fn has_path_traversal(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    path.split('/').any(|seg| seg == "..")
+        || lower.contains("%2e%2e")
+        || lower.contains('\\')
+        || path.contains('\0')
+}
+
+#[cfg(any(target_os = "android", test))]
+fn validate_apk_download_url(raw_url: &str) -> Result<url::Url, String> {
+    let parsed = url::Url::parse(raw_url.trim())
+        .map_err(|e| format!("Invalid update URL: {e}"))?;
+
+    if parsed.scheme() != "https" {
+        return Err("Update URL must use HTTPS".to_string());
+    }
+
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Update URL must not contain embedded credentials".to_string());
+    }
+
+    if parsed.port().is_some() {
+        return Err("Update URL must use the default HTTPS port".to_string());
+    }
+
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "Update URL is missing a host".to_string())?;
+
+    if !is_allowed_apk_host(host) {
+        return Err(format!("Update host '{host}' is not in the allowlist"));
+    }
+
+    let path = parsed.path();
+    if has_path_traversal(path) {
+        return Err("Update URL path contains forbidden traversal sequences".to_string());
+    }
+
+    if host.eq_ignore_ascii_case("github.com") {
+        if !path.starts_with(ALLOWED_GITHUB_APK_PREFIX) {
+            return Err("GitHub update URL must point to injurka/insight-book releases".to_string());
+        }
+        if !path.to_ascii_lowercase().ends_with(".apk") {
+            return Err("GitHub update asset must be an .apk file".to_string());
+        }
+    }
+
+    Ok(parsed)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn normalize_expected_sha256(raw: Option<String>) -> Result<Option<String>, String> {
+    let Some(value) = raw else {
+        return Ok(None);
+    };
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+
+    let stripped = trimmed
+        .strip_prefix("sha256:")
+        .or_else(|| trimmed.strip_prefix("SHA256:"))
+        .unwrap_or(trimmed)
+        .trim()
+        .to_ascii_lowercase();
+
+    if stripped.len() != 64 || !stripped.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Invalid expected SHA-256 digest format".to_string());
+    }
+
+    Ok(Some(stripped))
+}
+
+#[cfg(any(target_os = "android", test))]
+fn has_zip_magic(bytes: &[u8]) -> bool {
+    bytes.len() >= 4 && &bytes[..4] == b"PK\x03\x04"
+}
+
+#[cfg(target_os = "android")]
+fn resolve_fixed_apk_paths(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    let cache_dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| format!("Failed to resolve app cache directory: {e}"))?;
+    let updates_dir = cache_dir.join("updates");
+    fs::create_dir_all(&updates_dir)
+        .map_err(|e| format!("Failed to create updates directory: {e}"))?;
+    Ok((
+        updates_dir.join(FIXED_APK_PART_FILENAME),
+        updates_dir.join(FIXED_APK_FILENAME),
+    ))
+}
 
 #[tauri::command]
 fn is_hyprland() -> bool {
@@ -104,6 +217,7 @@ fn stop_sync_progress_notification(
     }
 }
 
+#[cfg(target_os = "android")]
 #[derive(Clone, serde::Serialize)]
 struct DownloadProgressPayload {
     downloaded: u64,
@@ -117,110 +231,193 @@ struct DownloadProgressPayload {
 async fn download_app_update(
     app: tauri::AppHandle,
     url: String,
-    filename: Option<String>,
+    expected_sha256: Option<String>,
 ) -> Result<String, String> {
-    use futures_util::StreamExt;
-    use std::io::Write;
-    use tauri::Emitter;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, url, expected_sha256);
+        Err("In-app APK updates are only supported on Android; use the Desktop updater instead."
+            .to_string())
+    }
 
-    let target_dir = app
-        .path()
-        .app_cache_dir()
-        .or_else(|_| app.path().app_local_data_dir())
-        .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "android")]
+    {
+        use futures_util::StreamExt;
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+        use tauri::Emitter;
 
-    let updates_dir = target_dir.join("updates");
-    fs::create_dir_all(&updates_dir).map_err(|e| e.to_string())?;
+        let validated_url = validate_apk_download_url(&url)?;
+        let expected_digest = normalize_expected_sha256(expected_sha256)?;
+        let (part_path, dest_path) = resolve_fixed_apk_paths(&app)?;
 
-    let file_name = filename.unwrap_or_else(|| "update.apk".to_string());
-    let dest_path = updates_dir.join(&file_name);
-
-    let client = reqwest::Client::new();
-    let response = client
-        .get(&url)
-        .header(reqwest::header::USER_AGENT, "InsightBook-App")
-        .send()
-        .await
-        .map_err(|e| format!("Network error: {e}"))?
-        .error_for_status()
-        .map_err(|e| format!("Status error: {e}"))?;
-
-    let total_size = response.content_length();
-    let mut downloaded: u64 = 0;
-
-    let mut file = fs::File::create(&dest_path).map_err(|e| e.to_string())?;
-    let mut stream = response.bytes_stream();
-
-    let _ = app.emit(
-        "app-update://progress",
-        DownloadProgressPayload {
-            downloaded: 0,
-            total: total_size,
-            percentage: 0.0,
-            done: false,
-            path: None,
-        },
-    );
-
-    while let Some(chunk_result) = stream.next().await {
-        let chunk = chunk_result.map_err(|e| format!("Error downloading chunk: {e}"))?;
-        file.write_all(&chunk).map_err(|e| e.to_string())?;
-        downloaded += chunk.len() as u64;
-
-        let percentage = match total_size {
-            Some(total) if total > 0 => {
-                ((downloaded as f64 / total as f64) * 100.0) as f32
+        let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("Too many redirects while downloading APK");
             }
-            _ => 0.0,
-        };
+            let next_url = attempt.url();
+            let host = next_url.host_str().unwrap_or("");
+            if next_url.scheme() != "https"
+                || !is_allowed_apk_host(host)
+                || !next_url.username().is_empty()
+                || next_url.password().is_some()
+                || next_url.port().is_some()
+                || has_path_traversal(next_url.path())
+            {
+                return attempt.error("Blocked redirect to untrusted update host");
+            }
+            attempt.follow()
+        });
+
+        let client = reqwest::Client::builder()
+            .redirect(redirect_policy)
+            .build()
+            .map_err(|e| format!("HTTP client error: {e}"))?;
+
+        let response = client
+            .get(validated_url)
+            .header(reqwest::header::USER_AGENT, "InsightBook-App")
+            .send()
+            .await
+            .map_err(|e| format!("Network error: {e}"))?
+            .error_for_status()
+            .map_err(|e| format!("Status error: {e}"))?;
+
+        let total_size = response.content_length();
+        if let Some(total) = total_size {
+            if total > MAX_APK_SIZE_BYTES {
+                return Err(format!("APK exceeds maximum allowed size ({MAX_APK_SIZE_BYTES} bytes)"));
+            }
+        }
+
+        let _ = fs::remove_file(&part_path);
+        let mut file = fs::File::create(&part_path).map_err(|e| e.to_string())?;
+        let mut stream = response.bytes_stream();
+        let mut hasher = Sha256::new();
+        let mut magic_buf = Vec::with_capacity(4);
+        let mut downloaded: u64 = 0;
+
+        let _ = app.emit(
+            "app-update://progress",
+            DownloadProgressPayload {
+                downloaded: 0,
+                total: total_size,
+                percentage: 0.0,
+                done: false,
+                path: None,
+            },
+        );
+
+        while let Some(chunk_result) = stream.next().await {
+            let chunk = match chunk_result {
+                Ok(c) => c,
+                Err(e) => {
+                    let _ = fs::remove_file(&part_path);
+                    return Err(format!("Error downloading chunk: {e}"));
+                }
+            };
+
+            downloaded = downloaded.saturating_add(chunk.len() as u64);
+            if downloaded > MAX_APK_SIZE_BYTES {
+                let _ = fs::remove_file(&part_path);
+                return Err(format!("APK exceeded maximum allowed size ({MAX_APK_SIZE_BYTES} bytes)"));
+            }
+
+            if magic_buf.len() < 4 {
+                let needed = 4 - magic_buf.len();
+                let take = needed.min(chunk.len());
+                magic_buf.extend_from_slice(&chunk[..take]);
+            }
+
+            hasher.update(&chunk);
+            if let Err(e) = file.write_all(&chunk) {
+                let _ = fs::remove_file(&part_path);
+                return Err(e.to_string());
+            }
+
+            let percentage = match total_size {
+                Some(total) if total > 0 => ((downloaded as f64 / total as f64) * 100.0) as f32,
+                _ => 0.0,
+            };
+
+            let _ = app.emit(
+                "app-update://progress",
+                DownloadProgressPayload {
+                    downloaded,
+                    total: total_size,
+                    percentage,
+                    done: false,
+                    path: None,
+                },
+            );
+        }
+
+        if let Err(e) = file.flush() {
+            let _ = fs::remove_file(&part_path);
+            return Err(e.to_string());
+        }
+        drop(file);
+
+        if !has_zip_magic(&magic_buf) {
+            let _ = fs::remove_file(&part_path);
+            return Err("Downloaded file is not a valid APK archive".to_string());
+        }
+
+        let actual_digest = hex::encode(hasher.finalize());
+        if let Some(expected) = expected_digest {
+            if actual_digest != expected {
+                let _ = fs::remove_file(&part_path);
+                return Err(format!(
+                    "APK SHA-256 verification failed (expected {expected}, got {actual_digest})"
+                ));
+            }
+        }
+
+        if let Err(e) = fs::rename(&part_path, &dest_path) {
+            let _ = fs::remove_file(&part_path);
+            return Err(format!("Failed to finalize APK file: {e}"));
+        }
+
+        let final_path = dest_path.display().to_string();
 
         let _ = app.emit(
             "app-update://progress",
             DownloadProgressPayload {
                 downloaded,
                 total: total_size,
-                percentage,
-                done: false,
-                path: None,
+                percentage: 100.0,
+                done: true,
+                path: Some(final_path.clone()),
             },
         );
+
+        Ok(final_path)
     }
-
-    file.flush().map_err(|e| e.to_string())?;
-
-    let final_path = dest_path.display().to_string();
-
-    let _ = app.emit(
-        "app-update://progress",
-        DownloadProgressPayload {
-            downloaded,
-            total: total_size,
-            percentage: 100.0,
-            done: true,
-            path: Some(final_path.clone()),
-        },
-    );
-
-    Ok(final_path)
 }
 
 #[tauri::command]
-async fn open_downloaded_apk(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    #[cfg(mobile)]
+async fn open_downloaded_apk(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
     {
         use tauri_plugin_apk_installer::{ApkInstallerExt, InstallApkPayload};
+
+        let (_part_path, dest_path) = resolve_fixed_apk_paths(&app)?;
+        if !dest_path.is_file() {
+            return Err("No verified APK update is ready to install".to_string());
+        }
+
         app.apk_installer()
-            .install_apk(InstallApkPayload { path })
+            .install_apk(InstallApkPayload {
+                path: dest_path.display().to_string(),
+            })
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
 
-    #[cfg(desktop)]
+    #[cfg(not(target_os = "android"))]
     {
-        use tauri_plugin_opener::OpenerExt;
-        app.opener()
-            .open_path(path, None::<&str>)
-            .map_err(|e| e.to_string())
+        let _ = app;
+        Err("APK installation is only supported on Android.".to_string())
     }
 }
 
@@ -278,8 +475,8 @@ fn set_screen_orientation(app: tauri::AppHandle, mode: Option<String>) -> Result
 const KEYRING_SERVICE: &str = "ru.insightbook.app";
 const KEYRING_REFRESH_ACCOUNT: &str = "refresh_token";
 
-#[cfg(not(target_os = "android"))]
-fn fallback_secret_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn fallback_secret_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_local_data_dir()
@@ -288,7 +485,7 @@ fn fallback_secret_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, St
     Ok(dir.join(".auth_refresh_secret"))
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn write_restricted_file(path: &std::path::Path, content: &str) -> Result<(), String> {
     fs::write(path, content).map_err(|e| format!("Failed writing fallback secret: {e}"))?;
     #[cfg(unix)]
@@ -317,7 +514,7 @@ fn auth_store_refresh_token(app: tauri::AppHandle, token: String) -> Result<(), 
             .map_err(|e| e.to_string())
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         match keyring::Entry::new(KEYRING_SERVICE, KEYRING_REFRESH_ACCOUNT)
             .and_then(|entry| entry.set_password(&token))
@@ -349,7 +546,7 @@ fn auth_load_refresh_token(app: tauri::AppHandle) -> Result<Option<String>, Stri
             .map_err(|e| e.to_string())
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         match keyring::Entry::new(KEYRING_SERVICE, KEYRING_REFRESH_ACCOUNT)
             .and_then(|entry| entry.get_password())
@@ -396,7 +593,7 @@ fn auth_clear_refresh_token(app: tauri::AppHandle) -> Result<(), String> {
             .map_err(|e| e.to_string())
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_REFRESH_ACCOUNT) {
             let _ = entry.delete_credential();
@@ -410,11 +607,18 @@ fn auth_clear_refresh_token(app: tauri::AppHandle) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_apk_installer::init())
+        .plugin(tauri_plugin_apk_installer::init());
+
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+
+    builder
         .invoke_handler(tauri::generate_handler![
             is_hyprland,
             request_sync_notification_permission,
@@ -442,4 +646,49 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_official_github_apk_urls() {
+        let valid = "https://github.com/injurka/insight-book/releases/download/v3.41.5/insight-book-v3.41.5.apk";
+        assert!(validate_apk_download_url(valid).is_ok());
+
+        let redirect_cdn = "https://objects.githubusercontent.com/github-production-release-asset-2e65be/12345/release.apk?X-Amz-Signature=abc";
+        assert!(validate_apk_download_url(redirect_cdn).is_ok());
+    }
+
+    #[test]
+    fn rejects_untrusted_or_insecure_apk_urls() {
+        assert!(validate_apk_download_url("http://github.com/injurka/insight-book/releases/download/v1/app.apk").is_err());
+        assert!(validate_apk_download_url("https://evil.example.com/update.apk").is_err());
+        assert!(validate_apk_download_url("https://github.com/other-user/insight-book/releases/download/v1/app.apk").is_err());
+        assert!(validate_apk_download_url("https://github.com/injurka/insight-book/releases/download/v1/payload.exe").is_err());
+        assert!(validate_apk_download_url("https://github.com/injurka/insight-book/releases/download/v1/../../evil.apk").is_err());
+        assert!(validate_apk_download_url("https://user:pass@github.com/injurka/insight-book/releases/download/v1/app.apk").is_err());
+        assert!(validate_apk_download_url("https://github.com:8443/injurka/insight-book/releases/download/v1/app.apk").is_err());
+    }
+
+    #[test]
+    fn validates_expected_sha256_digests() {
+        let valid_hex = "a".repeat(64);
+        assert_eq!(normalize_expected_sha256(None).unwrap(), None);
+        assert_eq!(normalize_expected_sha256(Some("  ".into())).unwrap(), None);
+        assert_eq!(
+            normalize_expected_sha256(Some(format!("sha256:{}", valid_hex.to_uppercase()))).unwrap(),
+            Some(valid_hex.clone())
+        );
+        assert!(normalize_expected_sha256(Some("not-hex".into())).is_err());
+        assert!(normalize_expected_sha256(Some("a".repeat(63))).is_err());
+    }
+
+    #[test]
+    fn verifies_apk_zip_magic_bytes() {
+        assert!(has_zip_magic(b"PK\x03\x04rest"));
+        assert!(!has_zip_magic(b"MZ\x90\x00"));
+        assert!(!has_zip_magic(b"PK"));
+    }
 }

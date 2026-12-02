@@ -2,6 +2,7 @@
   "name": "@injurka/insight-book-plugin-chinese-analyzer",
   "type": "module",
   "version": "1.0.0",
+  "private": true,
   "main": "src/index.ts",
   "scripts": {
     "dev": "vite",
@@ -11,21 +12,22 @@
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {
-    "@iconify/vue": "^5.0.1",
+    "@iconify/vue": "catalog:",
     "@injurka/insight-book-analyzer-core": "workspace:*",
     "@injurka/insight-book-plugin-api": "workspace:*",
     "hanzi-writer": "^3.7.3",
-    "pinia": "4.1.0",
-    "vue": "3.5.46",
-    "vue-i18n": "^11.4.10",
-    "vue-router": "^5.6.0"
+    "pinia": "catalog:",
+    "vue": "catalog:",
+    "vue-i18n": "catalog:",
+    "vue-router": "catalog:"
   },
   "devDependencies": {
     "@injurka/insight-book-eslint-config": "workspace:*",
-    "@module-federation/vite": "^1.21.2",
-    "@vitejs/plugin-vue": "^6.0.8",
-    "eslint": "^10.9.1",
-    "sass": "1.103.1",
-    "vite": "^8.2.2"
+    "@injurka/insight-book-postcss-hover": "workspace:*",
+    "@module-federation/vite": "catalog:",
+    "@vitejs/plugin-vue": "catalog:",
+    "eslint": "catalog:",
+    "sass": "catalog:",
+    "vite": "catalog:"
   }
 }
