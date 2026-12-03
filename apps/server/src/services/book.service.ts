@@ -141,13 +141,13 @@ export class BookService {
         }
       : null
 
-    const counts = await this.bookRepo.getBookAnalysesCounts(id, targetLang)
-    let analysesCount = (counts.sentencesCountRes?.count || 0) + (counts.wordsCountRes?.count || 0)
-
-    if (book.type === 'manga') {
-      const analyzedPagesRes = await this.bookRepo.getMangaPagesCount(id)
-      analysesCount = analyzedPagesRes?.count || 0
-    }
+    const [counts, analyzedPagesRes] = await Promise.all([
+      this.bookRepo.getBookAnalysesCounts(id, targetLang),
+      book.type === 'manga' ? this.bookRepo.getMangaPagesCount(id) : this.bookRepo.getTokenizedPagesCount(id),
+    ])
+    const analyzedPages = analyzedPagesRes?.count ?? 0
+    const cachedSentences = counts.sentencesCountRes?.count ?? 0
+    const cachedWords = counts.wordsCountRes?.count ?? 0
 
     return {
       ...bookData,
@@ -157,9 +157,10 @@ export class BookService {
       collection: progress?.collection ?? null,
       toc: book.toc ? JSON.parse(book.toc) : [],
       stats: statsResult,
-      analysesCount,
-      cachedSentences: counts.sentencesCountRes?.count || 0,
-      cachedWords: counts.wordsCountRes?.count || 0,
+      analysesCount: book.type === 'manga' ? analyzedPages : cachedSentences + cachedWords,
+      analyzedPages,
+      cachedSentences,
+      cachedWords,
       cachedTts: counts.ttsCountRes?.count || 0,
     }
   }

@@ -201,7 +201,7 @@ describe('renewable client sessions (RAM accessToken + HttpOnly cookie / Native 
     configureNativeKeyring({ store: storeSpy, load: loadSpy, clear: clearSpy })
 
     // 1. Store on login
-    acceptAuthSession(pair, undefined, { native: true, broadcast: false })
+    await acceptAuthSession(pair, undefined, { native: true, broadcast: false })
     expect(storeSpy).toHaveBeenCalledWith(pair.refreshToken)
     expect(keyringSecret).toBe(pair.refreshToken)
     assertNoTokensInLocalStorage()
@@ -240,5 +240,74 @@ describe('renewable client sessions (RAM accessToken + HttpOnly cookie / Native 
     expect(clearSpy).toHaveBeenCalled()
     expect(keyringSecret).toBeNull()
     expect(getToken()).toBeNull()
+  })
+
+  it('finishes native login only after the keyring confirms the write', async () => {
+    const saved = deferred<void>()
+    const store = vi.fn(() => saved.promise)
+    configureNativeKeyring({ store, load: async () => null, clear: async () => {} })
+
+    const completed = vi.fn()
+    const login = acceptAuthSession(pair, undefined, { native: true }).then(completed)
+    await vi.waitFor(() => expect(store).toHaveBeenCalledOnce())
+    expect(completed).not.toHaveBeenCalled()
+
+    saved.resolve()
+    await login
+    expect(completed).toHaveBeenCalledOnce()
+  })
+
+  it('clears a native session when logout overlaps a pending keyring write', async () => {
+    const write = deferred<void>()
+    let stored: string | null = null
+    const store = vi.fn(async (token: string) => {
+      await write.promise
+      stored = token
+    })
+    configureNativeKeyring({
+      store,
+      load: async () => stored,
+      clear: async () => { stored = null },
+    })
+    const manager = new AuthSessionManager(async () => reply({ success: true }), base, { native: true })
+
+    const login = acceptAuthSession(pair, undefined, { native: true })
+    const cancelledLogin = expect(login).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => expect(store).toHaveBeenCalledOnce())
+    const logout = manager.logout()
+    write.resolve()
+
+    await cancelledLogin
+    await logout
+    expect(stored).toBeNull()
+    expect(getToken()).toBeNull()
+  })
+
+  it('holds startup requests until native restore has refreshed and saved the session', async () => {
+    const refresh = deferred<Response>()
+    const saved = deferred<void>()
+    const store = vi.fn(() => saved.promise)
+    configureNativeKeyring({ store, load: async () => pair.refreshToken, clear: async () => {} })
+    const transport = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/refresh'))
+        return refresh.promise
+
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-2')
+
+      return reply({ success: true })
+    })
+    const manager = new AuthSessionManager(transport, base, { native: true })
+    const restoring = manager.restoreSession()
+    const request = manager.wrap(getToken)(`${base}/api/books`)
+
+    await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(1))
+    expect(String(transport.mock.calls[0]?.[0])).toBe(`${base}/api/auth/session/refresh`)
+    refresh.resolve(reply(next))
+    await vi.waitFor(() => expect(store).toHaveBeenCalledWith(next.refreshToken))
+    expect(transport).toHaveBeenCalledTimes(1)
+
+    saved.resolve()
+    await expect(restoring).resolves.toBe(true)
+    await expect(request).resolves.toMatchObject({ status: 200 })
   })
 })

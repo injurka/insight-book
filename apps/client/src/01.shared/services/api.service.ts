@@ -183,7 +183,7 @@ export const request = ofetch.create({
     if (!options?.silentErrors) {
       providers.onError(errMessage)
 
-      if (response?.status === 401 && !/^.*\/api\/auth\/(?:session\/|login|register|send-code|status|yandex)/.test(String(failedRequest)))
+      if (response?.status === 401 && (!isTauri || providers.getToken()) && !/^.*\/api\/auth\/(?:session\/|login|register|send-code|status|yandex)/.test(String(failedRequest)))
         providers.onUnauthorized()
     }
 

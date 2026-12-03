@@ -60,7 +60,7 @@ describe('authentication repository', () => {
     const result = await repository.oauthStatus('test-session', { signal: controller.signal })
     expect(mocks.oauthStatus).toHaveBeenCalledWith('test-session', { signal: controller.signal })
     expect(getAccessToken()).toBeNull()
-    repository.acceptOAuthSession(result)
+    await repository.acceptOAuthSession(result)
     expect(getAccessToken()).toBe(pair.accessToken)
     expect(localStorage.getItem('insight_token')).toBeNull()
   })

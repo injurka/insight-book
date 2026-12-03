@@ -307,7 +307,10 @@ class ApkInstallerPlugin(private val activity: Activity) : Plugin(activity) {
             val ciphertext = cipher.doFinal(value.toByteArray(StandardCharsets.UTF_8))
             val encoded = "${Base64.encodeToString(iv, Base64.NO_WRAP)}:${Base64.encodeToString(ciphertext, Base64.NO_WRAP)}"
 
-            securePrefs().edit().putString(key, encoded).apply()
+            if (!securePrefs().edit().putString(key, encoded).commit()) {
+                invoke.reject("Could not persist secure secret")
+                return
+            }
             invoke.resolveObject(true)
         } catch (e: Exception) {
             invoke.reject("Failed to store secure secret: ${e.message}")
@@ -365,8 +368,9 @@ class ApkInstallerPlugin(private val activity: Activity) : Plugin(activity) {
     fun clearSecureSecret(invoke: Invoke) {
         try {
             val key = invoke.getArgs().getString("key")
-            if (!key.isNullOrBlank()) {
-                securePrefs().edit().remove(key).apply()
+            if (!key.isNullOrBlank() && !securePrefs().edit().remove(key).commit()) {
+                invoke.reject("Could not remove secure secret")
+                return
             }
             invoke.resolveObject(true)
         } catch (e: Exception) {

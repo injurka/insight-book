@@ -159,6 +159,14 @@ export class BookRepository implements IBookRepository {
       .get()
   }
 
+  async getTokenizedPagesCount(id: number) {
+    return db.select({ count: sql<number>`count(*)` })
+      .from(schema.nlpCache)
+      .innerJoin(schema.bookPages, and(eq(schema.bookPages.bookId, schema.nlpCache.bookId), eq(schema.bookPages.pageNum, schema.nlpCache.pageNum)))
+      .where(eq(schema.nlpCache.bookId, id))
+      .get()
+  }
+
   async findFirstBook(id: number, database: DatabaseExecutor = db) {
     return database.query.books.findFirst({ where: eq(schema.books.id, id) })
   }

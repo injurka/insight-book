@@ -77,6 +77,7 @@ export interface Book {
   textDirection?: string | null
   progressUpdatedAt?: string | null
   analysesCount?: number
+  analyzedPages?: number
   cachedSentences?: number
   cachedWords?: number
   cachedTts?: number

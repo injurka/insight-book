@@ -248,7 +248,7 @@ async function finishNativeOAuth(attempt: NativeOAuthAttempt, url?: string) {
       throw new Error(t(oauthErrorKey(data.error)))
 
     isOAuthWaiting.value = false
-    repos.auth.acceptOAuthSession(data, snapshot)
+    await repos.auth.acceptOAuthSession(data, snapshot)
 
     await refreshAuthenticatedUser()
     trackEvent('login_success')

@@ -31,19 +31,33 @@ const defaultAdapter: NativeKeyringAdapter = {
 }
 
 let activeAdapter: NativeKeyringAdapter = defaultAdapter
+let pendingWrite = Promise.resolve()
+
+function writeSecret(write: () => Promise<void>): Promise<void> {
+  const result = pendingWrite.then(write)
+  pendingWrite = result.catch(() => {})
+
+  return result
+}
 
 export function configureNativeKeyring(adapter: NativeKeyringAdapter | null): void {
   activeAdapter = adapter ?? defaultAdapter
 }
 
 export function storeNativeRefreshToken(refreshToken: string): Promise<void> {
-  return activeAdapter.store(refreshToken)
+  const adapter = activeAdapter
+
+  return writeSecret(() => adapter.store(refreshToken))
 }
 
 export function loadNativeRefreshToken(): Promise<string | null> {
-  return activeAdapter.load()
+  const adapter = activeAdapter
+
+  return pendingWrite.then(() => adapter.load())
 }
 
 export function clearNativeRefreshToken(): Promise<void> {
-  return activeAdapter.clear()
+  const adapter = activeAdapter
+
+  return writeSecret(() => adapter.clear())
 }

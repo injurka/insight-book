@@ -49,7 +49,7 @@ onMounted(async () => {
       return
     }
 
-    repos.auth.acceptOAuthSession(result, snapshot)
+    await repos.auth.acceptOAuthSession(result, snapshot)
     await authStore.checkAuth()
 
     if (!authStore.user) {

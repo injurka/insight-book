@@ -100,6 +100,7 @@ export const BookSchema = z.object({
   textDirection: z.string().nullish(),
   progressUpdatedAt: z.string().nullish(),
   analysesCount: z.number().optional(),
+  analyzedPages: z.number().optional(),
   cachedSentences: z.number().optional(),
   cachedWords: z.number().optional(),
   cachedTts: z.number().optional(),

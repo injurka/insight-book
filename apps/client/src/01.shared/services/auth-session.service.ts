@@ -137,18 +137,17 @@ export function expireMemorySessionForTests(): void {
     memorySession = { ...memorySession, expiresAt: 0 }
 }
 
-export function clearAuthSession(options?: { broadcast?: boolean, clearNative?: boolean }): void {
+export function clearAuthSession(options?: { broadcast?: boolean, clearNative?: boolean }): Promise<void> | undefined {
   ++sessionRevision
   memorySession = null
   setAuthHint(false)
 
-  if (options?.clearNative === true || (options?.clearNative !== false && isTauri)) {
-    void clearNativeRefreshToken().catch(() => {})
-  }
-
   if (options?.broadcast !== false) {
     notifyOtherTabs('logout')
   }
+
+  if (options?.clearNative === true || (options?.clearNative !== false && isTauri))
+    return clearNativeRefreshToken().catch(() => {})
 }
 
 function buildMemorySession(
@@ -175,15 +174,6 @@ function buildMemorySession(
   }
 }
 
-function persistNativeRefreshToken(nativeMode: boolean, refreshToken?: string): void {
-  if (!nativeMode || !refreshToken)
-    return
-
-  void storeNativeRefreshToken(refreshToken).catch((err) => {
-    console.warn('[AuthSession] Failed to persist refresh token to native keyring:', err)
-  })
-}
-
 function resolveSessionId(id: string | undefined, isRenewable: boolean, accessToken: string): string {
   if (id)
     return id
@@ -191,7 +181,25 @@ function resolveSessionId(id: string | undefined, isRenewable: boolean, accessTo
   return isRenewable ? crypto.randomUUID() : accessToken
 }
 
-export function acceptAuthSession(value: { token?: string, accessToken?: string, refreshToken?: string, expiresIn?: number }, id?: string, options?: { broadcast?: boolean, native?: boolean }): void {
+async function persistNativeSession(session: MemorySession): Promise<void> {
+  try {
+    if (!session.refreshToken)
+      throw new Error('Missing native refresh token')
+
+    await storeNativeRefreshToken(session.refreshToken)
+  }
+  catch (error) {
+    if (memorySession === session)
+      await clearAuthSession({ broadcast: false, clearNative: true })
+
+    throw new Error('Could not save the native session', { cause: error })
+  }
+
+  if (memorySession !== session)
+    throw cancelled()
+}
+
+export async function acceptAuthSession(value: { token?: string, accessToken?: string, refreshToken?: string, expiresIn?: number }, id?: string, options?: { broadcast?: boolean, native?: boolean }): Promise<void> {
   const accessToken = value.accessToken || value.token
 
   if (!accessToken)
@@ -205,23 +213,25 @@ export function acceptAuthSession(value: { token?: string, accessToken?: string,
   const sameSession = authSessionIdentity() === sessionId
   const nativeMode = options?.native ?? isTauri
 
-  memorySession = buildMemorySession(
+  const session = buildMemorySession(
     accessToken,
     parsed,
     sessionId,
     nativeMode,
   )
-  persistNativeRefreshToken(nativeMode, memorySession.refreshToken)
 
+  memorySession = session
   setAuthHint(true)
 
-  if (sameSession)
-    return
+  if (!sameSession) {
+    ++sessionRevision
 
-  ++sessionRevision
+    if (options?.broadcast !== false)
+      notifyOtherTabs('login')
+  }
 
-  if (options?.broadcast !== false)
-    notifyOtherTabs('login')
+  if (nativeMode)
+    await persistNativeSession(session)
 }
 
 function cancelled(): Error {
@@ -288,14 +298,22 @@ export class AuthSessionManager {
       ...(this.native ? { 'X-Auth-Transport': 'native' } : {}),
     }
 
-    return this.transport(`${this.baseUrl}/api/auth/session/${path}`, {
-      method: 'POST',
-      headers,
-      body: body ? JSON.stringify(body) : '{}',
-      credentials: this.native ? undefined : 'include',
-      signal: AbortSignal.timeout(20_000),
-      cache: 'no-store',
-    })
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(new DOMException('Session request timed out', 'TimeoutError')), 20_000)
+
+    try {
+      return await this.transport(`${this.baseUrl}/api/auth/session/${path}`, {
+        method: 'POST',
+        headers,
+        body: body ? JSON.stringify(body) : '{}',
+        credentials: this.native ? undefined : 'include',
+        signal: controller.signal,
+        cache: 'no-store',
+      })
+    }
+    finally {
+      clearTimeout(timeout)
+    }
   }
 
   private async runRestoreSession(force?: boolean): Promise<boolean> {
@@ -303,7 +321,14 @@ export class AuthSessionManager {
       return true
 
     if (this.native) {
-      const storedRefresh = await loadNativeRefreshToken().catch(() => null)
+      const snapshot = authSessionSnapshot()
+      const storedRefresh = await loadNativeRefreshToken().catch(() => undefined)
+
+      if (authSessionSnapshot() !== snapshot)
+        return Boolean(memorySession?.accessToken)
+
+      if (storedRefresh === null)
+        setAuthHint(false)
 
       return storedRefresh ? this.exchangeRefreshToken(storedRefresh) : false
     }
@@ -352,7 +377,10 @@ export class AuthSessionManager {
         return Boolean(memorySession?.accessToken)
       }
 
-      acceptAuthSession(pair, undefined, { broadcast: false, native: this.native })
+      await acceptAuthSession(pair, undefined, { broadcast: false, native: this.native }).catch((error: unknown) => {
+        this.revokeDiscardedPair(pair)
+        throw error
+      })
 
       return true
     }
@@ -365,7 +393,7 @@ export class AuthSessionManager {
     const refreshToken = memorySession?.refreshToken
       ?? (this.native ? await loadNativeRefreshToken().catch(() => null) : null)
 
-    clearAuthSession({ broadcast: true, clearNative: this.native })
+    await clearAuthSession({ broadcast: true, clearNative: this.native })
 
     if (this.native) {
       if (!refreshToken)
@@ -422,7 +450,10 @@ export class AuthSessionManager {
       throw cancelled()
     }
 
-    acceptAuthSession(pair, identity, { broadcast: false, native: this.native })
+    await acceptAuthSession(pair, identity, { broadcast: false, native: this.native }).catch((error: unknown) => {
+      this.revokeDiscardedPair(pair)
+      throw error
+    })
   }
 
   private revokeDiscardedPair(pair: AuthSessionDomain): void {
@@ -487,6 +518,9 @@ export class AuthSessionManager {
   }
 
   private async authenticatedRequest(input: RequestInfo | URL, init: RequestInit | undefined, getToken: () => string | null): Promise<Response> {
+    if (this.native && this.restorePending)
+      await this.restorePending
+
     const identity = authSessionIdentity()
 
     if (identity)

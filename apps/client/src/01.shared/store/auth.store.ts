@@ -310,9 +310,14 @@ export const useAuthStore = defineStore('auth', () => {
     const hasSameToken = () => authSessionIdentity() === identity && revision === authRefreshRevision
 
     if (!token && cachedMode === 'multi') {
-      isSingleMode.value = false
-      user.value = null
-      setAuthQueryScope(null)
+      if (isTauri) {
+        loadCachedUserSession()
+      }
+      else {
+        isSingleMode.value = false
+        user.value = null
+        setAuthQueryScope(null)
+      }
 
       return
     }

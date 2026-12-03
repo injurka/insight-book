@@ -20,7 +20,7 @@ import {
 export interface IAuthRepository {
   logout: () => Promise<void>
   restoreSession?: (options?: { force?: boolean }) => Promise<boolean>
-  acceptOAuthSession: (result: AuthOAuthStatusDomain, snapshot?: string) => void
+  acceptOAuthSession: (result: AuthOAuthStatusDomain, snapshot?: string) => Promise<void>
   me: () => Promise<{ user: UserData | null, mode: string }>
   startYandexAuth: (data: { session: 'web' | 'desktop', lang: string }, options?: ApiRequestOptions) => Promise<{ sessionId: string, pollSecret: string, redirectUrl: string }>
   startYandexLink: (data: { sessionId?: string, mode?: 'desktop' | 'web', locale: string }, options?: ApiRequestOptions) => Promise<{ redirectUrl: string, sessionId?: string, pollSecret?: string }>
@@ -33,8 +33,14 @@ export interface IAuthRepository {
   unlinkProvider: (provider: string, password?: string) => Promise<{ success: boolean, user: UserData }>
 }
 
-function acceptLogin(value: { token?: string, accessToken?: string, refreshToken?: string, expiresIn?: number }) {
-  acceptAuthSession(value)
+async function acceptLogin(value: { token?: string, accessToken?: string, refreshToken?: string, expiresIn?: number }) {
+  try {
+    await acceptAuthSession(value)
+  }
+  catch (error) {
+    api.auth.discardSession(value)
+    throw error
+  }
 
   for (const key of ['insight_uid', 'insight_user_data', 'insight_auth_mode'])
     localStorage.removeItem(key)
@@ -51,13 +57,13 @@ export class DefaultAuthRepository implements IAuthRepository {
     return api.auth.restoreSession(options)
   }
 
-  acceptOAuthSession(result: AuthOAuthStatusDomain, snapshot = authSessionSnapshot()) {
+  async acceptOAuthSession(result: AuthOAuthStatusDomain, snapshot = authSessionSnapshot()) {
     if (authSessionSnapshot() !== snapshot) {
       api.auth.discardSession(result)
       throw new DOMException('Login cancelled', 'AbortError')
     }
 
-    acceptLogin(applyAcl(AuthOAuthStatusSchema, result, 'auth.acceptOAuthSession()'))
+    await acceptLogin(applyAcl(AuthOAuthStatusSchema, result, 'auth.acceptOAuthSession()'))
   }
 
   async me() {
@@ -93,7 +99,7 @@ export class DefaultAuthRepository implements IAuthRepository {
       throw new DOMException('Login cancelled', 'AbortError')
     }
 
-    acceptLogin(result)
+    await acceptLogin(result)
 
     return { ...result, token: result.accessToken || result.token! }
   }
@@ -113,7 +119,7 @@ export class DefaultAuthRepository implements IAuthRepository {
       throw new DOMException('Registration cancelled', 'AbortError')
     }
 
-    acceptLogin(result)
+    await acceptLogin(result)
 
     return { ...result, token: result.accessToken || result.token! }
   }
