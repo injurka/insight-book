@@ -20,6 +20,7 @@ interface Props {
   floating?: boolean
   resizable?: boolean
   minimizable?: boolean
+  roundedBody?: boolean
   fullscreen?: boolean
   floatingPosition?: { x: number } | null
   keyTrigger?: unknown
@@ -303,7 +304,7 @@ onUnmounted(() => {
             <slot name="toolbar" />
           </div>
 
-          <div class="dialog-body">
+          <div class="dialog-body" :class="{ 'is-rounded': roundedBody }">
             <slot />
           </div>
 
@@ -547,6 +548,10 @@ onUnmounted(() => {
   touch-action: pan-y;
   scrollbar-width: none;
   -ms-overflow-style: none;
+
+  &.is-rounded {
+    border-radius: 8px;
+  }
 
   &::-webkit-scrollbar {
     display: none;

@@ -7,8 +7,10 @@ import { useToast } from '~/01.shared/composables/use-toast'
 import { useAuthStore } from '~/01.shared/store/auth.store'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitImage } from '~/02.kit/atoms/kit-image/ui'
+import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { BookEntity } from '~/03.domain/entities/book.entity'
+import { useBookCardFonts } from '../composables/use-book-card-fonts'
 
 interface Props {
   book: Book
@@ -27,6 +29,7 @@ const authStore = useAuthStore()
 const networkStore = useNetworkStore()
 const toast = useToast()
 const { t } = useI18n()
+const isTextLoading = useBookCardFonts(() => props.book)
 
 const progressPercent = computed(() => {
   const entity = new BookEntity(props.book)
@@ -82,9 +85,16 @@ function handleEditClick() {
       </span>
     </div>
 
-    <div class="book-info">
+    <div class="book-info" :aria-busy="isTextLoading || undefined">
       <div class="info-header">
-        <h2 class="title" :title="book.title">
+        <KitSkeleton
+          v-if="isTextLoading"
+          class="title-skeleton"
+          width="65%"
+          height="1.3em"
+          aria-hidden="true"
+        />
+        <h2 v-else class="title" :title="book.title">
           {{ book.title }}
         </h2>
 
@@ -103,7 +113,14 @@ function handleEditClick() {
         </div>
       </div>
 
-      <p v-if="book.author" class="author">
+      <KitSkeleton
+        v-if="book.author && isTextLoading"
+        class="author"
+        width="38%"
+        height="1.2em"
+        aria-hidden="true"
+      />
+      <p v-else-if="book.author" class="author">
         {{ book.author }}
       </p>
 
@@ -250,9 +267,13 @@ function handleEditClick() {
       justify-content: space-between;
       gap: 8px;
 
-      .title {
+      .title,
+      .title-skeleton {
         margin: 0 0 6px 0;
         font-size: 1.1rem;
+      }
+
+      .title {
         font-weight: 600;
         line-height: 1.3;
         display: -webkit-box;
@@ -368,7 +389,8 @@ function handleEditClick() {
       align-self: stretch;
 
       .info-header {
-        .title {
+        .title,
+        .title-skeleton {
           font-size: 1rem;
           margin-bottom: 4px;
         }

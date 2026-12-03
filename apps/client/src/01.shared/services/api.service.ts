@@ -324,6 +324,8 @@ export const api = {
     getPublic: async (query: string, options?: ApiRequestOptions) => request<{ data: Book[], total: number, page: number, limit: number }>(`/api/books/public?${query}`, { signal: options?.signal }),
 
     getInfo: async (id: number) => request<Book>(`/api/books/${id}/info`),
+    getSentenceCoverage: async (id: number, signal?: AbortSignal) =>
+      request<unknown>(`/api/books/${id}/sentence-coverage`, { signal, silentErrors: true }),
 
     getAllCacheAll: async (bookId: number, targetLang?: string) => {
       const targetLanguage = targetLang || providers.getAppLanguage() || 'ru'

@@ -1,13 +1,27 @@
+import type { BookSentenceCoverage } from '@injurka/insight-book-contracts'
 import type { BatchAnalysisRequest, BookStats, LlmConfig } from '../types'
 import { parse as parseHtml } from 'node-html-parser'
 import { normalizeLanguageCode } from '~/utils/helpers'
 import { ERROR_CODES } from '../constants/error-codes'
 import { bookRepository } from '../repositories/book.repository'
 import { AppError } from '../utils/errors'
+import { singleflight } from '../utils/singleflight'
 import { runWorkerTask } from '../workers/worker-client'
 import { analyzeBatch, analyzeBookExcerpt, analyzeMangaInfo, analyzeSentence, checkCacheBatch } from './llm.service'
 
 export class BookAnalysisService {
+  async getSentenceCoverage(bookId: number, userId: number | null, targetLanguage: string) {
+    const book = await bookRepository.getBookLangAndType(bookId)
+
+    if (!book || (book.userId !== userId && !book.isPublic))
+      throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
+
+    const language = normalizeLanguageCode(book.language)
+
+    return singleflight.do(`sentence-coverage:${bookId}:${language}:${targetLanguage}`, () =>
+      runWorkerTask<BookSentenceCoverage>('getBookSentenceCoverage', { bookId, type: book.type, language, targetLanguage }))
+  }
+
   async getAllCache(bookId: number, userId: number, targetLang: string) {
     const book = await bookRepository.getBookUserIdAndPublic(bookId)
 

@@ -71,6 +71,11 @@ export const bookController = new Elysia({ prefix: '/api/books' })
 
     return info
   }, { cache: 'shortPrivate' })
+  .get('/:id/sentence-coverage', ({ params: { id }, userId, query }) =>
+    bookAnalysisService.getSentenceCoverage(Number(id), userId, query.targetLang ?? 'ru'), {
+    query: t.Object({ targetLang: t.Optional(t.String({ maxLength: 35 })) }),
+    cache: 'shortPrivate',
+  })
   .get('/:id/cache-all', async ({ params: { id }, userId, query }) => {
     const targetLang = (query.targetLang as string) || 'ru'
 

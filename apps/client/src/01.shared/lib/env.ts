@@ -6,6 +6,8 @@ interface AppRuntimeConfig {
 
 const runtimeConfig = typeof window === 'undefined' ? undefined : (window as { __APP_CONFIG__?: AppRuntimeConfig }).__APP_CONFIG__
 
+export const isTauriBuild = typeof __TAURI_BUILD__ !== 'undefined' && __TAURI_BUILD__
+
 /** Приложение запущено внутри Tauri (десктоп или мобильное приложение) */
 export const isTauri = typeof window !== 'undefined' && Boolean((window as { isTauri?: boolean }).isTauri
   || '__TAURI_INTERNALS__' in window
@@ -13,7 +15,7 @@ export const isTauri = typeof window !== 'undefined' && Boolean((window as { isT
   || '__TAURI_IPC__' in window
   || window.location.hostname === 'tauri.localhost'
   || window.location.protocol === 'tauri:'
-  || (typeof __TAURI_BUILD__ !== 'undefined' && __TAURI_BUILD__))
+  || isTauriBuild)
 
 /** Мобильное устройство по User-Agent */
 export const isMobile = typeof navigator !== 'undefined'

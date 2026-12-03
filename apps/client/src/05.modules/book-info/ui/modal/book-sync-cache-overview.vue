@@ -23,7 +23,6 @@ const cachedWords = computed(() => props.book?.cachedWords ?? 0)
 const totalWords = computed(() => props.book?.stats?.totalWords)
 
 const cachedSentences = computed(() => props.book?.cachedSentences ?? 0)
-const totalSentences = computed(() => props.book?.stats?.totalSentences)
 
 const cachedTts = computed(() => {
   const serverTts = props.book?.cachedTts ?? 0
@@ -46,7 +45,6 @@ const hasOverview = computed(() => {
     || cachedTts.value > 0
     || props.preloadedCount > 0
     || !!totalWords.value
-    || !!totalSentences.value
   )
 })
 </script>
@@ -79,7 +77,7 @@ const hasOverview = computed(() => {
       </div>
 
       <!-- Предложения -->
-      <div v-if="cachedSentences > 0 || totalSentences" class="overview-metric">
+      <div v-if="cachedSentences > 0" class="overview-metric">
         <div class="metric-icon-wrap sentences">
           <Icon icon="mdi:brain" />
         </div>
@@ -87,7 +85,6 @@ const hasOverview = computed(() => {
           <span class="metric-label">{{ t('bookInfo.cachedSentences') }}</span>
           <span class="metric-value">
             <b>{{ formatNumber(cachedSentences) }}</b>
-            <span v-if="totalSentences" class="metric-total">/ ~{{ formatNumber(totalSentences) }}</span>
           </span>
         </div>
       </div>

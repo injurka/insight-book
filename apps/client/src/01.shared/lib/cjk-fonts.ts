@@ -1,4 +1,4 @@
-const CJK_WEIGHTS = ['regular', 'medium', 'semibold'] as const
+export const CJK_WEIGHTS = ['regular', 'medium', 'semibold'] as const
 
 function isCjkCodeUnit(code: number): boolean {
   if (code >= 0x3000 && code <= 0x30FF)

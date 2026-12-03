@@ -119,6 +119,13 @@ export const PublicBooksResponseSchema = z.object({
   limit: z.number().default(20),
 })
 
+export const BookSentenceCoverageSchema = z.object({
+  translated: z.int().nonnegative(),
+  total: z.int().nonnegative(),
+}).refine(value => value.translated <= value.total)
+
+export type BookSentenceCoverage = z.infer<typeof BookSentenceCoverageSchema>
+
 export const PageDictEntrySchema = z.object({
   transcription: z.string().default(''),
   translation: z.string().default(''),

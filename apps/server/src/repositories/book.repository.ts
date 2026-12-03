@@ -152,6 +152,21 @@ export class BookRepository implements IBookRepository {
     return { sentencesCountRes, wordsCountRes, ttsCountRes }
   }
 
+  async getBookSentenceAnalyses(id: number, language: string, targetLanguage: string) {
+    return db.select({
+      sentenceHash: schema.llmCache.sentenceHash,
+      analysis: schema.llmCache.analysis,
+    })
+      .from(schema.bookLlmCache)
+      .innerJoin(schema.llmCache, eq(schema.bookLlmCache.sentenceHash, schema.llmCache.sentenceHash))
+      .where(and(
+        eq(schema.bookLlmCache.bookId, id),
+        eq(schema.bookLlmCache.type, 'sentence'),
+        eq(schema.llmCache.language, language),
+        eq(schema.llmCache.targetLanguage, targetLanguage),
+      ))
+  }
+
   async getMangaPagesCount(id: number) {
     return db.select({ count: sql<number>`count(*)` })
       .from(schema.mangaPages)
@@ -223,6 +238,10 @@ export class BookRepository implements IBookRepository {
 
   async getBookPages(bookId: number) {
     return db.select({ content: schema.bookPages.content }).from(schema.bookPages).where(eq(schema.bookPages.bookId, bookId)).orderBy(schema.bookPages.pageNum)
+  }
+
+  async getMangaOcrPages(bookId: number) {
+    return db.select({ content: schema.mangaPages.ocrData }).from(schema.mangaPages).where(and(eq(schema.mangaPages.bookId, bookId), isNotNull(schema.mangaPages.ocrData)))
   }
 
   async getOldBookForCover(id: number) {

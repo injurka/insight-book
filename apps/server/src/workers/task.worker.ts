@@ -13,6 +13,7 @@ import {
   processSubtitle,
   processTxt,
 } from '../services/book-parsers'
+import { getBookSentenceCoverage } from '../services/book-sentence-coverage'
 import {
   analyzeBookVocabulary,
   tokenizeHtmlPage,
@@ -74,6 +75,9 @@ self.onmessage = async (event: MessageEvent) => {
         break
       case 'analyzeBookVocabulary':
         result = await analyzeBookVocabulary(payload.bookId, payload.language)
+        break
+      case 'getBookSentenceCoverage':
+        result = await getBookSentenceCoverage(payload)
         break
       default:
         throw new Error(`Unknown task type: ${type}`)

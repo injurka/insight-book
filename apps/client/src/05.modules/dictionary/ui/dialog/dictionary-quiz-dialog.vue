@@ -1208,6 +1208,7 @@ function exitQuiz() {
 
 .review-questions-scroll {
   max-height: 250px;
+  border-radius: 8px;
 }
 
 .review-questions-list {

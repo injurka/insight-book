@@ -296,7 +296,7 @@ function handleEditWord(item: UserDictItem) {
   flex-grow: 1;
   min-height: 0;
   height: 100%;
-  border-radius: 15px;
+  border-radius: 8px;
 }
 .virtual-list-wrapper {
   display: flex;

@@ -1,5 +1,7 @@
+import type { BookSentenceCoverage } from '@injurka/insight-book-contracts'
 import type { ApiRequestOptions } from '~/01.shared/services/api.service'
 import type { Book, BookStats, PageDictEntry, PagePayload, TocItem } from '~/01.shared/types/models'
+import { BookSentenceCoverageSchema } from '@injurka/insight-book-contracts'
 import { z } from 'zod'
 import { applyAcl } from '~/01.shared/lib/acl'
 import { getAuthContext } from '~/01.shared/lib/auth-context'
@@ -20,6 +22,7 @@ export interface IBookRepository {
   list: () => Promise<Book[]>
   getPublic: (query: string, options?: ApiRequestOptions) => Promise<{ data: Book[], total: number, page: number, limit: number }>
   getInfo: (id: number) => Promise<Book | null>
+  getSentenceCoverage: (id: number, signal?: AbortSignal) => Promise<BookSentenceCoverage>
   startReading: (id: number) => Promise<{ success: boolean }>
   updateInfo: (id: number, data: Partial<Book>) => Promise<{ success: boolean }>
   analyzeBook: (id: number) => Promise<{ success: boolean, stats: Book['stats'] }>
@@ -100,6 +103,12 @@ export class DefaultBookRepository implements IBookRepository {
     const raw = await api.books.getPublic(query, options)
 
     return applyAcl(PublicBooksResponseSchema, raw, 'book.getPublic()')
+  }
+
+  async getSentenceCoverage(id: number, signal?: AbortSignal) {
+    const raw = await api.books.getSentenceCoverage(id, signal)
+
+    return applyAcl(BookSentenceCoverageSchema, raw, `book.getSentenceCoverage(${id})`)
   }
 
   async getInfo(id: number): Promise<Book | null> {

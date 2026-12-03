@@ -1,9 +1,9 @@
 import type { Plugin } from 'vite'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { CJK_WEIGHTS } from '../../src/01.shared/lib/cjk-fonts.ts'
 
 const publicDir = resolve(import.meta.dirname, '../../public')
-const weights = ['regular', 'medium', 'semibold'] as const
 const preloadWeights = ['regular'] as const
 
 function fontPathsForWeights(targetWeights: readonly string[]): string[] {
@@ -16,7 +16,7 @@ function fontPathsForWeights(targetWeights: readonly string[]): string[] {
 }
 
 export function criticalFontPaths(): string[] {
-  return fontPathsForWeights(weights)
+  return fontPathsForWeights(CJK_WEIGHTS)
 }
 
 export function fontPreloads(): Plugin {
@@ -45,6 +45,24 @@ export function fontPreloads(): Plugin {
           injectTo: 'head-prepend' as const,
         }))
       },
+    },
+  }
+}
+
+export function cjkFontStyles(): Plugin {
+  let base = ''
+
+  return {
+    name: 'cjk-font-styles',
+    configResolved(config) {
+      base = config.base
+    },
+    transformIndexHtml() {
+      return CJK_WEIGHTS.map(weight => ({
+        tag: 'link',
+        attrs: { rel: 'stylesheet', href: `${base}fonts/split/${weight}/result-cjk.css` },
+        injectTo: 'head',
+      }))
     },
   }
 }

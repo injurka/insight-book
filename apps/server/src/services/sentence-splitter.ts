@@ -18,15 +18,19 @@ function splitAtSemicolons(text: string): string[] {
   return segments
 }
 
-export function splitIntoSentences(text: string, language: string): string[] {
+export function createSentenceSplitter(language: string): (text: string) => string[] {
   try {
     const segmenter = new Intl.Segmenter(normalizeLanguageCode(language) || undefined, { granularity: 'sentence' })
 
-    return Array.from(segmenter.segment(text), ({ segment }) => segment)
+    return text => Array.from(segmenter.segment(text), ({ segment }) => segment)
       .flatMap(splitAtSemicolons)
   }
   catch {
     // Keep delimiters with their sentence and retain every source character.
-    return text.match(/[^.。！？…!?;；\n]*(?:[.。！？…!?;；]+[^\S\n]*|\n+|$)/gu)?.filter(Boolean) || []
+    return text => text.match(/[^.。！？…!?;；\n]*(?:[.。！？…!?;；]+[^\S\n]*|\n+|$)/gu)?.filter(Boolean) || []
   }
+}
+
+export function splitIntoSentences(text: string, language: string): string[] {
+  return createSentenceSplitter(language)(text)
 }

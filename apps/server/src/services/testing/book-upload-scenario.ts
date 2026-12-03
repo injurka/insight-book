@@ -11,7 +11,9 @@ import { BOOKS_PATH, MAX_REQUEST_BODY_SIZE, UPLOADS_PATH } from '../../config'
 import { bookController, uploadsController } from '../../controllers/book.controller'
 import { client, db } from '../../db'
 import * as schema from '../../db/schema'
+import { compressData } from '../../utils/compression'
 import { handleElysiaError } from '../../utils/errors'
+import { hashSentence } from '../../utils/helpers'
 import { terminatePool } from '../../workers/worker-client'
 import { storageService } from '../storage.service'
 import { png, uploadFixtures, widePng } from './book-upload-fixtures'
@@ -19,7 +21,7 @@ import { png, uploadFixtures, widePng } from './book-upload-fixtures'
 async function seedDatabase() {
   const dialect = new SQLiteSyncDialect()
 
-  for (const table of [schema.users, schema.books, schema.bookPages, schema.mangaPages, schema.readingProgress, schema.nlpCache]) {
+  for (const table of [schema.users, schema.books, schema.bookPages, schema.mangaPages, schema.readingProgress, schema.nlpCache, schema.llmCache, schema.bookLlmCache]) {
     const config = getTableConfig(table)
     const columns = config.columns.map((column) => {
       const defaultValue = column.default === undefined ? '' : ` DEFAULT ${dialect.sqlToQuery(sql`${column.default}`.inlineParams()).sql}`
@@ -37,6 +39,45 @@ async function seedDatabase() {
   }
 
   await db.insert(schema.users).values({ id: 1, username: 'upload-test', passwordHash: 'unused', bookLimit: null })
+}
+
+async function verifySentenceCoverage(baseUrl: URL) {
+  const [book] = await db.insert(schema.books).values({
+    userId: 1,
+    title: 'Sentence coverage',
+    filePath: 'sentence-coverage',
+    totalPages: 1,
+    language: 'en',
+  }).returning({ id: schema.books.id })
+  await db.insert(schema.bookPages).values({
+    bookId: book.id,
+    pageNum: 1,
+    content: '<p>Same <em>sentence.</em> Same sentence.</p><p>Untranslated; also untranslated.</p>',
+  })
+
+  const entries = [
+    { sentence: 'Same sentence.', targetLanguage: 'ru', translation: 'То же предложение.' },
+    { sentence: 'Same', targetLanguage: 'ru', translation: 'То же' },
+    { sentence: 'Untranslated; also untranslated.', targetLanguage: 'ru', translation: 'Старый фрагмент.' },
+    { sentence: 'Untranslated;', targetLanguage: 'ru', translation: '' },
+    { sentence: 'Also untranslated.', targetLanguage: 'zh', translation: '未翻译。' },
+  ]
+
+  const analyses = entries.map(({ sentence, targetLanguage, translation }) => ({
+    sentence,
+    language: 'en',
+    targetLanguage,
+    sentenceHash: hashSentence(sentence, 'en', targetLanguage),
+    analysis: compressData(JSON.stringify({ translation })),
+  }))
+  await db.insert(schema.llmCache).values(analyses)
+  await db.insert(schema.bookLlmCache).values(analyses.map(({ sentenceHash }) => ({ bookId: book.id, sentenceHash, type: 'sentence' })))
+
+  for (const [language, translated] of [['ru', 2], ['zh', 1]] as const) {
+    const response = await fetch(new URL(`/api/books/${book.id}/sentence-coverage?targetLang=${language}`, baseUrl))
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { translated, total: 4 })
+  }
 }
 
 const api = new Elysia().onError(handleElysiaError).use(bookController).use(uploadsController).compile()
@@ -310,6 +351,7 @@ try {
 
   assert((await readdir(BOOKS_PATH, { withFileTypes: true })).every(entry => entry.isDirectory()), 'temporary source files were left in the books directory')
   await verifyCustomManga()
+  await verifySentenceCoverage(server.url)
 
   const oversized = await upload('oversized.txt', new Uint8Array(MAX_REQUEST_BODY_SIZE + 1))
   assert.equal(oversized.status, 413)

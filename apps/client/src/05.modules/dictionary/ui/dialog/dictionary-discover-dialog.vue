@@ -187,6 +187,7 @@ onMounted(() => {
     :persistent="isBusy"
     :closable="!isBusy"
     :minimizable="false"
+    rounded-body
   >
     <template #toolbar>
       <KitViewSwitcher
@@ -660,6 +661,7 @@ onMounted(() => {
 .preview-list-scroll {
   flex: 1;
   min-height: 0;
+  border-radius: 8px;
 }
 
 .preview-list {

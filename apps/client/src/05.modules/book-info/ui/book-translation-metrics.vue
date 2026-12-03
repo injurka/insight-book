@@ -1,12 +1,36 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
+import { useQuery } from '@pinia/colada'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRepos } from '~/00.plugins/di'
+import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
+import { useNetworkStore } from '~/01.shared/store/network.store'
+import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useLibraryStore } from '~/05.modules/library'
 import { formatNumber } from '../lib/formatters'
 
 const libraryStore = useLibraryStore()
+const networkStore = useNetworkStore()
+const settingsStore = useGlobalSettingsStore()
+const repos = useRepos()
 const { t, locale } = useI18n()
+const bookId = computed(() => libraryStore.currentBookInfo?.id ?? null)
+
+const { data: sentenceCoverage } = useQuery({
+  key: () => scopedQueryKey([...queryKeys.books.sentenceCoverage(bookId.value), settingsStore.appLanguage]),
+  enabled: () => bookId.value !== null && !networkStore.effectiveOffline,
+  query: ({ signal }) => bookId.value === null ? Promise.resolve(null) : repos.book.getSentenceCoverage(bookId.value, signal),
+  staleTime: 30_000,
+})
+
+const sentenceMetric = computed(() => ({
+  key: 'sentences',
+  icon: 'mdi:message-text-outline',
+  label: t(sentenceCoverage.value ? 'translatedSentences' : 'bookInfo.cachedSentences'),
+  count: sentenceCoverage.value?.translated ?? libraryStore.currentBookInfo?.cachedSentences ?? 0,
+  total: sentenceCoverage.value?.total ?? 0,
+}))
 
 const pageMetrics = computed(() => {
   const { analyzedPages, totalPages = 0 } = libraryStore.currentBookInfo ?? {}
@@ -25,7 +49,6 @@ const pageMetrics = computed(() => {
 
 const metrics = computed(() => {
   const {
-    cachedSentences = 0,
     cachedWords = 0,
     cachedTts = 0,
     stats,
@@ -34,13 +57,7 @@ const metrics = computed(() => {
 
   return [
     ...pageMetrics.value,
-    {
-      key: 'sentences',
-      icon: 'mdi:message-text-outline',
-      label: t('translatedSentences'),
-      count: cachedSentences,
-      total: totalSentences,
-    },
+    sentenceMetric.value,
     {
       key: 'words',
       icon: 'mdi:book-alphabet',

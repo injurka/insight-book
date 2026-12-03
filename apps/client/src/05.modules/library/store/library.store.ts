@@ -485,6 +485,9 @@ export const useLibraryStore = defineStore('library', () => {
     const book = books.value.find(b => b.id === bookId) || currentBookInfo.value
 
     await runWholeBookSync(book, options, notificationOptions)
+
+    if (book)
+      void queryCache.invalidateQueries({ key: queryKeys.books.sentenceCoverage(book.id) })
   }
 
   // --- Global Loading State ---

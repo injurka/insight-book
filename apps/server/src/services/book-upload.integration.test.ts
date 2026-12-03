@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expect, it } from 'bun:test'
 
-it('imports all supported book extensions through the API and validates persisted pages and TOC', async () => {
+it('imports supported book extensions and verifies persisted pages, TOC, and sentence coverage through the API', async () => {
   const scratch = await mkdtemp(path.join(tmpdir(), 'insight-book-upload-'))
 
   try {
