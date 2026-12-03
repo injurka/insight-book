@@ -92,7 +92,7 @@ const { t } = useI18n()
     }
 
     .search-wrapper {
-      flex: 1;
+      flex: 2;
       min-width: 0;
     }
 
@@ -100,21 +100,17 @@ const { t } = useI18n()
       display: flex;
       gap: 12px;
       align-items: center;
-      flex-shrink: 0;
+      flex: 1 1 240px;
+      min-width: 0;
 
       @include media-down(sm) {
-        width: 100%;
+        flex: none;
       }
     }
 
     .lang-select {
-      min-width: 150px;
-      flex-shrink: 0;
-
-      @include media-down(sm) {
-        flex: 1;
-        min-width: 0;
-      }
+      flex: 1;
+      min-width: 0;
     }
 
     .practice-btn {

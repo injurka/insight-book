@@ -615,7 +615,7 @@ onMounted(async () => {
 }
 
 .highlight-item {
-  background: rgba(var(--bg-secondary-color-rgb, 40, 44, 52), 0.6);
+  background: rgba(var(--bg-tertiary-color-rgb, 40, 44, 52), 0.6);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.05);
