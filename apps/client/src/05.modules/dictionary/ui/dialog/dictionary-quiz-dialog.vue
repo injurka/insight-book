@@ -111,11 +111,10 @@ watch(visible, (isOpen) => {
     currentState.value = 'select_level'
     levelsByLang.value = { zh: [], ja: [], en: [], ru: [] }
 
-    if (props.initialLang)
-      selectedLang.value = props.initialLang
-
-    else if (!tabItems.value.some(t => t.id === selectedLang.value))
-      selectedLang.value = tabItems.value[0]?.id || 'en'
+    const preferredLang = props.initialLang || selectedLang.value
+    selectedLang.value = props.initialLevel || tabItems.value.some(tab => tab.id === preferredLang)
+      ? preferredLang
+      : tabItems.value[0]?.id || 'en'
 
     if (props.initialLevel) {
       selectedLevel.value = props.initialLevel
@@ -320,7 +319,7 @@ function exitQuiz() {
 <template>
   <KitDialog
     v-model:visible="visible"
-    :title="t('dictionary.quiz.title', { lang: selectedLang.toUpperCase() })"
+    :title="currentState === 'select_level' ? t('dictionary.quiz.title') : t('dictionary.quiz.titleWithLanguage', { lang: selectedLang.toUpperCase() })"
     icon="mdi:trophy-outline"
     :max-width="currentState === 'testing' ? 680 : 780"
     :minimizable="false"
@@ -343,7 +342,7 @@ function exitQuiz() {
         <Icon icon="mdi:alert-circle-outline" /> {{ errorMessage }}
       </div>
 
-      <KitTabs v-model="selectedLang" :items="tabItems" :cache="false">
+      <KitTabs v-model="selectedLang" :items="tabItems" :show-mobile-label="false">
         <template v-for="tab in tabItems" :key="tab.id" #[tab.id]>
           <div class="roadmap-grid">
             <template v-if="isLoading && !levelsByLang[tab.id]?.length">

@@ -645,7 +645,8 @@
     "filters": "Filters",
     "selectedCount": "Selected: {count}",
     "quiz": {
-      "title": "Language Level Quiz: {lang}",
+      "title": "Language Level Quiz",
+      "titleWithLanguage": "Language Level Quiz: {lang}",
       "buttonHeader": "Take Level Quiz",
       "bestScore": "Best score: {score}%",
       "notPassed": "Not passed",
@@ -825,7 +826,7 @@
     "inMultipleDecks": "Word in multiple decks",
     "discover": {
       "title": "Discover & Import",
-      "import_tab": "Import (CSV/Anki)",
+      "import_tab": "Import File",
       "marketplace_tab": "Catalog",
       "no_deck": "No Deck (General)",
       "upload_title": "Upload CSV or Anki Text File",
@@ -951,6 +952,8 @@
     "statusLearned": "Learned",
     "statusUnknown": "Unknown",
     "contextFromBooks": "Context from books",
+    "bookContextEmpty": "No examples found in books.",
+    "bookContextError": "Could not load examples from books.",
     "fromBook": "From book",
     "aiAssistant": "AI Assistant",
     "regenerate": "Regenerate",
@@ -1178,9 +1181,6 @@
     "deleteQuote": "Delete Quote",
     "deleteConfirmTitle": "Delete Quote",
     "deleteConfirmDesc": "Are you sure you want to delete this quote? This action cannot be undone.",
-    "export": "Export",
-    "exportMarkdown": "Markdown",
-    "exportText": "Text",
     "translation": "Translation",
     "note": "Note",
     "color": "Color",
@@ -1206,31 +1206,7 @@
     "translationSaved": "Translation received and saved",
     "translationFailed": "Failed to get translation",
     "translationError": "Error getting translation",
-    "loadQuotesError": "Error loading quotes",
-    "exportMd": {
-      "title": "# Quotes from book:",
-      "author": "**Author**:",
-      "totalQuotes": "**Total quotes**:",
-      "quotePrefix": "### Quote #",
-      "page": "Page",
-      "chapter": "Chapter:",
-      "translation": "**Translation**:",
-      "note": "**Note**:",
-      "added": "Added:",
-      "done": "Export to Markdown completed"
-    },
-    "exportTxt": {
-      "title": "Quotes from book:",
-      "author": "Author:",
-      "totalQuotes": "Total quotes:",
-      "quotePrefix": "Quote #",
-      "page": "Page",
-      "chapter": "Chapter:",
-      "translation": "Translation:",
-      "note": "Note:",
-      "added": "Added:",
-      "done": "Export to text completed"
-    }
+    "loadQuotesError": "Error loading quotes"
   },
   "errors": {
     "network": "Please check your internet connection.",

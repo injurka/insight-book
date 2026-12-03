@@ -645,7 +645,8 @@
     "filters": "Фильтры",
     "selectedCount": "Выбрано: {count}",
     "quiz": {
-      "title": "Квиз на уровень языка: {lang}",
+      "title": "Квиз на уровень языка",
+      "titleWithLanguage": "Квиз на уровень языка: {lang}",
       "buttonHeader": "Пройти квиз по уровням",
       "bestScore": "Лучший балл: {score}%",
       "notPassed": "Не пройден",
@@ -825,7 +826,7 @@
     "inMultipleDecks": "Слово в нескольких колодах",
     "discover": {
       "title": "Найти и Импортировать",
-      "import_tab": "Импорт (CSV/Anki)",
+      "import_tab": "Импорт файла",
       "marketplace_tab": "Каталог",
       "no_deck": "Без колоды (Общая)",
       "upload_title": "Загрузить файл CSV или Anki",
@@ -951,6 +952,8 @@
     "statusLearned": "Выучено",
     "statusUnknown": "Неизвестно",
     "contextFromBooks": "Контекст из книг",
+    "bookContextEmpty": "Примеры в книгах пока не найдены.",
+    "bookContextError": "Не удалось загрузить примеры из книг.",
     "fromBook": "Из книги",
     "aiAssistant": "ИИ-Ассистент",
     "regenerate": "Перегенерировать",
@@ -1178,9 +1181,6 @@
     "deleteQuote": "Удалить цитату",
     "deleteConfirmTitle": "Удаление цитаты",
     "deleteConfirmDesc": "Вы уверены, что хотите удалить эту цитату? Это действие нельзя отменить.",
-    "export": "Экспорт",
-    "exportMarkdown": "Markdown",
-    "exportText": "Текст",
     "translation": "Перевод",
     "note": "Заметка",
     "color": "Цвет",
@@ -1206,31 +1206,7 @@
     "translationSaved": "Перевод получен и сохранен",
     "translationFailed": "Не удалось получить перевод",
     "translationError": "Ошибка при получении перевода",
-    "loadQuotesError": "Ошибка загрузки цитат",
-    "exportMd": {
-      "title": "# Цитаты из книги:",
-      "author": "**Автор**:",
-      "totalQuotes": "**Всего цитат**:",
-      "quotePrefix": "### Цитата №",
-      "page": "Стр.",
-      "chapter": "Глава:",
-      "translation": "**Перевод**:",
-      "note": "**Заметка**:",
-      "added": "Добавлено:",
-      "done": "Экспорт в Markdown завершен"
-    },
-    "exportTxt": {
-      "title": "Цитаты из книги:",
-      "author": "Автор:",
-      "totalQuotes": "Всего цитат:",
-      "quotePrefix": "Цитата №",
-      "page": "Стр.",
-      "chapter": "Глава:",
-      "translation": "Перевод:",
-      "note": "Заметка:",
-      "added": "Добавлено:",
-      "done": "Экспорт в текст завершен"
-    }
+    "loadQuotesError": "Ошибка загрузки цитат"
   },
   "errors": {
     "network": "Проверьте подключение к интернету.",

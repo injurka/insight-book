@@ -26,6 +26,7 @@ const isBulkMoveOpen = ref(false)
 const isStatsModalOpen = ref(false)
 const isDetailsModalOpen = ref(false)
 const selectedWordDetails = ref<UserDictItem | null>(null)
+const detailsStatus = ref<'ready' | 'loading' | 'error'>('ready')
 const isQuizOpen = ref(false)
 const quizLang = ref('zh')
 const quizLevel = ref('')
@@ -71,6 +72,7 @@ function handleOpenQuiz(data: { language: string, levelValue: string }) {
 }
 async function openWordDetails(word: string, language?: string) {
   const request = ++detailsRequest
+  detailsStatus.value = 'loading'
 
   try {
     const item = await store.getWord(word, language || (typeof route.query.language === 'string' ? route.query.language : undefined))
@@ -79,11 +81,14 @@ async function openWordDetails(word: string, language?: string) {
       return
 
     selectedWordDetails.value = item
+    detailsStatus.value = 'ready'
     isDetailsModalOpen.value = true
   }
   catch (error) {
     if (request !== detailsRequest)
       return
+
+    detailsStatus.value = 'error'
 
     // An older notification may contain only the spelling. Show all matching
     // cards so the user can choose a language without selecting one for them.
@@ -136,18 +141,35 @@ onUnmounted(() => {
       />
     </div>
 
-    <ManageDecksDialog v-model:visible="isManageDecksOpen" />
-    <BulkMoveDialog v-model:visible="isBulkMoveOpen" />
-    <DictionaryStatsDialog ref="statsDialog" v-model:visible="isStatsModalOpen" @open-quiz="handleOpenQuiz" />
+    <ManageDecksDialog
+      v-model:visible="isManageDecksOpen"
+    />
+    <BulkMoveDialog
+      v-model:visible="isBulkMoveOpen"
+    />
+    <DictionaryStatsDialog
+      ref="statsDialog"
+      v-model:visible="isStatsModalOpen"
+      @open-quiz="handleOpenQuiz"
+    />
     <DictionaryQuizDialog
       v-model:visible="isQuizOpen"
       :initial-lang="quizLang"
       :initial-level="quizLevel"
       @success="store.fetchDictionary(); statsDialog?.fetchActivity()"
     />
-    <SrsTrainingDialog v-model:visible="isTrainingOpen" />
-    <DictionaryDiscoverDialog v-model:visible="isDiscoverOpen" />
-    <DictWordDetailsModal v-model:visible="isDetailsModalOpen" :word="selectedWordDetails" />
+    <SrsTrainingDialog
+      v-model:visible="isTrainingOpen"
+    />
+    <DictionaryDiscoverDialog
+      v-model:visible="isDiscoverOpen"
+    />
+    <DictWordDetailsModal
+      v-model:visible="isDetailsModalOpen"
+      :word="selectedWordDetails"
+      :is-loading="detailsStatus === 'loading'"
+      :has-load-error="detailsStatus === 'error'"
+    />
   </div>
 </template>
 

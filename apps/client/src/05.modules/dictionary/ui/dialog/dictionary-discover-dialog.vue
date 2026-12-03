@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { CatalogDeck, CatalogWord, SelectOption } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
@@ -11,7 +11,7 @@ import { KitInput } from '~/02.kit/atoms/kit-input/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
-import { KitTabs } from '~/02.kit/molecules/kit-tabs/ui'
+import { KitViewSwitcher } from '~/02.kit/molecules/kit-view-switcher/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 import { useDictionaryStore } from '../../store/dictionary.store'
 
@@ -23,6 +23,7 @@ const toast = useToast()
 const { t } = useI18n()
 // -- Import Block --
 const fileInputRef = useTemplateRef<HTMLInputElement>('fileInputRef')
+const contentRef = useTemplateRef<HTMLElement>('contentRef')
 
 const activeTab = ref<'import' | 'catalog'>('catalog')
 const selectedFile = ref<File | null>(null)
@@ -41,8 +42,8 @@ const previewWords = ref<CatalogWord[]>([])
 const isPreviewLoading = ref(false)
 
 const tabItems = computed(() => [
-  { id: 'catalog', label: t('dictionary.discover.marketplace_tab'), icon: 'mdi:store-search-outline' },
-  { id: 'import', label: t('dictionary.discover.import_tab'), icon: 'mdi:file-import-outline' },
+  { id: 'catalog', label: t('dictionary.discover.marketplace_tab') },
+  { id: 'import', label: t('dictionary.discover.import_tab') },
 ])
 const isCloning = computed(() => cloningDeckId.value !== null)
 const isBusy = computed(() => isCloning.value || isImporting.value)
@@ -54,6 +55,10 @@ const deckOptions = computed(() => {
 
   return opts
 })
+
+watch([activeTab, previewDeck], () => {
+  contentRef.value?.parentElement?.scrollTo({ top: 0 })
+}, { flush: 'post' })
 
 function triggerFileUpload() {
   if (isBusy.value)
@@ -183,221 +188,211 @@ onMounted(() => {
     :closable="!isBusy"
     :minimizable="false"
   >
-    <div class="discover-modal-content">
-      <KitTabs
+    <template #toolbar>
+      <KitViewSwitcher
         v-model="activeTab"
         :items="tabItems"
-        :cache="false"
         :disabled="isBusy"
-      >
-        <template #import>
-          <div class="tab-pane import-pane">
-            <div
-              v-if="!selectedFile"
-              class="upload-area"
-              :class="{ 'is-disabled': isBusy }"
-              @click="triggerFileUpload"
+        full-width
+      />
+    </template>
+
+    <div ref="contentRef">
+      <div v-if="activeTab === 'import'" role="tabpanel" :aria-label="t('dictionary.discover.import_tab')">
+        <div
+          v-if="!selectedFile"
+          class="upload-area"
+          :class="{ 'is-disabled': isBusy }"
+          @click="triggerFileUpload"
+        >
+          <Icon icon="mdi:file-upload-outline" class="upload-icon" />
+          <h3>{{ t('dictionary.discover.upload_title') }}</h3>
+          <p>{{ t('dictionary.discover.upload_desc') }}</p>
+          <input
+            ref="fileInputRef"
+            type="file"
+            accept=".csv,.txt"
+            hidden
+            :disabled="isBusy"
+            @change="onFileSelected"
+          >
+        </div>
+
+        <div v-else class="mapping-area">
+          <div class="selected-file-info">
+            <span><b>{{ t('dictionary.discover.file') }}</b> {{ selectedFile.name }}</span>
+            <KitBtn
+              size="xs"
+              variant="text"
+              color="error"
+              :disabled="isBusy"
+              @click="selectedFile = null; previewRows = []"
             >
-              <Icon icon="mdi:file-upload-outline" class="upload-icon" />
-              <h3>{{ t('dictionary.discover.upload_title') }}</h3>
-              <p>{{ t('dictionary.discover.upload_desc') }}</p>
-              <input
-                ref="fileInputRef"
-                type="file"
-                accept=".csv,.txt"
-                hidden
+              {{ t('dictionary.discover.change') }}
+            </KitBtn>
+          </div>
+
+          <h4>{{ t('dictionary.discover.data_mapping') }}</h4>
+          <p>{{ t('dictionary.discover.data_mapping_desc') }}</p>
+
+          <div class="preview-table">
+            <table>
+              <thead>
+                <tr>
+                  <th v-for="(_, i) in previewRows[0] || []" :key="i">
+                    <select v-if="i === mapping.word" v-model="mapping.word" :disabled="isBusy">
+                      <option :value="i">
+                        {{ t('dictionary.discover.col_word') }}
+                      </option>
+                    </select>
+                    <select v-if="i === mapping.translation" v-model="mapping.translation" :disabled="isBusy">
+                      <option :value="i">
+                        {{ t('dictionary.discover.col_translation') }}
+                      </option>
+                    </select>
+                    <select v-if="i === mapping.transcription" v-model="mapping.transcription" :disabled="isBusy">
+                      <option :value="i">
+                        {{ t('dictionary.discover.col_transcription') }}
+                      </option>
+                    </select>
+                    <span v-if="i !== mapping.word && i !== mapping.translation && i !== mapping.transcription">{{ t('dictionary.discover.col_num', { num: i }) }}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, r) in previewRows" :key="r">
+                  <td v-for="(cell, c) in row" :key="c">
+                    {{ cell }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h4>{{ t('dictionary.discover.target_deck') }}</h4>
+          <div class="form-row">
+            <KitSelect
+              v-model="importDeckId"
+              :options="deckOptions"
+              :disabled="isBusy"
+              class="form-field"
+            />
+            <span>{{ t('dictionary.discover.or') }}</span>
+            <KitInput
+              v-model="importNewDeckName"
+              :placeholder="t('dictionary.discover.new_deck_placeholder')"
+              :disabled="isBusy"
+              class="form-field"
+            />
+          </div>
+
+          <div class="checkbox-row">
+            <KitCheckbox v-model="importAutoFill" :label="t('dictionary.discover.auto_fill_label')" :disabled="isBusy" />
+          </div>
+
+          <KitBtn
+            color="primary"
+            class="submit-btn"
+            :disabled="isBusy"
+            :loading="isImporting"
+            @click="doImport"
+          >
+            {{ isImporting ? t('dictionary.discover.importing') : t('dictionary.discover.import_btn') }}
+          </KitBtn>
+        </div>
+      </div>
+
+      <div v-else role="tabpanel" :aria-label="t('dictionary.discover.marketplace_tab')">
+        <Transition name="fade" mode="out-in">
+          <div v-if="previewDeck" key="preview" class="preview-container">
+            <div class="preview-header">
+              <KitBtn
+                icon="mdi:arrow-left"
+                variant="text"
                 :disabled="isBusy"
-                @change="onFileSelected"
-              >
-            </div>
-
-            <div v-else class="mapping-area">
-              <div class="selected-file-info">
-                <span><b>{{ t('dictionary.discover.file') }}</b> {{ selectedFile.name }}</span>
-                <KitBtn
-                  size="xs"
-                  variant="text"
-                  color="error"
-                  :disabled="isBusy"
-                  @click="selectedFile = null; previewRows = []"
-                >
-                  {{ t('dictionary.discover.change') }}
-                </KitBtn>
-              </div>
-
-              <h4>{{ t('dictionary.discover.data_mapping') }}</h4>
-              <p>{{ t('dictionary.discover.data_mapping_desc') }}</p>
-
-              <div class="preview-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th v-for="(_, i) in previewRows[0] || []" :key="i">
-                        <select v-if="i === mapping.word" v-model="mapping.word" :disabled="isBusy">
-                          <option :value="i">
-                            {{ t('dictionary.discover.col_word') }}
-                          </option>
-                        </select>
-                        <select v-if="i === mapping.translation" v-model="mapping.translation" :disabled="isBusy">
-                          <option :value="i">
-                            {{ t('dictionary.discover.col_translation') }}
-                          </option>
-                        </select>
-                        <select v-if="i === mapping.transcription" v-model="mapping.transcription" :disabled="isBusy">
-                          <option :value="i">
-                            {{ t('dictionary.discover.col_transcription') }}
-                          </option>
-                        </select>
-                        <span v-if="i !== mapping.word && i !== mapping.translation && i !== mapping.transcription">{{ t('dictionary.discover.col_num', { num: i }) }}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="(row, r) in previewRows" :key="r">
-                      <td v-for="(cell, c) in row" :key="c">
-                        {{ cell }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <h4>{{ t('dictionary.discover.target_deck') }}</h4>
-              <div class="form-row">
-                <KitSelect
-                  v-model="importDeckId"
-                  :options="deckOptions"
-                  :disabled="isBusy"
-                  class="form-field"
-                />
-                <span>{{ t('dictionary.discover.or') }}</span>
-                <KitInput
-                  v-model="importNewDeckName"
-                  :placeholder="t('dictionary.discover.new_deck_placeholder')"
-                  :disabled="isBusy"
-                  class="form-field"
-                />
-              </div>
-
-              <div class="checkbox-row">
-                <KitCheckbox v-model="importAutoFill" :label="t('dictionary.discover.auto_fill_label')" :disabled="isBusy" />
-              </div>
-
+                @click="closePreview"
+              />
+              <h3>{{ previewDeck.name }}</h3>
+              <div class="spacer" />
               <KitBtn
                 color="primary"
-                class="submit-btn"
-                :disabled="isBusy"
-                :loading="isImporting"
-                @click="doImport"
+                size="sm"
+                icon="mdi:plus"
+                :loading="cloningDeckId === previewDeck.id"
+                :disabled="isBusy && cloningDeckId !== previewDeck.id"
+                @click="cloneDeck(previewDeck.id)"
               >
-                {{ isImporting ? t('dictionary.discover.importing') : t('dictionary.discover.import_btn') }}
+                {{ t('dictionary.discover.add_to_library') }}
               </KitBtn>
             </div>
+            <div v-if="isPreviewLoading" class="loading-container">
+              <Icon icon="mdi:loading" class="spin-icon loading-icon" />
+            </div>
+            <KitScrollArea v-else class="preview-list-scroll" size="sm">
+              <div class="preview-list">
+                <div v-for="w in previewWords" :key="w.id" class="preview-word-item">
+                  <div class="w-main">
+                    <span class="w-text">{{ w.word }}</span>
+                    <span v-if="w.transcription" class="w-tr">{{ w.transcription }}</span>
+                  </div>
+                  <KitSafeHtml class="w-trans" :html="w.translation" />
+                </div>
+              </div>
+            </KitScrollArea>
           </div>
-        </template>
 
-        <template #catalog>
-          <div class="catalog-pane">
-            <Transition name="fade" mode="out-in">
-              <div v-if="previewDeck" key="preview" class="preview-container">
-                <div class="preview-header">
+          <div v-else key="catalog">
+            <div v-if="isCatalogLoading" class="loading-container">
+              <Icon icon="mdi:loading" class="spin-icon loading-icon" />
+            </div>
+            <div v-else-if="catalogDecks.length === 0" class="empty-catalog">
+              {{ t('dictionary.discover.no_decks') }}
+            </div>
+            <div v-else class="catalog-grid" :class="{ 'is-disabled': isBusy }">
+              <div
+                v-for="deck in catalogDecks"
+                :key="deck.id"
+                class="catalog-card"
+                :class="{
+                  'is-cloning': cloningDeckId === deck.id,
+                  'is-disabled': isBusy && cloningDeckId !== deck.id,
+                }"
+                @click="openPreview(deck)"
+              >
+                <div class="card-header">
+                  <h4>{{ deck.name }}</h4>
+                  <span class="deck-lang">{{ deck.language }}</span>
+                </div>
+                <p class="deck-desc">
+                  {{ deck.description }}
+                </p>
+                <div class="card-footer">
+                  <div class="footer-stats">
+                    <span>{{ deck.difficulty || t('dictionary.discover.all_levels') }}</span>
+                    <span>{{ t('dictionary.discover.words_count', { count: deck.wordCount }) }}</span>
+                  </div>
                   <KitBtn
-                    icon="mdi:arrow-left"
-                    variant="text"
-                    :disabled="isBusy"
-                    @click="closePreview"
-                  />
-                  <h3>{{ previewDeck.name }}</h3>
-                  <div class="spacer" />
-                  <KitBtn
+                    variant="tonal"
                     color="primary"
                     size="sm"
                     icon="mdi:plus"
-                    :loading="cloningDeckId === previewDeck.id"
-                    :disabled="isBusy && cloningDeckId !== previewDeck.id"
-                    @click="cloneDeck(previewDeck.id)"
-                  >
-                    {{ t('dictionary.discover.add_to_library') }}
-                  </KitBtn>
-                </div>
-                <div v-if="isPreviewLoading" class="loading-container">
-                  <Icon icon="mdi:loading" class="spin-icon loading-icon" />
-                </div>
-                <KitScrollArea v-else class="preview-list-scroll" size="sm">
-                  <div class="preview-list">
-                    <div v-for="w in previewWords" :key="w.id" class="preview-word-item">
-                      <div class="w-main">
-                        <span class="w-text">{{ w.word }}</span>
-                        <span v-if="w.transcription" class="w-tr">{{ w.transcription }}</span>
-                      </div>
-                      <KitSafeHtml class="w-trans" :html="w.translation" />
-                    </div>
-                  </div>
-                </KitScrollArea>
-              </div>
-
-              <div v-else key="catalog">
-                <div v-if="isCatalogLoading" class="loading-container">
-                  <Icon icon="mdi:loading" class="spin-icon loading-icon" />
-                </div>
-                <div v-else-if="catalogDecks.length === 0" class="empty-catalog">
-                  {{ t('dictionary.discover.no_decks') }}
-                </div>
-                <div v-else class="catalog-grid" :class="{ 'is-disabled': isBusy }">
-                  <div
-                    v-for="deck in catalogDecks"
-                    :key="deck.id"
-                    class="catalog-card"
-                    :class="{
-                      'is-cloning': cloningDeckId === deck.id,
-                      'is-disabled': isBusy && cloningDeckId !== deck.id,
-                    }"
-                    @click="openPreview(deck)"
-                  >
-                    <div class="card-header">
-                      <h4>{{ deck.name }}</h4>
-                      <span class="deck-lang">{{ deck.language }}</span>
-                    </div>
-                    <p class="deck-desc">
-                      {{ deck.description }}
-                    </p>
-                    <div class="card-footer">
-                      <div class="footer-stats">
-                        <span>{{ deck.difficulty || t('dictionary.discover.all_levels') }}</span>
-                        <span>{{ t('dictionary.discover.words_count', { count: deck.wordCount }) }}</span>
-                      </div>
-                      <KitBtn
-                        variant="tonal"
-                        color="primary"
-                        size="sm"
-                        icon="mdi:plus"
-                        class="card-btn"
-                        :title="t('dictionary.discover.add_to_library')"
-                        :loading="cloningDeckId === deck.id"
-                        :disabled="isBusy && cloningDeckId !== deck.id"
-                        @click.stop="cloneDeck(deck.id)"
-                      />
-                    </div>
-                  </div>
+                    class="card-btn"
+                    :title="t('dictionary.discover.add_to_library')"
+                    :loading="cloningDeckId === deck.id"
+                    :disabled="isBusy && cloningDeckId !== deck.id"
+                    @click.stop="cloneDeck(deck.id)"
+                  />
                 </div>
               </div>
-            </Transition>
+            </div>
           </div>
-        </template>
-      </KitTabs>
+        </Transition>
+      </div>
     </div>
   </KitDialog>
 </template>
 
 <style scoped lang="scss">
-.discover-modal-content {
-  :deep(.kit-tabs > .kit-view-switcher) {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-  }
-}
-
 .upload-area {
   text-align: center;
   padding: 48px;

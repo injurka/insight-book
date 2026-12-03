@@ -299,6 +299,10 @@ onUnmounted(() => {
             {{ description ?? title }}
           </p>
 
+          <div v-if="$slots.toolbar" class="dialog-toolbar">
+            <slot name="toolbar" />
+          </div>
+
           <div class="dialog-body">
             <slot />
           </div>
@@ -532,6 +536,10 @@ onUnmounted(() => {
     cursor: not-allowed;
     pointer-events: none;
   }
+}
+.dialog-toolbar {
+  flex-shrink: 0;
+  margin-bottom: 16px;
 }
 .dialog-body {
   flex-grow: 1;

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { useI18n } from 'vue-i18n'
-import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
 
 interface Props {
@@ -12,7 +10,6 @@ withDefaults(defineProps<Props>(), {
   groupCount: 2,
   quoteCount: 3,
 })
-const { t } = useI18n()
 </script>
 
 <template>
@@ -47,25 +44,6 @@ const { t } = useI18n()
               border-radius="20px"
             />
           </div>
-        </div>
-
-        <div class="book-action-skeleton">
-          <KitBtn
-            class="export-placeholder"
-            icon="mdi:download"
-            variant="tonal"
-            color="secondary"
-            size="sm"
-            disabled
-          >
-            <span class="btn-text">{{ t('notebook.export') }}</span>
-          </KitBtn>
-          <KitSkeleton
-            class="book-action-fill"
-            width="100%"
-            height="32px"
-            border-radius="6px"
-          />
         </div>
       </div>
 
@@ -143,8 +121,7 @@ const { t } = useI18n()
   background: rgba(var(--bg-tertiary-color-rgb, 33, 38, 45), 0.65);
 }
 
-.book-cover-skeleton,
-.book-action-skeleton {
+.book-cover-skeleton {
   flex-shrink: 0;
 }
 
@@ -153,19 +130,6 @@ const { t } = useI18n()
   flex: 1;
   min-width: 0;
   flex-direction: column;
-}
-
-.book-action-skeleton {
-  position: relative;
-}
-
-.export-placeholder {
-  visibility: hidden;
-}
-
-.book-action-fill {
-  position: absolute;
-  inset: 0;
 }
 
 .book-title-skeleton {
@@ -281,14 +245,6 @@ const { t } = useI18n()
   .book-group-header-skeleton {
     gap: 12px;
     padding: 12px 16px;
-  }
-
-  .export-placeholder .btn-text {
-    display: none;
-  }
-
-  .export-placeholder :deep(.kit-btn-icon) {
-    margin-right: 0;
   }
 }
 </style>

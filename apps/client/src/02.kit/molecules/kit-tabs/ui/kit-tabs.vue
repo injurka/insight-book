@@ -14,10 +14,12 @@ export interface Props<T extends string | number = string | number> {
   items: TabItem<T>[]
   cache?: boolean
   disabled?: boolean
+  showMobileLabel?: boolean
 }
 
 const props = withDefaults(defineProps<Props<T>>(), {
   disabled: false,
+  showMobileLabel: true,
 })
 const model = defineModel<T>({ required: true })
 
@@ -43,7 +45,7 @@ const currentProps = computed(() => currentTab.value?.props || {})
       full-width
     />
 
-    <div v-if="currentTab" class="mobile-tab-info">
+    <div v-if="showMobileLabel && currentTab" class="mobile-tab-info">
       <span class="mobile-tab-label">{{ currentTab.label }}</span>
     </div>
 

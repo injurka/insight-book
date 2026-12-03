@@ -644,7 +644,8 @@
     "filters": "过滤器",
     "selectedCount": "已选: {count}",
     "quiz": {
-      "title": "语言水平测试: {lang}",
+      "title": "语言水平测试",
+      "titleWithLanguage": "语言水平测试: {lang}",
       "buttonHeader": "进行水平测试",
       "bestScore": "最高分: {score}%",
       "notPassed": "未通过",
@@ -824,7 +825,7 @@
     "inMultipleDecks": "单词在多个牌组中",
     "discover": {
       "title": "发现与导入",
-      "import_tab": "导入 (CSV/Anki)",
+      "import_tab": "导入文件",
       "marketplace_tab": "目录",
       "no_deck": "无牌组 (通用)",
       "upload_title": "上传 CSV 或 Anki 文本文件",
@@ -950,6 +951,8 @@
     "statusLearned": "已掌握",
     "statusUnknown": "未知",
     "contextFromBooks": "书籍中的语境",
+    "bookContextEmpty": "暂未在书籍中找到例句。",
+    "bookContextError": "无法加载书籍中的例句。",
     "fromBook": "出处",
     "aiAssistant": "AI 助手",
     "regenerate": "重新生成",
@@ -1177,9 +1180,6 @@
     "deleteQuote": "删除摘录",
     "deleteConfirmTitle": "删除摘录",
     "deleteConfirmDesc": "您确定要删除此摘录吗？此操作无法撤销。",
-    "export": "导出",
-    "exportMarkdown": "导出为 Markdown",
-    "exportText": "导出为文本",
     "translation": "翻译",
     "note": "笔记",
     "color": "颜色",
@@ -1205,31 +1205,7 @@
     "translationSaved": "翻译已获取并保存",
     "translationFailed": "获取翻译失败",
     "translationError": "获取翻译时出错",
-    "loadQuotesError": "加载摘录出错",
-    "exportMd": {
-      "title": "# 书籍摘录:",
-      "author": "**作者**:",
-      "totalQuotes": "**总摘录数**:",
-      "quotePrefix": "### 摘录 #",
-      "page": "页",
-      "chapter": "章节:",
-      "translation": "**翻译**:",
-      "note": "**笔记**:",
-      "added": "已添加:",
-      "done": "导出为 Markdown 已完成"
-    },
-    "exportTxt": {
-      "title": "书籍摘录:",
-      "author": "作者:",
-      "totalQuotes": "总摘录数:",
-      "quotePrefix": "摘录 #",
-      "page": "页",
-      "chapter": "章节:",
-      "translation": "翻译:",
-      "note": "笔记:",
-      "added": "已添加:",
-      "done": "导出为文本已完成"
-    }
+    "loadQuotesError": "加载摘录出错"
   },
   "errors": {
     "network": "请检查您的网络连接。",

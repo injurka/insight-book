@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { UserDictItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useTts } from '~/01.shared/composables/use-tts'
 import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
@@ -18,6 +18,8 @@ import { useDictWordExamples } from '../composables/use-dict-word-examples'
 
 interface Props {
   word: UserDictItem | null
+  isLoading: boolean
+  hasLoadError: boolean
 }
 
 const props = defineProps<Props>()
@@ -28,12 +30,14 @@ const { aiData, isAiLoading, generateExamples, clear } = useDictWordExamples()
 const analysisStore = useAnalysisStore()
 const authStore = useAuthStore()
 const { t } = useI18n()
+const contextId = useId()
 
 const LlmChatModal = lazyComponent(() => import('~/04.features/llm-chat/ui/llm-chat-modal.vue'))
 const AiExamplesModal = lazyComponent(() => import('~/04.features/analysis/ui/modal/ai-examples-modal.vue'))
 const isChatModalOpen = ref(false)
 const isAiModalOpen = ref(false)
 const isTtsPopoverOpen = ref(false)
+const isContextExpanded = ref(false)
 
 const isAdmin = computed(() => authStore.user?.role === 'admin')
 const difficultyClass = computed(() => {
@@ -55,6 +59,9 @@ const difficultyClass = computed(() => {
   return 'level-hard'
 })
 
+watch([visible, () => props.word?.id], () => {
+  isContextExpanded.value = false
+})
 watch(visible, (isOpen) => {
   if (isOpen)
     clear()
@@ -227,16 +234,31 @@ function getStatusLabel(state: number) {
         <KitSafeHtml class="html-content plain-text" :html="word.notes" />
       </div>
 
-      <div v-if="word.encounters && word.encounters.length > 0" class="detail-section">
-        <h4 class="section-title">
-          <Icon icon="mdi:text-search" /> {{ t('dictWord.contextFromBooks') }}
-        </h4>
-        <ul class="encounters-list">
-          <li v-for="enc in word.encounters" :key="enc.id" class="encounter-item">
-            <span class="book-title">{{ enc.book?.title || t('dictWord.fromBook') }}:</span>
-            <span class="sentence">{{ enc.sentence }}</span>
-          </li>
-        </ul>
+      <div>
+        <KitBtn
+          variant="tonal"
+          color="secondary"
+          icon="mdi:text-search"
+          :append-icon="isContextExpanded ? 'mdi:chevron-up' : 'mdi:chevron-down'"
+          :loading="isLoading"
+          :aria-busy="isLoading"
+          :aria-expanded="isContextExpanded"
+          :aria-controls="isContextExpanded ? contextId : undefined"
+          @click="isContextExpanded = !isContextExpanded"
+        >
+          {{ t('dictWord.contextFromBooks') }}
+        </KitBtn>
+        <div v-if="isContextExpanded" :id="contextId" class="book-context-panel">
+          <ul v-if="word.encounters?.length" class="encounters-list">
+            <li v-for="enc in word.encounters" :key="enc.id" class="encounter-item">
+              <span class="book-title">{{ enc.book?.title || t('dictWord.fromBook') }}:</span>
+              <span class="sentence">{{ enc.sentence }}</span>
+            </li>
+          </ul>
+          <p v-else class="context-message">
+            {{ t(hasLoadError ? 'dictWord.bookContextError' : 'dictWord.bookContextEmpty') }}
+          </p>
+        </div>
       </div>
     </div>
 
@@ -386,6 +408,15 @@ function getStatusLabel(state: number) {
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+.book-context-panel {
+  margin-top: 8px;
+}
+
+.context-message {
+  margin: 0;
+  color: var(--fg-secondary-color);
 }
 
 .encounters-list {

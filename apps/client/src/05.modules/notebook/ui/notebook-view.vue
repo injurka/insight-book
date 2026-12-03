@@ -8,15 +8,12 @@ import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { useTts } from '~/01.shared/composables/use-tts'
-import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
 import { KitImage } from '~/02.kit/atoms/kit-image/ui'
-import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
 import { QuoteModal } from '~/04.features/quote-modal'
 import { QuotePractice } from '~/04.features/quote-practice'
 import { useLibraryStore } from '~/05.modules/library'
-import { useNotebookExport } from '../composables/use-notebook-export'
 import QuoteAnalysisModal from './modal/quote-analysis-modal.vue'
 import NotebookHeader from './partials/notebook-header.vue'
 import NotebookQuoteItem from './partials/notebook-quote-item.vue'
@@ -27,7 +24,6 @@ const { t } = useI18n()
 const toast = useToast()
 const libraryStore = useLibraryStore()
 const tts = useTts()
-const { exportToMarkdown, exportToPlainText } = useNotebookExport()
 
 const searchQuery = ref('')
 const selectedLanguage = ref('all')
@@ -351,32 +347,6 @@ onMounted(async () => {
                 <span class="badge">{{ t('notebook.quotesCount', { count: group.highlights.length }) }}</span>
               </div>
             </div>
-            <div class="book-actions">
-              <KitDropdown placement="bottom-end" width="180px">
-                <template #activator="{ props: dropdownProps }">
-                  <KitBtn
-                    icon="mdi:download"
-                    variant="tonal"
-                    color="secondary"
-                    size="sm"
-                    class="export-btn"
-                    :class="{ 'is-active-btn': dropdownProps.isOpen }"
-                  >
-                    <span class="btn-text">{{ t('notebook.export') }}</span>
-                  </KitBtn>
-                </template>
-                <div class="dropdown-menu-list">
-                  <button class="dropdown-item" @click="exportToMarkdown(group)">
-                    <Icon icon="mdi:markdown" />
-                    {{ t('notebook.exportMarkdown') }}
-                  </button>
-                  <button class="dropdown-item" @click="exportToPlainText(group)">
-                    <Icon icon="mdi:file-document-outline" />
-                    {{ t('notebook.exportText') }}
-                  </button>
-                </div>
-              </KitDropdown>
-            </div>
           </div>
 
           <!-- Book Highlight Block -->
@@ -634,10 +604,6 @@ onMounted(async () => {
       }
     }
   }
-
-  .book-actions {
-    flex-shrink: 0;
-  }
 }
 
 .highlights-list {
@@ -785,52 +751,6 @@ onMounted(async () => {
     background: rgba(var(--fg-accent-color-rgb, 255, 193, 7), 0.35);
     border-radius: 2px;
     color: inherit;
-  }
-}
-
-.export-btn {
-  .btn-text {
-    @include media-down(xs) {
-      display: none;
-    }
-  }
-
-  :deep(.kit-btn-icon) {
-    @include media-down(xs) {
-      margin-right: 0;
-    }
-  }
-}
-
-// Dropdown styles
-.dropdown-menu-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px;
-}
-
-.dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border: none;
-  background: transparent;
-  color: var(--fg-primary-color);
-  font-size: 0.9rem;
-  cursor: pointer;
-  border-radius: 6px;
-  text-align: left;
-  width: 100%;
-
-  &:hover {
-    background-color: var(--bg-hover-color);
-    color: var(--fg-accent-color);
-  }
-
-  svg {
-    font-size: 1.15rem;
   }
 }
 
