@@ -28,8 +28,12 @@ const store = useDictionaryStore()
 const analysisStore = useAnalysisStore()
 const { t } = useI18n()
 const { exportToAnki } = useAnkiExport()
-const { list, containerProps, wrapperProps } = useVirtualList(computed(() => store.filteredWords), { itemHeight: 110 })
 
+const listRowHeight = 116
+
+const { list, containerProps, wrapperProps } = useVirtualList(computed(() => store.filteredWords), { itemHeight: listRowHeight })
+
+const gridRowHeight = 156
 const gridContainerRef = shallowRef<HTMLElement | null>(null)
 
 const { width: gridContainerWidth } = useElementSize(gridContainerRef)
@@ -56,9 +60,10 @@ const gridRows = computed(() => {
   return rows
 })
 
-const { list: gridList, containerProps: gridContainerProps, wrapperProps: gridWrapperProps } = useVirtualList(gridRows, { itemHeight: 140 })
+const { list: gridList, containerProps: gridContainerProps, wrapperProps: gridWrapperProps } = useVirtualList(gridRows, { itemHeight: gridRowHeight })
 
 const activeContainer = computed(() => props.viewMode === 'grid' ? gridContainerProps.ref.value : containerProps.ref.value)
+
 const { y: scrollTop } = useScroll(activeContainer)
 const { height: viewportHeight } = useElementSize(activeContainer)
 
@@ -66,15 +71,13 @@ watch(() => gridContainerProps.ref.value, (el) => {
   if (el)
     gridContainerRef.value = el
 }, { immediate: true })
-
 watch([scrollTop, viewportHeight, () => store.words.length, () => store.isLoadingMore, () => props.viewMode], () => {
   const count = props.viewMode === 'grid' ? gridRows.value.length : store.words.length
-  const itemHeight = props.viewMode === 'grid' ? 140 : 110
+  const itemHeight = props.viewMode === 'grid' ? gridRowHeight : listRowHeight
 
   if (scrollTop.value + viewportHeight.value >= count * itemHeight - 600)
     store.loadMore()
 }, { flush: 'post' })
-
 watch(() => [store.searchTerm, store.selectedLanguage, store.selectedDeckId, store.selectedDifficulty, store.selectedStatus], () => {
   containerProps.ref.value?.scrollTo({ top: 0 })
   gridContainerProps.ref.value?.scrollTo({ top: 0 })
@@ -114,20 +117,30 @@ function handleEditWord(item: UserDictItem) {
   <div class="words-content">
     <Transition name="fade">
       <div v-if="store.selectedWordIds.size > 0 && isEditMode" class="bulk-action-bar">
-        <span class="selected-count">{{ t('dictionary.selectedCount', { count: store.selectedWordIds.size }) }}</span>
-        <div class="actions">
-          <KitBtn size="sm" variant="text" @click="store.selectAllFiltered()">
+        <div class="selection-controls">
+          <span class="selected-count" role="status">{{ t('dictionary.selectedCount', { count: store.selectedWordIds.size }) }}</span>
+          <KitBtn
+            size="sm"
+            density="compact"
+            variant="text"
+            @click="store.selectAllFiltered()"
+          >
             {{ t('dictionary.selectAll') }}
           </KitBtn>
-          <KitBtn size="sm" variant="text" @click="store.clearSelection()">
+          <KitBtn
+            size="sm"
+            density="compact"
+            variant="text"
+            @click="store.clearSelection()"
+          >
             {{ t('dictionary.resetSelection') }}
           </KitBtn>
-          <div class="divider" />
+        </div>
+        <div class="actions">
           <KitTooltip :text="t('dictionary.exportAnkiHint')" placement="top">
             <KitBtn
               size="sm"
-              color="primary"
-              variant="tonal"
+              variant="outlined"
               icon="mdi:export-variant"
               @click="handleExport"
             >
@@ -136,8 +149,7 @@ function handleEditWord(item: UserDictItem) {
           </KitTooltip>
           <KitBtn
             size="sm"
-            color="primary"
-            variant="tonal"
+            variant="outlined"
             icon="mdi:folder-move-outline"
             @click="emit('openBulkMove')"
           >
@@ -182,7 +194,11 @@ function handleEditWord(item: UserDictItem) {
       class="virtual-list-container"
       @scroll="gridContainerProps.onScroll"
     >
-      <div v-bind="gridWrapperProps" class="virtual-list-wrapper">
+      <div
+        v-bind="gridWrapperProps"
+        class="virtual-list-wrapper"
+        :style="{ '--dictionary-row-height': `${gridRowHeight}px` }"
+      >
         <div
           v-for="row in gridList"
           :key="row.index"
@@ -197,7 +213,6 @@ function handleEditWord(item: UserDictItem) {
             :is-edit-mode="isEditMode"
             :is-selected="store.selectedWordIds.has(item.id)"
             @click="handleItemClick"
-            @toggle-selection="store.toggleWordSelection"
             @edit="handleEditWord"
             @delete="openDeleteWord"
           />
@@ -211,7 +226,11 @@ function handleEditWord(item: UserDictItem) {
       class="virtual-list-container"
       @scroll="containerProps.onScroll"
     >
-      <div v-bind="wrapperProps" class="virtual-list-wrapper">
+      <div
+        v-bind="wrapperProps"
+        class="virtual-list-wrapper"
+        :style="{ '--dictionary-row-height': `${listRowHeight}px` }"
+      >
         <DictionaryItem
           v-for="item in list"
           :key="item.data.id"
@@ -220,7 +239,6 @@ function handleEditWord(item: UserDictItem) {
           :is-edit-mode="isEditMode"
           :is-selected="store.selectedWordIds.has(item.data.id)"
           @click="handleItemClick"
-          @toggle-selection="store.toggleWordSelection"
           @edit="handleEditWord"
           @delete="openDeleteWord"
         />
@@ -266,31 +284,36 @@ function handleEditWord(item: UserDictItem) {
 }
 .bulk-action-bar {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  background-color: var(--bg-tertiary-color);
-  padding: 8px 16px;
-  border-radius: 8px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 10px;
   margin-bottom: 12px;
-  border: 1px solid var(--border-primary-color);
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.bulk-action-bar .selected-count {
-  font-weight: 600;
-  color: var(--fg-accent-color);
-}
-.bulk-action-bar .actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.bulk-action-bar .divider {
-  width: 1px;
-  height: 20px;
-  background-color: var(--border-secondary-color);
-  margin: 0 4px;
+  border: 1px solid var(--border-secondary-color);
+  border-radius: 12px;
+  background-color: var(--bg-secondary-color);
+
+  .selection-controls,
+  .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .selected-count {
+    padding: 5px 8px;
+    border-radius: 6px;
+    background-color: var(--bg-accent-color);
+    color: color-mix(in srgb, var(--fg-accent-color) 70%, var(--fg-primary-color));
+    font-size: 0.8rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+  }
 }
 .virtual-list-container {
   flex-grow: 1;

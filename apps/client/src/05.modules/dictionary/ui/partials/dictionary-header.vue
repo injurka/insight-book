@@ -75,10 +75,11 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
                 icon="mdi:brain"
                 :color="trainingStore.totalReviewCount > 0 ? 'primary' : 'accent'"
                 :variant="trainingStore.totalReviewCount > 0 ? 'solid' : 'outlined'"
-                :class="{ 'is-active-btn': props.isOpen }"
-                class="full-width-btn"
+                :aria-expanded="props.isOpen"
+                class="training-btn"
               >
-                {{ t('dictionary.training') }} <Icon icon="mdi:chevron-down" class="ml-1" />
+                <span class="training-label">{{ t('dictionary.training') }}</span>
+                <Icon icon="mdi:chevron-down" class="training-chevron" />
               </KitBtn>
             </template>
             <div class="dropdown-menu-list">
@@ -106,6 +107,7 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
               icon="mdi:bookshelf"
               variant="tonal"
               color="primary"
+              :aria-label="t('dictionary.discover.title')"
               @click="emit('openDiscover')"
             />
           </KitTooltip>
@@ -115,15 +117,17 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
               icon="mdi:folder-cog-outline"
               variant="tonal"
               color="secondary"
+              :aria-label="t('dictionary.manageDecks')"
               @click="emit('openManageDecks')"
             />
           </KitTooltip>
 
-          <KitTooltip text="Пройти квиз по уровням" placement="bottom">
+          <KitTooltip :text="t('dictionary.quiz.buttonHeader')" placement="bottom">
             <KitBtn
               icon="mdi:trophy-outline"
               variant="tonal"
               color="accent"
+              :aria-label="t('dictionary.quiz.buttonHeader')"
               @click="emit('openQuiz')"
             />
           </KitTooltip>
@@ -138,6 +142,8 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
                 :icon="isEditMode ? 'mdi:check' : 'mdi:pencil-outline'"
                 variant="text"
                 :color="isEditMode ? 'primary' : 'secondary'"
+                :aria-label="isEditMode ? t('dictionary.done') : t('dictionary.edit')"
+                :class="{ 'is-active': isEditMode }"
                 @click="isEditMode = !isEditMode"
               />
             </KitTooltip>
@@ -146,6 +152,7 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
                 icon="mdi:chart-box-outline"
                 variant="text"
                 color="secondary"
+                :aria-label="t('dictionary.stats')"
                 @click="emit('openStats')"
               />
             </KitTooltip>
@@ -154,6 +161,8 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
                 :icon="isFiltersOpen ? 'mdi:chevron-up' : 'mdi:tune-variant'"
                 variant="text"
                 :color="isFiltersOpen ? 'primary' : 'secondary'"
+                :aria-label="t('dictionary.filters')"
+                :aria-expanded="isFiltersOpen"
                 @click="isFiltersOpen = !isFiltersOpen"
               />
             </KitTooltip>
@@ -213,6 +222,11 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
   margin-bottom: 24px;
   flex-shrink: 0;
 
+  @include media-down(sm) {
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
   .header-bottom {
     display: flex;
     align-items: flex-start;
@@ -260,8 +274,9 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
         gap: 8px;
       }
 
-      .ml-1 {
+      .training-chevron {
         margin-left: 4px;
+        flex-shrink: 0;
       }
 
       .stats-badge {
@@ -324,7 +339,7 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
 
         .filter-search-input {
           flex: 0 0 auto;
-          width: 100%;
+          min-width: 0;
         }
 
         .filter-select {
@@ -342,22 +357,97 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
         gap: 12px;
 
         .main-actions {
-          width: 100%;
-          display: flex;
-
           .training-dropdown {
             flex: 1;
+            min-width: 0;
 
-            :deep(.kit-select-trigger),
-            .full-width-btn {
+            .training-btn {
               width: 100%;
-              justify-content: center;
             }
+          }
+        }
+      }
+    }
+
+    @include media-down(sm) {
+      gap: 8px;
+
+      .actions-and-stats {
+        gap: 6px;
+
+        .main-actions .training-dropdown {
+          flex: 0 1 auto;
+          margin-inline-end: auto;
+
+          :deep(.dropdown-trigger) {
+            min-width: 0;
+          }
+        }
+
+        .kit-btn {
+          min-height: 40px;
+          border-radius: 10px;
+
+          &.kit-btn--icon-only {
+            width: 40px;
+          }
+        }
+
+        .training-btn {
+          height: auto;
+          padding: 6px 10px;
+          border: 0;
+          background-color: var(--bg-tertiary-color);
+          color: var(--fg-primary-color);
+
+          @media (hover: hover) and (pointer: fine) {
+            &:hover {
+              background-color: var(--bg-hover-color);
+            }
+          }
+
+          :deep(.kit-btn-icon) {
+            font-size: 1.2em;
+            margin-inline-end: 4px;
+          }
+
+          .training-chevron {
+            margin-inline-start: 6px;
+            font-size: 1.1em;
+          }
+
+          &.kit-btn--solid .training-chevron {
+            color: var(--fg-accent-color);
+          }
+
+          &[aria-expanded='true'] .training-chevron {
+            transform: rotate(180deg);
+          }
+
+          .training-label {
+            min-width: 0;
+            white-space: normal;
+            overflow-wrap: anywhere;
           }
         }
 
         .stats-badge {
-          width: 100%;
+          padding-top: 4px;
+          border-top: 1px solid var(--border-secondary-color);
+
+          .badge {
+            background: none;
+            padding: 0;
+            font-variant-numeric: tabular-nums;
+            white-space: normal;
+            overflow-wrap: anywhere;
+          }
+
+          .kit-btn.is-active,
+          .kit-btn[aria-expanded='true'] {
+            background-color: var(--bg-accent-color);
+            color: var(--fg-accent-color);
+          }
         }
       }
     }

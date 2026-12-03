@@ -55,6 +55,10 @@ async function copyPrefixToDump(
   const uploaded: string[] = []
 
   for (const key of keys) {
+    // S3 listings can include folder markers alongside files.
+    if (key.endsWith('/'))
+      continue
+
     const fileData = await sourceStorage.getFile(key)
 
     if (!fileData)

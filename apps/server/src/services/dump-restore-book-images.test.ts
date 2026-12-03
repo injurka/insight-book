@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createClient } from '@libsql/client'
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, spyOn } from 'bun:test'
 import { restoreDump } from '../scripts/seed-from-dump'
 import { executeDump } from './dump.service'
 import { LocalStorageService } from './storage.service'
@@ -47,6 +47,11 @@ describe('dump and restore of illustrated books', () => {
 
       const imageBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50])
       await sourceStorage.uploadFile('books/42/illustration.webp', imageBytes, 'image/webp')
+      const listFiles = sourceStorage.listFilesInFolder.bind(sourceStorage)
+      const listFilesSpy = spyOn(sourceStorage, 'listFilesInFolder').mockImplementation(async (prefix, options) => [
+        'books/42/',
+        ...await listFiles(prefix, options),
+      ])
 
       const dumpPrefix = await executeDump(() => {}, {
         mainClient,
@@ -120,6 +125,17 @@ describe('dump and restore of illustrated books', () => {
         specificDump: partialDump,
       })).rejects.toThrow()
       expect(await Bun.file(path.join(tmpDir, 'untouched.sqlite')).exists()).toBe(false)
+
+      await sourceStorage.deleteFile('books/42/illustration.webp')
+      listFilesSpy.mockResolvedValue(['books/42/illustration.webp'])
+      await expect(executeDump(() => {}, {
+        databaseUrl: 'libsql://unused.example',
+        catalogDatabaseUrl: 'libsql://unused.example',
+        dumpMedia: false,
+        sourceStorage,
+        targetDumpStorage: dumpStorage,
+        skipDumpLog: true,
+      })).rejects.toThrow('Could not read books/42/illustration.webp')
     }
     finally {
       await rm(tmpDir, { recursive: true, force: true })
