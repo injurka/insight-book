@@ -518,7 +518,7 @@ export class AuthSessionManager {
   }
 
   private async authenticatedRequest(input: RequestInfo | URL, init: RequestInit | undefined, getToken: () => string | null): Promise<Response> {
-    if (this.native && this.restorePending)
+    if (this.restorePending)
       await this.restorePending
 
     const identity = authSessionIdentity()

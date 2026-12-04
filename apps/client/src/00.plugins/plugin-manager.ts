@@ -10,12 +10,12 @@ import type {
   PluginUIWidget,
   UIPosition,
 } from '@injurka/insight-book-plugin-api'
-import type { App, Component } from 'vue'
+import type { App, AsyncComponentLoader, Component } from 'vue'
 import type { RouteComponent, Router } from 'vue-router'
 import { clearPluginContext } from '@injurka/insight-book-plugin-api'
 import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { init, loadRemote, registerRemotes } from '@module-federation/enhanced/runtime'
-import { defineComponent, h, markRaw, reactive } from 'vue'
+import { defineAsyncComponent, defineComponent, h, markRaw, reactive } from 'vue'
 import { z } from 'zod'
 import { defaultRepositories } from '~/00.plugins/di'
 import { i18n } from '~/00.plugins/i18n'
@@ -109,6 +109,11 @@ function toMfRemoteName(pluginId: string) {
   return `plugin_${pluginId.replace(/\W/g, '_')}`
 }
 
+function isPluginPageLoader(page: Component): page is AsyncComponentLoader {
+  // Match Vue Router's distinction between lazy loaders and functional route components.
+  return typeof page === 'function' && !('displayName' in page || 'props' in page || '__vccOpts' in page)
+}
+
 function logPluginInfo(message: string) {
   // eslint-disable-next-line no-console -- lifecycle and success messages are informational, not warnings
   console.info(message)
@@ -179,7 +184,13 @@ export function usePluginManager(): PluginManager {
   })
 
   const createProtectedPluginRouteComponent = (pluginName: string, pageComponent: Component): RouteComponent => {
-    const rawPage = markRaw(pageComponent)
+    const rawPage = markRaw(isPluginPageLoader(pageComponent)
+      ? defineAsyncComponent(async () => {
+          const page = await pageComponent()
+
+          return 'default' in page ? page.default : page
+        })
+      : pageComponent)
 
     return defineComponent({
       name: `PluginRouteBoundary_${pluginName.replace(/\W+/g, '_')}`,

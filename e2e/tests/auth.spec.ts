@@ -14,6 +14,24 @@ test.describe('auth', () => {
     await expect(page.locator('.library-view')).toBeVisible()
   })
 
+  test('F5 в личной библиотеке сохраняет вход при медленном восстановлении сессии', async ({ page }) => {
+    await loginAsAdmin(page)
+    const booksTab = page.getByRole('button', { name: 'Книги и документы', exact: true })
+    await booksTab.click()
+    await expect(page).toHaveURL(/\?view=books$/)
+    await page.route(/\/api\/auth\/session\/refresh$/, async (route) => {
+      await new Promise(resolve => setTimeout(resolve, 750))
+      await route.continue()
+    })
+
+    const booksResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/books')
+    await page.reload()
+
+    expect((await booksResponse).status()).toBe(200)
+    await expect(page).toHaveURL(/\?view=books$/)
+    await expect(booksTab).toHaveAttribute('aria-current', 'page')
+  })
+
   test('выход из аккаунта → снова /sign-in', async ({ page }) => {
     await loginAsAdmin(page)
     await page.waitForURL(url => new URL(url).pathname === '/')

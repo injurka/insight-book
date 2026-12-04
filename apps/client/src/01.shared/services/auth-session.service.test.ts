@@ -188,6 +188,27 @@ describe('renewable client sessions (RAM accessToken + HttpOnly cookie / Native 
     assertNoTokensInLocalStorage()
   })
 
+  it('waits for web session restore before sending a library request on reload', async () => {
+    localStorage.setItem('insight_auth_active', '1')
+    const refresh = deferred<Response>()
+    const transport = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/refresh'))
+        return refresh.promise
+
+      return reply({}, new Headers(init?.headers).get('Authorization') === 'Bearer access-2' ? 200 : 401)
+    })
+    const manager = new AuthSessionManager(transport, base, { native: false })
+    const restoring = manager.restoreSession()
+    const books = manager.wrap(getToken)(`${base}/api/books`)
+
+    await vi.waitFor(() => expect(transport).toHaveBeenCalled())
+    expect(transport.mock.calls.map(([url]) => url)).toEqual([`${base}/api/auth/session/refresh`])
+
+    refresh.resolve(reply(webNext))
+    await expect(restoring).resolves.toBe(true)
+    await expect(books).resolves.toMatchObject({ status: 200 })
+  })
+
   it('uses OS Keyring and X-Auth-Transport: native in Tauri mode (store, rotate, restore, clear)', async () => {
     let keyringSecret: string | null = null
     const storeSpy = vi.fn(async (token: string) => {

@@ -4,19 +4,20 @@ import { resolve } from 'node:path'
 import { CJK_WEIGHTS } from '../../src/01.shared/lib/cjk-fonts.ts'
 
 const publicDir = resolve(import.meta.dirname, '../../public')
-const preloadWeights = ['regular'] as const
+const startupUnicodeRanges = /(?:^|,)U\+(?:20-7e|40e-44f)(?:,|;)/i
 
-function fontPathsForWeights(targetWeights: readonly string[]): string[] {
-  return targetWeights.flatMap((weight) => {
-    const directory = `fonts/split/${weight}`
-    const css = readFileSync(resolve(publicDir, directory, 'result-critical.css'), 'utf8')
+function criticalFontPathsForWeight(weight: string, startupOnly = false): string[] {
+  const directory = `fonts/split/${weight}`
+  const css = readFileSync(resolve(publicDir, directory, 'result-critical.css'), 'utf8')
+  const faces = css.matchAll(/url\(["']?\.\/([^"')]+\.woff2(?:\?[^"')]+)?)["']?\)[^{}]*unicode-range:\s*([^}]+)/g)
 
-    return Array.from(css.matchAll(/url\(["']?\.\/([^"')]+\.woff2)["']?\)/g), match => `${directory}/${match[1]}`)
-  })
+  return Array.from(faces)
+    .filter(([, , ranges]) => !startupOnly || startupUnicodeRanges.test(ranges))
+    .map(([, file]) => `${directory}/${file}`)
 }
 
 export function criticalFontPaths(): string[] {
-  return fontPathsForWeights(CJK_WEIGHTS)
+  return CJK_WEIGHTS.flatMap(weight => criticalFontPathsForWeight(weight))
 }
 
 export function fontPreloads(): Plugin {
@@ -31,9 +32,8 @@ export function fontPreloads(): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler() {
-        // Preload only primary regular critical subsets in <head> so startup
-        // bandwidth is not saturated with 18 simultaneous font downloads.
-        return fontPathsForWeights(preloadWeights).map(path => ({
+        // Preload the regular subsets containing basic Latin and Russian.
+        return criticalFontPathsForWeight('regular', true).map(path => ({
           tag: 'link',
           attrs: {
             rel: 'preload',

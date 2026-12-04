@@ -1,7 +1,7 @@
 import type { InsightBookPlugin, InsightBookPluginContext } from '@injurka/insight-book-plugin-api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { request } from '~/01.shared/services/api.service'
 import { usePluginManager } from './plugin-manager'
 
@@ -671,6 +671,27 @@ describe('plugin hardening - scoped context, cleanup, and error boundary', () =>
     vi.clearAllMocks()
     vi.spyOn(console, 'error').mockImplementation(() => { })
     vi.spyOn(console, 'warn').mockImplementation(() => { })
+  })
+
+  it('renders a lazy plugin page inside its error boundary', async () => {
+    const { flushPromises, mount } = await import('@vue/test-utils')
+    const manager = usePluginManager()
+    const router = createTestRouter()
+    const loadPage = vi.fn(async () => ({ default: createTestComponent('LazyPluginPage') }))
+
+    await manager.install(null, router, [createTestPlugin({ pages: { index: loadPage } })])
+    expect(loadPage).not.toHaveBeenCalled()
+
+    await router.push('/plugin/test-plugin')
+    const wrapper = mount(RouterView, { global: { plugins: [router] } })
+
+    try {
+      await flushPromises()
+      expect(wrapper.get('.kit-error-boundary__content').text()).toBe('LazyPluginPage')
+    }
+    finally {
+      wrapper.unmount()
+    }
   })
 
   it('isolates plugin contexts by pluginId so installing plugin B does not clobber plugin A', async () => {

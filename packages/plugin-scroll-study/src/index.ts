@@ -5,16 +5,13 @@ import { registerScrollStudyIcons } from './shared/icons'
 import en from './shared/locales/en'
 import ru from './shared/locales/ru'
 import zh from './shared/locales/zh'
-import '../../../apps/client/public/fonts/split/regular/result-critical.css'
-import '../../../apps/client/public/fonts/split/medium/result-critical.css'
-import '../../../apps/client/public/fonts/split/semibold/result-critical.css'
 
 const TrainingModeWidget = defineAsyncComponent(() => import('./modules/scroll-study/ui/partials/training-mode-widget.vue'))
 
 const plugin: InsightBookPlugin = {
   id: 'scroll-study',
   name: 'Изучение свитков',
-  version: '1.0.0',
+  version: '1.0.7',
   description: 'Магическое исследование свитков и иероглифов на шестиугольной доске в стиле ThaumCraft.',
   icon: 'mdi:scroll-text-outline',
 
