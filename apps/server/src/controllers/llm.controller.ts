@@ -2,9 +2,10 @@ import type { ModelMessage } from '../types'
 import type { TokenUsage } from '../utils/llm-api'
 import { Elysia, t } from 'elysia'
 import { ERROR_CODES } from '../constants/error-codes'
+import { adminService } from '../services/admin.service'
 import { checkTokenLimit } from '../services/limits.service'
 import { trackTokenUsage } from '../services/token.service'
-import { analyzeSentence } from '../services/word-analysis.service'
+import { analyzeSentence, regenerateWordAnalysis } from '../services/word-analysis.service'
 import { authPlugin } from '../utils/auth'
 import { AppError, handleElysiaError } from '../utils/errors'
 import { extractLlmConfig, normalizeLanguageCode, parseLlmJson } from '../utils/helpers'
@@ -136,16 +137,11 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
     const {
       sentence,
       language,
-      targetLang = 'ru',
+      targetLang,
+      targetLanguage,
       context,
       type = 'sentence',
-    } = body as {
-      sentence: string
-      language: string
-      targetLang?: string
-      context?: string
-      type?: 'sentence' | 'word'
-    }
+    } = body
     const config = extractLlmConfig(request)
 
     return analyzeSentence(
@@ -153,7 +149,7 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
       0,
       sentence,
       normalizeLanguageCode(language),
-      targetLang,
+      targetLang || targetLanguage || 'ru',
       config,
       context || '',
       type,
@@ -163,7 +159,25 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
       sentence: t.String({ minLength: 1, maxLength: 600 }),
       language: t.String({ minLength: 1, maxLength: 32 }),
       targetLang: t.Optional(t.String({ maxLength: 32 })),
+      targetLanguage: t.Optional(t.String({ maxLength: 32 })),
       context: t.Optional(t.String({ maxLength: 5000 })),
       type: t.Optional(t.Union([t.Literal('sentence'), t.Literal('word')])),
+    }),
+  })
+  .post('/word-analysis/regenerate', async ({ userId, body, request }) => {
+    await adminService.assertAdmin(userId)
+    llmLimiter(`llm:${userId}:${getClientIp(request)}`)
+
+    return regenerateWordAnalysis(
+      userId,
+      body.word,
+      normalizeLanguageCode(body.language),
+      body.targetLanguage,
+    )
+  }, {
+    body: t.Object({
+      word: t.String({ minLength: 1, maxLength: 600 }),
+      language: t.String({ minLength: 1, maxLength: 32 }),
+      targetLanguage: t.String({ minLength: 1, maxLength: 32 }),
     }),
   })

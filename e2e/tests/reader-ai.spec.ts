@@ -75,38 +75,49 @@ test.describe('reader-ai: чтение и ИИ-анализ', () => {
     if (!upgradeRes.ok())
       throw new Error(`E2E session upgrade failed: ${upgradeRes.status()} ${await upgradeRes.text()}`)
 
+    await page.addInitScript(() => {
+      localStorage.setItem('global-auto-analyze-page', 'false')
+
+      if (!sessionStorage.getItem('insight_e2e_session_initialized')) {
+        localStorage.setItem('insight_auth_active', '1')
+        sessionStorage.setItem('insight_e2e_session_initialized', '1')
+      }
+    })
     await page.goto(`/reader?bookId=${bookId}`)
     // ждём готовности страницы ридера: токенизированные слова
     await expect(page.locator('.reader-content .word').first()).toBeVisible()
   })
 
-  test('клик по слову → WordPopover → «Перевести с ИИ» → сохранение в словарь', async ({ page, request }) => {
-    // 1. Клик по слову в ридере
-    await page.locator('.reader-content .word[data-word="quixotic"]').first().click()
+  test('админ обновляет кеш разбора слова и сохраняет новый перевод в словарь', async ({ page, request }) => {
+    await page.route(/\/api\/llm\/word-analysis\/regenerate(?:\?.*)?$/, async (route) => {
+      expect(route.request().postDataJSON()).toEqual({ word: 'quixotic', language: 'en', targetLanguage: 'ru' })
+      await route.fulfill({
+        json: { translation: 'романтик', transcription: 'kwɪkˈsɒtɪk', grammarRules: [], vocabulary: [] },
+      })
+    })
+
+    const word = page.locator('.reader-content .word[data-word="quixotic"]').first()
+    await word.click()
     const popover = page.locator('.word-popover')
     await expect(popover).toBeVisible()
-
-    // 2. В словаре перевода нет — ИИ-перевод подгружается сам (мок /analyze)
     await expect(popover.locator('.translation')).toContainText('RU-WORD: quixotic')
 
-    // 3. Явно дёргаем кнопку «Перевести с ИИ» (робот): off → on
-    const aiToggle = popover.locator('.popover-actions button.kit-btn').nth(2)
-    await aiToggle.click()
-    await expect(popover.locator('.translation')).not.toContainText('RU-WORD: quixotic')
-    await aiToggle.click()
-    await expect(popover.locator('.translation')).toContainText('RU-WORD: quixotic')
+    await popover.getByRole('button', { name: 'Перегенерировать кеш разбора слова' }).click()
+    await expect(popover.locator('.translation')).toHaveText('романтик')
 
-    // 4. Сохранение в словарь (звезда) → диалог «Добавить в словарь»
-    await popover.locator('.popover-actions button.kit-btn').nth(3).click()
+    await page.keyboard.press('Escape')
+    await expect(popover).toBeHidden()
+    await word.click()
+    await expect(popover.locator('.translation')).toHaveText('романтик')
+
+    await popover.getByRole('button', { name: 'Сохранить в словарь' }).click()
     const dialog = page.locator('.dialog-root', { hasText: 'Добавить в словарь' })
     await expect(dialog.locator('h3.dict-word')).toHaveText('quixotic')
-    // AI-перевод подставлен в карточку
-    await expect(dialog.locator('.preview-box').first()).toContainText('RU-WORD: quixotic')
+    await expect(dialog.locator('.preview-box').first()).toContainText('романтик')
 
     await dialog.getByRole('button', { name: 'Добавить', exact: true }).click()
     await expect(dialog).toBeHidden()
 
-    // 5. Проверяем, что слово реально сохранилось — через API сервера
     await expect
       .poll(async () => {
         const dict = await apiGet(request, adminToken, '/api/dictionary')

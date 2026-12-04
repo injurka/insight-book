@@ -48,6 +48,7 @@ const isAiModalOpen = ref(false)
 const isChatModalOpen = ref(false)
 const chatWord = ref('')
 const isAiLoading = ref(false)
+const isRegeneratingWordAnalysis = ref(false)
 const aiData = ref<GeneratedWordExamples | null>(null)
 const innerRef = ref<HTMLElement | null>(null)
 const contentHeight = ref<string>('auto')
@@ -150,6 +151,29 @@ function playWordTTS() {
       stop(word)
     else
       speak(word)
+  }
+}
+async function regenerateWordAnalysis() {
+  if (isRegeneratingWordAnalysis.value)
+    return
+
+  if (networkStore.effectiveOffline) {
+    toast.warn(t('network.needOnline'))
+
+    return
+  }
+
+  isRegeneratingWordAnalysis.value = true
+
+  try {
+    if (await analysisStore.regenerateWordAnalysis())
+      toast.success(t('analysis.wordAnalysisRegenerated'))
+  }
+  catch (error) {
+    toast.error(error instanceof Error ? error.message : t('analysis.wordAnalysisRegenerationFailed'))
+  }
+  finally {
+    isRegeneratingWordAnalysis.value = false
   }
 }
 async function fetchAiExamples() {
@@ -343,11 +367,24 @@ onUnmounted(() => {
               </div>
             </KitDropdown>
 
+            <KitTooltip v-if="authStore.user?.role === 'admin'" :text="t('analysis.regenerateWordAnalysis')" placement="bottom">
+              <KitBtn
+                icon="mdi:refresh"
+                size="xs"
+                variant="text"
+                :aria-label="t('analysis.regenerateWordAnalysis')"
+                :disabled="analysisStore.wordPopover.isLoading"
+                :loading="isRegeneratingWordAnalysis"
+                @click.stop="regenerateWordAnalysis"
+              />
+            </KitTooltip>
+
             <KitTooltip v-if="!shouldHideDictActions && authStore.user && !networkStore.effectiveOffline" :text="analysisStore.wordPopover.isSaved ? t('analysis.editCard') : t('analysis.saveToDict')" placement="bottom-end">
               <KitBtn
                 :icon="analysisStore.wordPopover.isSaved ? 'mdi:star' : 'mdi:star-outline'"
                 size="xs"
                 variant="text"
+                :aria-label="analysisStore.wordPopover.isSaved ? t('analysis.editCard') : t('analysis.saveToDict')"
                 :class="{ 'is-saved-star': analysisStore.wordPopover.isSaved }"
                 @click.stop="openSaveDialog"
               />

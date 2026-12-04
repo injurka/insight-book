@@ -747,6 +747,14 @@ export const api = {
   },
 
   llm: {
+    regenerateWordAnalysis: (word: string, language: string, targetLanguage: string) =>
+      request<LlmAnalysis>('/api/llm/word-analysis/regenerate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ word, language, targetLanguage }),
+        timeout: 125_000,
+        silentErrors: true,
+      }),
     generate: async <T = unknown>(payload: {
       action?: string
       prompt?: string

@@ -934,22 +934,47 @@ export const useAnalysisStore = defineStore('analysis', () => {
     }
   }
 
-  function applyAiAnalysisData(analysisData: LlmAnalysis) {
-    if (!wordPopover.value)
+  function getAiTranscription(analysis: LlmAnalysis, word: string) {
+    const vocabMatch = analysis.vocabulary?.find(item => item?.word && (item.word.includes(word) || word.includes(item.word)))
+
+    return analysis.transcription || vocabMatch?.transcription || ''
+  }
+
+  function applyAiAnalysisData(analysisData: LlmAnalysis, replacePrevious = false) {
+    const popover = wordPopover.value
+
+    if (!popover)
       return
 
-    wordPopover.value.aiData = analysisData
+    const previous = replacePrevious ? popover.aiData : undefined
+    popover.aiData = analysisData
+    const replaceableTranslations = ['', previous?.translation, i18n.global.t('analysis.wordNotFoundInDict')]
 
-    if (!wordPopover.value.translation || wordPopover.value.translation === i18n.global.t('analysis.wordNotFoundInDict')) {
-      wordPopover.value.translation = analysisData.translation
-    }
+    if (replacePrevious)
+      replaceableTranslations.push(i18n.global.t('analysis.offlineTranslationNotFound'))
 
-    const targetWord = wordPopover.value.word
-    const vocabMatch = analysisData.vocabulary?.find(vocabItem => vocabItem?.word && (vocabItem.word.includes(targetWord) || targetWord.includes(vocabItem.word)))
+    if (replaceableTranslations.includes(popover.translation))
+      popover.translation = analysisData.translation
 
-    if (!wordPopover.value.transcription) {
-      wordPopover.value.transcription = analysisData.transcription || vocabMatch?.transcription || ''
-    }
+    if (!popover.transcription || (previous && popover.transcription === getAiTranscription(previous, popover.word)))
+      popover.transcription = getAiTranscription(analysisData, popover.word)
+  }
+
+  async function regenerateWordAnalysis() {
+    const popover = wordPopover.value
+    const { book } = resolveEffectiveBook()
+
+    if (!popover || !book || popover.isLoading)
+      return false
+
+    const settings = useGlobalSettingsStore()
+    const targetLanguage = settings.appLanguage
+    const analysis = await repos.analysis.regenerateWordAnalysis(popover.word, book.language, targetLanguage)
+
+    if (wordPopover.value === popover && settings.appLanguage === targetLanguage)
+      applyAiAnalysisData(analysis, true)
+
+    return true
   }
 
   async function checkAndApplyCachedTranslation(word: string): Promise<boolean> {
@@ -1366,6 +1391,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
     cancelPageAnalysis,
     closePageAnalysisModal,
     fetchAiTranslation,
+    regenerateWordAnalysis,
     handleWordClick,
     lookupStandaloneWord,
     handleSentenceAnalysis,

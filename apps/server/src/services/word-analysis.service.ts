@@ -1,5 +1,6 @@
 import type { BatchAnalysisRequest, BatchAnalysisResponse, GeneratedWordExamples, LlmAnalysis, LlmConfig, ModelMessage, WordAutoFillResponse } from '../types'
-import { eq, inArray, sql } from 'drizzle-orm'
+import { LlmAnalysisSchema } from '@injurka/insight-book-contracts'
+import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import { compressData, decompressData } from '~/utils/compression'
 import { hashSentence, isOldFormatAnalysis, isValidWordForLanguage, parseLlmJson } from '~/utils/helpers'
 import { callLlmJsonWithRetry } from '~/utils/llm-api'
@@ -8,6 +9,7 @@ import { ERROR_CODES } from '../constants/error-codes'
 import { db } from '../db'
 import * as schema from '../db/schema'
 import { getBatchSystemPrompt, getSystemPrompt, getWordAutoFillPrompt, getWordExamplesPrompt } from '../prompts'
+import { getAiConfig } from '../utils/ai-config'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
 import { checkTokenLimit } from './limits.service'
@@ -21,11 +23,12 @@ async function fetchAndCacheSentenceAnalysis(
   hash: string,
   config: LlmConfig,
   context?: string,
+  regenerate = false,
 ): Promise<LlmAnalysis> {
   // Повторная проверка кэша на случай, если параллельный запрос только что завершился
-  const freshCached = await db.query.llmCache.findFirst({
-    where: eq(schema.llmCache.sentenceHash, hash),
-  })
+  const freshCached = regenerate
+    ? undefined
+    : await db.query.llmCache.findFirst({ where: eq(schema.llmCache.sentenceHash, hash) })
 
   if (freshCached) {
     try {
@@ -59,11 +62,11 @@ async function fetchAndCacheSentenceAnalysis(
         0.3,
         AbortSignal.timeout(60000),
         config,
-        raw => parseLlmJson<LlmAnalysis>(raw),
+        regenerate ? parseRegeneratedAnalysis : raw => parseLlmJson<LlmAnalysis>(raw),
         (usage, rawText, messagesUsed) => {
           trackTokenUsage(
             userId,
-            'analyze_sentence',
+            regenerate ? 'regenerate_word_analysis' : 'analyze_sentence',
             model,
             usage.promptTokens,
             usage.completionTokens,
@@ -83,7 +86,7 @@ async function fetchAndCacheSentenceAnalysis(
       if (!config.isCustom) {
         const compressedAnalysis = compressData(JSON.stringify(parsed))
 
-        await db.insert(schema.llmCache).values({
+        const [saved] = await db.insert(schema.llmCache).values({
           sentenceHash: hash,
           language,
           targetLanguage: targetLang,
@@ -94,7 +97,15 @@ async function fetchAndCacheSentenceAnalysis(
           set: {
             analysis: compressedAnalysis,
           },
-        })
+          setWhere: regenerate ? undefined : freshCached ? eq(schema.llmCache.analysis, freshCached.analysis) : sql`false`,
+        }).returning({ sentenceHash: schema.llmCache.sentenceHash })
+
+        if (!saved) {
+          const current = await db.query.llmCache.findFirst({ where: eq(schema.llmCache.sentenceHash, hash) })
+
+          if (current)
+            return LlmAnalysisSchema.parse(JSON.parse(decompressData(current.analysis)))
+        }
       }
 
       return parsed
@@ -112,6 +123,42 @@ async function fetchAndCacheSentenceAnalysis(
   throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, 'Не удалось получить валидный ответ от ИИ')
 }
 
+function parseRegeneratedAnalysis(raw: string): LlmAnalysis {
+  const parsed = parseLlmJson(raw)
+  const analysis = LlmAnalysisSchema.parse(parsed)
+
+  if (isOldFormatAnalysis(parsed) || !analysis.translation.trim())
+    throw new TypeError('Expected a valid word analysis with a translation')
+
+  return analysis
+}
+
+function assertValidAnalysisWord(word: string, language: string) {
+  if (!isValidWordForLanguage(word, language, { allowLatinFallback: true }))
+    throw new AppError(400, ERROR_CODES.ANALYSIS.INVALID_WORD, `«${word}» — не похоже на слово языка "${language}"`)
+}
+
+export async function regenerateWordAnalysis(
+  userId: number,
+  word: string,
+  language: string,
+  targetLanguage: string,
+): Promise<LlmAnalysis> {
+  assertValidAnalysisWord(word, language)
+  const hash = hashSentence(word, language, targetLanguage)
+
+  return singleflight.do(`analysis:regenerate:${hash}`, () => fetchAndCacheSentenceAnalysis(
+    userId,
+    word,
+    language,
+    targetLanguage,
+    hash,
+    getAiConfig().llm,
+    undefined,
+    true,
+  ))
+}
+
 export async function analyzeSentence(
   userId: number,
   bookId: number,
@@ -126,9 +173,8 @@ export async function analyzeSentence(
   // Интерактивный запрос (клик пользователя): латиница разрешена как фолбэк —
   // в книгах не на латинице встречаются бренды/сленг («Wi-Fi», «OK»), пользователь
   // кликнул по слову осознанно, жжёт токены только на себя.
-  if (type === 'word' && !isValidWordForLanguage(sentence, language, { allowLatinFallback: true })) {
-    throw new AppError(400, ERROR_CODES.ANALYSIS.INVALID_WORD, `«${sentence}» — не похоже на слово языка "${language}"`)
-  }
+  if (type === 'word')
+    assertValidAnalysisWord(sentence, language)
 
   const hash = hashSentence(sentence, language, targetLang)
 
@@ -512,9 +558,13 @@ export async function analyzeBatch(
       }
 
       if (llmCacheInserts.length > 0 && !config.isCustom) {
+        const previousRows = cachedDocs.filter(row => llmCacheInserts.some(item => item.sentenceHash === row.sentenceHash))
+
         await db.insert(schema.llmCache).values(llmCacheInserts).onConflictDoUpdate({
           target: schema.llmCache.sentenceHash,
           set: { analysis: sql`excluded.analysis` },
+          // A newer analysis may have been saved while the batch was generating.
+          setWhere: or(...previousRows.map(row => and(eq(schema.llmCache.sentenceHash, row.sentenceHash), eq(schema.llmCache.analysis, row.analysis)))) ?? sql`false`,
         })
         await db.insert(schema.bookLlmCache).values(newBookCacheInserts).onConflictDoNothing()
       }

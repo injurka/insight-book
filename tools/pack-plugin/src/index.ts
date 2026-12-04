@@ -81,9 +81,9 @@ if (!Bun.which('zip')) {
 // 2. Удаляем предыдущий архив, чтобы в ZIP не оставались устаревшие чанки
 rmSync(zipPath, { force: true })
 
-// 3. Упаковка с нуля
+// Vite собирает HTML песочницы, а каталог принимает только ресурсы плагина.
 console.log(`🗜️  Упаковка ${distDir} → ${zipName}...`)
-sh(['zip', '-r', zipPath, '.'], distDir)
+sh(['zip', '-r', zipPath, '.', '-x', '*.[hH][tT][mM][lL]', '*.[hH][tT][mM]'], distDir)
 
 const size = Bun.file(zipPath).size
 const sizeMB = (size / 1024 / 1024).toFixed(2)

@@ -12,12 +12,16 @@ const apiMocks = vi.hoisted(() => ({
     lookupWord: vi.fn(),
     generateTts: vi.fn(),
   },
+  llm: {
+    regenerateWordAnalysis: vi.fn(),
+  },
   tts: {
     generate: vi.fn(),
   },
 }))
 
 const offlineMocks = vi.hoisted(() => ({
+  getCacheScope: vi.fn(),
   getAnalysis: vi.fn(),
   saveAnalysis: vi.fn(),
   getTtsBlob: vi.fn(),
@@ -47,8 +51,33 @@ const ttsMetadata: TtsCacheMetadata = {
 describe('analysis repository', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    offlineMocks.getCacheScope.mockReturnValue('u1')
     offlineMocks.saveAnalysis.mockResolvedValue(undefined)
     offlineMocks.saveTts.mockResolvedValue(undefined)
+  })
+
+  it('regenerates through the server and replaces the local analysis for the requested languages', async () => {
+    const repo = new DefaultAnalysisRepository()
+    apiMocks.llm.regenerateWordAnalysis.mockResolvedValue(validAnalysis)
+
+    await expect(repo.regenerateWordAnalysis('Hello', 'en', 'ru')).resolves.toEqual(validAnalysis)
+
+    expect(apiMocks.llm.regenerateWordAnalysis).toHaveBeenCalledWith('Hello', 'en', 'ru')
+    expect(offlineMocks.getAnalysis).not.toHaveBeenCalled()
+    expect(offlineMocks.saveAnalysis).toHaveBeenCalledWith(
+      'Hello',
+      validAnalysis,
+      'en',
+      'ru',
+    )
+  })
+
+  it('keeps the previous local analysis when regeneration fails', async () => {
+    const repo = new DefaultAnalysisRepository()
+    apiMocks.llm.regenerateWordAnalysis.mockRejectedValue(new Error('Generation failed'))
+
+    await expect(repo.regenerateWordAnalysis('Hello', 'en', 'ru')).rejects.toThrow('Generation failed')
+    expect(offlineMocks.saveAnalysis).not.toHaveBeenCalled()
   })
 
   it('delegates cache-all, checkCache, analyzeBatch and lookupWord to api.books', async () => {

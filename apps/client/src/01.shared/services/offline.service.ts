@@ -770,7 +770,12 @@ export const offlineService = {
     return row?.decks ?? null
   },
 
-  async saveAnalysis(text: string, analysis: LlmAnalysis, srcLang?: string) {
+  async saveAnalysis(
+    text: string,
+    analysis: LlmAnalysis,
+    srcLang?: string,
+    targetLang = getAppLanguage(),
+  ) {
     if (!text || !analysis)
       return
 
@@ -779,7 +784,6 @@ export const offlineService = {
     if (!scope)
       return
 
-    const targetLang = getAppLanguage()
     const normalizedSrc = (srcLang || 'any').toLowerCase().trim()
     const normalizedText = text.trim().toLowerCase()
     const cloned = cloneForStorage(analysis)
