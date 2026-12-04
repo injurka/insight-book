@@ -1,5 +1,5 @@
 import type { VitePWA } from 'vite-plugin-pwa'
-import { criticalFontPaths } from '../lib/font-preloads.ts'
+import { criticalFontPaths } from '../lib/font-assets.ts'
 
 export function pwaCfg(revision: string) {
   return {
@@ -58,7 +58,7 @@ export function pwaCfg(revision: string) {
         'apple-touch-icon-*.png',
         'configs/app-config.js',
         'fonts/fonts.css',
-        'fonts/split/*/result-critical.css',
+        'fonts/split-v2/*/result-critical.css',
         'assets/index-*.{js,css}',
         'assets/di-*.js',
         'assets/offline-db-*.js',

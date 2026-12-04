@@ -46,6 +46,20 @@ function getMediaUrl(path?: string | null): string {
   return `${API_URL.replace(/\/$/, '')}${cleanPath}`
 }
 
+export function getCoverOriginUrl(url: string): string {
+  const cdnCoverPrefix = `${CDN_URL.replace(/\/$/, '')}/covers/`
+
+  if (!CDN_URL || !url.startsWith(cdnCoverPrefix))
+    return ''
+
+  const filename = url.slice(cdnCoverPrefix.length)
+
+  if (!/^[\w.-]+$/.test(filename) || filename === '.' || filename.includes('..'))
+    return ''
+
+  return `${API_URL.replace(/\/$/, '')}/api/uploads/covers/${filename}`
+}
+
 export function normalizeString(str: string): string {
   return (str || '')
     .replace(/[\s\u200B-\u200D\p{Variation_Selector}\p{P}\p{S}]+/gu, '')

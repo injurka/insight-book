@@ -34,7 +34,7 @@ export function hasCjkCharacters(text: string | null | undefined): boolean {
  * routes like `/book/123` never issue 404 requests to `/book/fonts/...`.
  */
 export function resolveCjkCssUrl(weight: string, baseUrl?: string): string {
-  const relative = `fonts/split/${weight}/result-cjk.css`
+  const relative = `fonts/split-v2/${weight}/result-cjk.css`
 
   if (baseUrl) {
     const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`

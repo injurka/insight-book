@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import { getMediaUrl } from '~/01.shared/lib/helpers'
+import { getCoverOriginUrl, getMediaUrl } from '~/01.shared/lib/helpers'
 import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
 
 interface Props {
@@ -21,14 +21,16 @@ const props = withDefaults(defineProps<Props>(), {
 const isLoaded = ref(false)
 const hasError = ref(false)
 const isInstant = ref(false)
+const originSrc = ref('')
 const imgRef = ref<HTMLImageElement | null>(null)
 // Сколько мс после монтирования считаем загрузку «мгновенной» (картинка из кэша)
 const INSTANT_LOAD_THRESHOLD = 150
 let mountedAt = 0
 
-const resolvedSrc = computed(() => getMediaUrl(props.src))
+const resolvedSrc = computed(() => originSrc.value || getMediaUrl(props.src))
 
 watch(() => props.src, () => {
+  originSrc.value = ''
   isLoaded.value = false
   hasError.value = false
   isInstant.value = false
@@ -42,8 +44,19 @@ function handleLoad() {
   isLoaded.value = true
 }
 function handleError() {
-  hasError.value = true
   isLoaded.value = false
+
+  if (!originSrc.value) {
+    const coverUrl = getCoverOriginUrl(resolvedSrc.value)
+
+    if (coverUrl) {
+      originSrc.value = coverUrl
+
+      return
+    }
+  }
+
+  hasError.value = true
 }
 
 onMounted(() => {

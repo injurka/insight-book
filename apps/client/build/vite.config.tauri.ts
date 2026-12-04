@@ -9,7 +9,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 import packageJson from '../package.json' with { type: 'json' }
 import { autoImportOptionsCfg } from './cfg/auto-import.ts'
 import { iconsCfg } from './cfg/icons.ts'
-import { cjkFontStyles, fontPreloads } from './lib/font-preloads.ts'
+import { cjkFontStyles } from './lib/font-assets.ts'
 import { onBuildWarning, visualizerPlugin } from './lib/helpers.ts'
 
 const host = process.env.TAURI_DEV_HOST
@@ -52,7 +52,6 @@ export default defineConfig({
   plugins: [
     Vue(),
     cjkFontStyles(),
-    fontPreloads(),
     VitePWA({ disable: true }),
     federation({
       name: 'insight_book_host',

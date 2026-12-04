@@ -30,12 +30,12 @@ describe('cjk-fonts', () => {
       window.history.pushState({}, '', '/book/123')
       const url = resolveCjkCssUrl('regular')
 
-      expect(url).toBe(`${window.location.origin}/fonts/split/regular/result-cjk.css`)
+      expect(url).toBe(`${window.location.origin}/fonts/split-v2/regular/result-cjk.css`)
       expect(url).not.toContain('/book/fonts/')
     })
 
     it('resolves relative to explicit baseUrl when provided', () => {
-      expect(resolveCjkCssUrl('semibold', 'https://cdn.example.com/app')).toBe('https://cdn.example.com/app/fonts/split/semibold/result-cjk.css')
+      expect(resolveCjkCssUrl('semibold', 'https://cdn.example.com/app')).toBe('https://cdn.example.com/app/fonts/split-v2/semibold/result-cjk.css')
     })
   })
 

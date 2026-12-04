@@ -5,10 +5,10 @@
    ============================================================================= */
 
 /* Regular — weight 400 */
-@import url('./split/regular/result.css');
+@import url('./split-v2/regular/result.css');
 
 /* Medium — weight 500 */
-@import url('./split/medium/result.css');
+@import url('./split-v2/medium/result.css');
 
 /* SemiBold — weight 600 */
-@import url('./split/semibold/result.css');
+@import url('./split-v2/semibold/result.css');

@@ -5,7 +5,7 @@ import KitImage from './kit-image.vue'
 vi.mock('~/01.shared/lib/env', async importOriginal => ({
   ...(await importOriginal<typeof import('~/01.shared/lib/env')>()),
   API_URL: 'https://mock-api.com',
-  CDN_URL: '',
+  CDN_URL: 'https://mock-cdn.com',
 }))
 
 describe('kit-image', () => {
@@ -38,12 +38,12 @@ describe('kit-image', () => {
     expect(wrapper.find('img').attributes('src')).toBe('https://example.com/image.jpg')
   })
 
-  it('handles relative urls correctly by appending API URL', () => {
+  it('routes relative media urls through the configured CDN', () => {
     const wrapper = mount(KitImage, {
       props: { src: '/images/test.jpg' },
     })
 
-    expect(wrapper.find('img').attributes('src')).toBe('https://mock-api.com/images/test.jpg')
+    expect(wrapper.find('img').attributes('src')).toBe('https://mock-cdn.com/images/test.jpg')
   })
 
   it('handles base64 data urls correctly', () => {
@@ -74,6 +74,28 @@ describe('kit-image', () => {
 
     expect(wrapper.find('.fallback').exists()).toBe(true)
     expect(wrapper.find('.placeholder').exists()).toBe(false)
+  })
+
+  it('retries a failed CDN cover once through the API and resets for the next cover', async () => {
+    const wrapper = mount(KitImage, {
+      props: { src: '/api/uploads/covers/first.jpg' },
+    })
+    const img = wrapper.get('img')
+    expect(img.attributes('src')).toBe('https://mock-cdn.com/covers/first.jpg')
+
+    await img.trigger('error')
+    expect(img.attributes('src')).toBe('https://mock-api.com/api/uploads/covers/first.jpg')
+    expect(wrapper.find('.placeholder').exists()).toBe(true)
+
+    await img.trigger('load')
+    expect(img.classes()).toContain('is-loaded')
+
+    await wrapper.setProps({ src: '/api/uploads/covers/second.jpg' })
+    expect(img.attributes('src')).toBe('https://mock-cdn.com/covers/second.jpg')
+    await img.trigger('error')
+    await img.trigger('error')
+    expect(img.attributes('src')).toBe('https://mock-api.com/api/uploads/covers/second.jpg')
+    expect(wrapper.find('.fallback').exists()).toBe(true)
   })
 
   it('resets state when src changes', async () => {
