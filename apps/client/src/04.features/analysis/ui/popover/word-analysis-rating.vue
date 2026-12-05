@@ -185,9 +185,9 @@ onScopeDispose(() => lookup?.abort())
   gap: 2px;
   width: max-content;
   max-width: 214px;
-  padding: 3px;
+  padding: 2px;
   border: 1px solid var(--border-primary-color);
-  border-radius: 30px;
+  border-radius: 18px;
   background: var(--bg-secondary-color);
   box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
   transform-origin: calc(100% - 14px) 100%;
@@ -195,11 +195,11 @@ onScopeDispose(() => lookup?.abort())
   button {
     display: flex;
     align-items: center;
-    gap: 5px;
-    min-height: 44px;
-    padding: 0 10px;
+    gap: 4px;
+    min-height: 28px;
+    padding: 0 7px;
     border: 0;
-    border-radius: 23px;
+    border-radius: 14px;
     background: transparent;
     color: var(--fg-primary-color);
     cursor: pointer;
@@ -208,7 +208,7 @@ onScopeDispose(() => lookup?.abort())
     white-space: nowrap;
 
     svg {
-      font-size: 1rem;
+      font-size: 0.875rem;
     }
 
     &[aria-pressed='true'] {

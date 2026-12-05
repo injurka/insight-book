@@ -4,6 +4,7 @@ import { serializeWordAnalysis } from '@injurka/insight-book-contracts'
 import { KitBtn, KitError } from '@injurka/insight-book-ui-kit'
 import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import { useRepos } from '~/00.plugins/di'
+import WordAnalysisFeedbackCard from './word-analysis-feedback-card.vue'
 
 interface Props {
   report: WordAnalysisFeedbackQueue['data'][number]
@@ -59,53 +60,45 @@ onMounted(async () => {
       Загружаем разбор…
     </p>
     <div v-if="snapshot" class="analyses">
-      <div v-for="(analysis, index) in updated ? [snapshot, updated] : [snapshot]" :key="index">
-        <h3>{{ index ? 'Результат перегенерации' : 'Разбор, который оценили' }}</h3>
-        <p v-if="analysis.transcription">
-          {{ analysis.transcription }}
-        </p>
-        <p><strong>{{ analysis.translation }}</strong></p>
-        <ul v-if="analysis.grammarRules.length">
-          <li v-for="(rule, ruleIndex) in analysis.grammarRules" :key="ruleIndex">
-            <strong>{{ rule.pattern }}</strong> {{ rule.explanation }} {{ rule.example }}
-          </li>
-        </ul>
-        <ul v-if="analysis.vocabulary.length">
-          <li v-for="(entry, entryIndex) in analysis.vocabulary" :key="entryIndex">
-            <strong>{{ entry.word }}</strong> {{ entry.transcription }} {{ entry.meaning }} {{ entry.usageInContext }}
-          </li>
-        </ul>
-      </div>
+      <WordAnalysisFeedbackCard title="Разбор, который оценили" :analysis="snapshot" />
+      <WordAnalysisFeedbackCard v-if="updated" title="Результат перегенерации" :analysis="updated" />
     </div>
-    <p v-if="updated && snapshot" role="status">
-      {{ serializeWordAnalysis(updated) === serializeWordAnalysis(snapshot) ? 'Перегенерация вернула тот же разбор.' : 'Общий кэш обновлён.' }}
-    </p>
-    <KitBtn v-if="report.current && snapshot" :disabled="isRegenerating" @click="regenerate">
-      {{ isRegenerating ? 'Перегенерируем…' : 'Перегенерировать разбор' }}
-    </KitBtn>
+    <div v-if="snapshot && (report.current || updated)" class="detail-footer">
+      <p v-if="updated" role="status">
+        {{ serializeWordAnalysis(updated) === serializeWordAnalysis(snapshot) ? 'Перегенерация вернула тот же разбор.' : 'Общий кэш обновлён.' }}
+      </p>
+      <KitBtn v-if="report.current" :disabled="isRegenerating" @click="regenerate">
+        {{ isRegenerating ? 'Перегенерируем…' : 'Перегенерировать разбор' }}
+      </KitBtn>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .detail {
-  padding: 10px 4px;
+  display: grid;
+  gap: 12px;
 }
 
 .analyses {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-  gap: 16px;
-  overflow-wrap: anywhere;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
 }
 
-.analyses > div {
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--border-secondary-color);
-  border-radius: 8px;
+.detail-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
-.detail > .kit-btn {
-  margin-top: 12px;
+.detail-footer p {
+  margin: 0;
+  color: var(--fg-accent-color);
+}
+
+.detail-footer > .kit-btn {
+  margin-inline-start: auto;
 }
 </style>
