@@ -17,25 +17,39 @@ const { admin } = useRepos()
 
 const snapshot = shallowRef<LlmAnalysisDomain>()
 const updated = shallowRef<LlmAnalysisDomain>()
+const updatedRevision = ref('')
 const error = ref('')
-const isRegenerating = ref(false)
+const status = ref('')
+const pending = ref(false)
 const request = new AbortController()
 
 async function regenerate() {
-  if (isRegenerating.value || !confirm(`Перегенерировать общий разбор слова «${props.report.word}»?`))
+  if (pending.value)
     return
 
+  const { report } = props
+
+  if (!updated.value && !confirm(`Перегенерировать общий разбор слова «${report.word}»?`))
+    return
+
+  const revision = updatedRevision.value || report.revision
   error.value = ''
-  isRegenerating.value = true
+  status.value = ''
+  pending.value = true
 
   try {
-    updated.value = await admin.regenerateWordAnalysis(props.report)
+    const analysis = await admin.regenerateWordAnalysis({ ...report, revision })
+    const bytes = new TextEncoder().encode(serializeWordAnalysis(analysis))
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+    updatedRevision.value = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+    updated.value = analysis
+    status.value = updatedRevision.value === revision ? 'Перегенерация вернула тот же разбор.' : 'Общий кэш обновлён.'
   }
   catch (cause) {
-    error.value = cause instanceof Error ? cause.message : 'Не удалось перегенерировать разбор'
+    error.value = cause instanceof Error ? cause.message : 'Не удалось обновить разбор'
   }
   finally {
-    isRegenerating.value = false
+    pending.value = false
     emit('refresh')
   }
 }
@@ -64,11 +78,11 @@ onMounted(async () => {
       <WordAnalysisFeedbackCard v-if="updated" title="Результат перегенерации" :analysis="updated" />
     </div>
     <div v-if="snapshot && (report.current || updated)" class="detail-footer">
-      <p v-if="updated" role="status">
-        {{ serializeWordAnalysis(updated) === serializeWordAnalysis(snapshot) ? 'Перегенерация вернула тот же разбор.' : 'Общий кэш обновлён.' }}
+      <p v-if="status" role="status">
+        {{ status }}
       </p>
-      <KitBtn v-if="report.current" :disabled="isRegenerating" @click="regenerate">
-        {{ isRegenerating ? 'Перегенерируем…' : 'Перегенерировать разбор' }}
+      <KitBtn class="regenerate" :disabled="pending" @click="regenerate">
+        {{ pending ? 'Перегенерируем…' : updated ? 'Перегенерировать ещё раз' : 'Перегенерировать разбор' }}
       </KitBtn>
     </div>
   </div>
@@ -98,7 +112,7 @@ onMounted(async () => {
   color: var(--fg-accent-color);
 }
 
-.detail-footer > .kit-btn {
+.regenerate {
   margin-inline-start: auto;
 }
 </style>
