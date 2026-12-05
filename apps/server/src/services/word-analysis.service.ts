@@ -12,6 +12,7 @@ import { getBatchSystemPrompt, getSystemPrompt, getWordAutoFillPrompt, getWordEx
 import { getAiConfig } from '../utils/ai-config'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
+import { readWordAnalysisRevision } from '../utils/word-analysis-revision'
 import { checkTokenLimit } from './limits.service'
 import { trackTokenUsage } from './token.service'
 
@@ -24,6 +25,7 @@ async function fetchAndCacheSentenceAnalysis(
   config: LlmConfig,
   context?: string,
   regenerate = false,
+  expectedAnalysis?: Buffer,
 ): Promise<LlmAnalysis> {
   // Повторная проверка кэша на случай, если параллельный запрос только что завершился
   const freshCached = regenerate
@@ -86,6 +88,18 @@ async function fetchAndCacheSentenceAnalysis(
       if (!config.isCustom) {
         const compressedAnalysis = compressData(JSON.stringify(parsed))
 
+        if (expectedAnalysis) {
+          const [updated] = await db.update(schema.llmCache)
+            .set({ analysis: compressedAnalysis })
+            .where(and(eq(schema.llmCache.sentenceHash, hash), eq(schema.llmCache.analysis, expectedAnalysis)))
+            .returning({ sentenceHash: schema.llmCache.sentenceHash })
+
+          if (!updated)
+            throw wordAnalysisChanged()
+
+          return parsed
+        }
+
         const [saved] = await db.insert(schema.llmCache).values({
           sentenceHash: hash,
           language,
@@ -138,25 +152,44 @@ function assertValidAnalysisWord(word: string, language: string) {
     throw new AppError(400, ERROR_CODES.ANALYSIS.INVALID_WORD, `«${word}» — не похоже на слово языка "${language}"`)
 }
 
+function wordAnalysisChanged() {
+  return new AppError(409, ERROR_CODES.ANALYSIS.WORD_ANALYSIS_CHANGED, 'Word analysis has changed')
+}
+
 export async function regenerateWordAnalysis(
   userId: number,
   word: string,
   language: string,
   targetLanguage: string,
+  expectedRevision?: string,
 ): Promise<LlmAnalysis> {
   assertValidAnalysisWord(word, language)
   const hash = hashSentence(word, language, targetLanguage)
 
-  return singleflight.do(`analysis:regenerate:${hash}`, () => fetchAndCacheSentenceAnalysis(
-    userId,
-    word,
-    language,
-    targetLanguage,
-    hash,
-    getAiConfig().llm,
-    undefined,
-    true,
-  ))
+  return singleflight.do(`analysis:regenerate:${hash}:${expectedRevision ?? ''}`, async () => {
+    let expectedAnalysis: Buffer | undefined
+
+    if (expectedRevision) {
+      const current = await db.query.llmCache.findFirst({ where: eq(schema.llmCache.sentenceHash, hash) })
+
+      if (!current || readWordAnalysisRevision(current.analysis)?.revision !== expectedRevision)
+        throw wordAnalysisChanged()
+
+      expectedAnalysis = current.analysis
+    }
+
+    return fetchAndCacheSentenceAnalysis(
+      userId,
+      word,
+      language,
+      targetLanguage,
+      hash,
+      getAiConfig().llm,
+      undefined,
+      true,
+      expectedAnalysis,
+    )
+  })
 }
 
 export async function analyzeSentence(

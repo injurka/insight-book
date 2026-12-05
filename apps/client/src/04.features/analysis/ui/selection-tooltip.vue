@@ -35,14 +35,15 @@ const checkTextSelection = useDebounceFn(() => {
   }
 
   const text = selection.toString().trim()
+  const range = selection.getRangeAt(0)
 
-  if (!isValidSelection(text, selection.anchorNode)) {
+  if (!isValidSelection(text, range)) {
     analysisStore.closeSelectionTooltip()
 
     return
   }
 
-  const rect = selection.getRangeAt(0).getBoundingClientRect()
+  const rect = range.getBoundingClientRect()
 
   if (rect.width === 0 || rect.height === 0) {
     analysisStore.closeSelectionTooltip()
@@ -172,14 +173,27 @@ function getValidSelection(settingsStore: ReturnType<typeof useGlobalSettingsSto
 
   return selection
 }
-function isValidSelection(text: string, anchorNode: Node | null): boolean {
+function isValidSelection(text: string, range: Range): boolean {
   if (!text || text.length > 250)
     return false
 
   if (!/[\p{L}\p{N}]/u.test(text))
     return false
 
-  return isElementSelectable(anchorNode)
+  return isElementSelectable(range.startContainer)
+    && isElementSelectable(range.endContainer)
+    && !includesTranslation(range)
+}
+function includesTranslation(range: Range): boolean {
+  const translationSelector = '.interleaved-translation, .split-translation'
+  const ancestor = range.commonAncestorContainer
+  const element = ancestor instanceof Element ? ancestor : ancestor.parentElement
+
+  if (!element)
+    return false
+
+  return Boolean(element.closest(translationSelector))
+    || Array.from(element.querySelectorAll(translationSelector)).some(translation => range.intersectsNode(translation))
 }
 function getSelectionContext(text: string): string {
   const selection = window.getSelection()
@@ -284,9 +298,9 @@ onUnmounted(() => {
         @touchstart.stop
         @click.stop
       >
-        <button class="tooltip-btn" :title="t('analysis.aiAnalysis')" @click="analyzeFragment">
+        <button class="tooltip-btn" :title="t('analysis.analyze')" @click="analyzeFragment">
           <Icon icon="mdi:text-search" />
-          <span>{{ t('analysis.aiAnalysis') }}</span>
+          <span>{{ t('analysis.analyze') }}</span>
         </button>
         <div class="divider" />
         <button class="tooltip-btn" :title="t('analysis.voice')" @click="playTTS">

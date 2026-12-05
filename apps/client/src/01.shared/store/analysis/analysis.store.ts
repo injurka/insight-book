@@ -24,6 +24,7 @@ export interface WordPopoverData {
   target?: HTMLElement
   isLoading: boolean
   aiData?: LlmAnalysis
+  analysisLanguages?: { language: string, targetLanguage: string }
   contextSentence?: string
   contextBookId?: number
   isSaved: boolean
@@ -940,7 +941,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
     return analysis.transcription || vocabMatch?.transcription || ''
   }
 
-  function applyAiAnalysisData(analysisData: LlmAnalysis, replacePrevious = false) {
+  function applyAiAnalysisData(analysisData: LlmAnalysis, languages: WordPopoverData['analysisLanguages'], replacePrevious = false) {
     const popover = wordPopover.value
 
     if (!popover)
@@ -948,6 +949,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
 
     const previous = replacePrevious ? popover.aiData : undefined
     popover.aiData = analysisData
+    popover.analysisLanguages = languages
     const replaceableTranslations = ['', previous?.translation, i18n.global.t('analysis.wordNotFoundInDict')]
 
     if (replacePrevious)
@@ -972,20 +974,25 @@ export const useAnalysisStore = defineStore('analysis', () => {
     const analysis = await repos.analysis.regenerateWordAnalysis(popover.word, book.language, targetLanguage)
 
     if (wordPopover.value === popover && settings.appLanguage === targetLanguage)
-      applyAiAnalysisData(analysis, true)
+      applyAiAnalysisData(analysis, { language: book.language, targetLanguage }, true)
 
     return true
   }
 
   async function checkAndApplyCachedTranslation(word: string): Promise<boolean> {
-    const currentBook = getCurrentBook()
-    const language = currentBook?.language
+    const popover = wordPopover.value
+    const language = getCurrentBook()?.language
+    const settings = useGlobalSettingsStore()
+    const targetLanguage = settings.appLanguage
 
     const cached = await repos.analysis.getLocalAnalysis(word, language)
 
-    if (cached && wordPopover.value) {
-      applyAiAnalysisData(cached)
-      wordPopover.value.isLoading = false
+    if (popover !== wordPopover.value)
+      return true
+
+    if (cached && popover && targetLanguage === settings.appLanguage) {
+      applyAiAnalysisData(cached, language ? { language, targetLanguage } : undefined)
+      popover.isLoading = false
 
       return true
     }
@@ -994,6 +1001,10 @@ export const useAnalysisStore = defineStore('analysis', () => {
   }
 
   async function performAiTranslation(currentBook: Book, word: string, controller: AbortController) {
+    const settings = useGlobalSettingsStore()
+    const targetLanguage = settings.appLanguage
+    const isCurrentRequest = () => wordAbortController === controller && targetLanguage === settings.appLanguage
+
     try {
       const res = await repos.analysis.analyze(
         currentBook.id,
@@ -1004,8 +1015,8 @@ export const useAnalysisStore = defineStore('analysis', () => {
         'word',
       )
 
-      if (wordAbortController === controller)
-        applyAiAnalysisData(res)
+      if (isCurrentRequest())
+        applyAiAnalysisData(res, { language: currentBook.language, targetLanguage })
     }
     catch (err: unknown) {
       if (err instanceof Error && err.name !== 'AbortError' && wordPopover.value && wordAbortController === controller) {

@@ -25,7 +25,7 @@
     "--------------------------------< LINT & FORMAT >---------------------------------": "",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "test": "AUTH_MODE=multi DB_PATH=:memory: bun test src",
+    "test": "NODE_ENV=test AUTH_MODE=multi DB_PATH=:memory: DATABASE_URL=file::memory: CATALOG_DB_PATH=:memory: CATALOG_DATABASE_URL=file::memory: UPLOAD_STORAGE=local DUMP_STORAGE=local SENTRY_DSN= bun --no-env-file test src",
     "typecheck": "bunx tsc --noEmit"
   },
   "dependencies": {

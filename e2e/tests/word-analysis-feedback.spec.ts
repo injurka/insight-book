@@ -1,0 +1,112 @@
+import { createHash } from 'node:crypto'
+import { ADMIN_CREDENTIALS, expect, test } from '../fixtures'
+import { buildMinimalEpub, E2E_SERVER_URL } from './reader-ai.helpers'
+
+const credentials = { login: 'feedback-reader', password: 'feedback-test-password' }
+const analysis = {
+  transcription: 'kwɪkˈsɒtɪk',
+  translation: 'непрактично-романтичный',
+  grammarRules: [],
+  vocabulary: [],
+}
+const feedbackPath = '/api/llm/word-analysis/feedback'
+const adminPath = '/api/admin/word-analysis-feedback'
+
+test('оценка разбора в узкой карточке меняется, запоминается и снимается', async ({ page, request }) => {
+  const adminLogin = await request.post(`${E2E_SERVER_URL}/api/auth/login`, { data: ADMIN_CREDENTIALS })
+  expect(adminLogin.ok()).toBe(true)
+  const adminHeaders = { Authorization: `Bearer ${(await adminLogin.json()).token}` }
+  const created = await request.post(`${E2E_SERVER_URL}/api/admin/users`, {
+    headers: adminHeaders,
+    data: { username: credentials.login, password: credentials.password, role: 'user' },
+  })
+  expect(created.ok()).toBe(true)
+  const login = await request.post(`${E2E_SERVER_URL}/api/auth/login`, { data: credentials })
+  expect(login.ok()).toBe(true)
+  const headers = { Authorization: `Bearer ${(await login.json()).token}` }
+  const upload = await request.post(`${E2E_SERVER_URL}/api/books/upload`, {
+    headers,
+    multipart: { file: { name: 'feedback.epub', mimeType: 'application/epub+zip', buffer: buildMinimalEpub('Feedback') } },
+  })
+  expect(upload.ok()).toBe(true)
+  const { book } = await upload.json()
+  const revision = createHash('sha256').update(JSON.stringify(analysis)).digest('hex')
+  const target = { word: 'quixotic', language: 'en', targetLanguage: 'ru', revision }
+
+  const missing = await request.get(`${E2E_SERVER_URL}${feedbackPath}`, {
+    headers,
+    params: { ...target, targetLang: 'ru' },
+  })
+  expect(missing.ok()).toBe(true)
+  expect(await missing.json()).toEqual({ available: false })
+  const denied = await request.get(`${E2E_SERVER_URL}${adminPath}?page=1`, { headers })
+  expect(denied.status()).toBe(403)
+  const empty = await request.get(`${E2E_SERVER_URL}${adminPath}?page=1`, { headers: adminHeaders })
+  expect(empty.ok()).toBe(true)
+  expect(await empty.json()).toMatchObject({ data: [], total: 0 })
+
+  const session = await page.request.post('/api/auth/session/upgrade', { headers })
+  expect(session.ok()).toBe(true)
+  await page.addInitScript(() => {
+    localStorage.setItem('global-auto-analyze-page', 'false')
+    localStorage.setItem('insight_auth_active', '1')
+  })
+  await page.setViewportSize({ width: 375, height: 780 })
+  await page.route(/\/api\/books\/\d+\/analyze(?:\?.*)?$/, route => route.fulfill({ json: analysis }))
+
+  let vote: 'up' | 'down' | null = null
+  await page.route(/\/api\/llm\/word-analysis\/feedback(?:\?.*)?$/, async (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON()
+      expect(body).toMatchObject(target)
+      vote = body.vote
+    }
+    else {
+      const params = new URL(route.request().url()).searchParams
+      expect(params.get('revision')).toBe(revision)
+    }
+
+    await route.fulfill({ json: { available: true, vote } })
+  })
+
+  await page.goto(`/reader?bookId=${book.id}`)
+  const word = page.locator('.reader-content .word[data-word="quixotic"]').first()
+  const popover = page.locator('.word-popover')
+  const rate = popover.getByRole('button', { name: /^Оценить разбор/ })
+  const good = popover.getByRole('button', { name: 'Хорошо', exact: true })
+  const poor = popover.getByRole('button', { name: 'Плохо', exact: true })
+  await word.click()
+  await expect(rate).toBeVisible()
+  await expect(popover.getByRole('button', { name: /Перегенерировать/ })).toHaveCount(0)
+  const starBox = await popover.getByRole('button', { name: 'Сохранить в словарь' }).boundingBox()
+  const rateBox = await rate.boundingBox()
+  expect(rateBox?.width).toBe(starBox?.width)
+  expect(rateBox?.height).toBe(starBox?.height)
+  const cardBox = await popover.boundingBox()
+
+  await rate.click()
+  await expect(good).toBeEnabled()
+  await expect(poor).toBeInViewport()
+  expect(await popover.boundingBox()).toEqual(cardBox)
+  await poor.focus()
+  await page.keyboard.press('Escape')
+  await expect(poor).toBeHidden()
+  await expect(rate).toBeFocused()
+
+  await rate.click()
+  await poor.click()
+  await expect.poll(() => vote).toBe('down')
+  await expect(rate).toHaveAccessibleName('Оценить разбор (выбрано: Плохо)')
+  await page.keyboard.press('Escape')
+  await expect(popover).toBeHidden()
+  await word.click()
+  await expect(rate).toHaveAccessibleName('Оценить разбор (выбрано: Плохо)')
+  await rate.click()
+  await expect(poor).toHaveAttribute('aria-pressed', 'true')
+  await good.click()
+  await expect.poll(() => vote).toBe('up')
+  await rate.click()
+  await good.click()
+  await expect.poll(() => vote).toBeNull()
+  await expect(rate).toHaveAccessibleName('Оценить разбор')
+})

@@ -12,6 +12,7 @@ const isCollapsed = ref(localStorage.getItem('admin_sidebar_collapsed') === 'tru
 const navLinks = [
   { to: '/', label: 'Дашборд', icon: 'mdi:view-dashboard' },
   { to: '/analytics', label: 'Аналитика', icon: 'mdi:chart-areaspline' },
+  { to: '/word-analysis-feedback', label: 'Оценки разборов', icon: 'mdi:thumbs-up-down-outline' },
   { to: '/users', label: 'Пользователи', icon: 'mdi:account-group' },
   { to: '/subscriptions', label: 'Подписки', icon: 'mdi:card-account-details' },
   { to: '/books/pending', label: 'Книги на модерацию', icon: 'mdi:book-open-variant' },

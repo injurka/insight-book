@@ -1,5 +1,7 @@
+import type { WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
 import type { LlmAnalysis } from '~/01.shared/types/models'
 import type { TtsCacheMetadata, TtsResult } from '~/01.shared/types/schemas/tts.schema'
+import { serializeWordAnalysis, WordAnalysisFeedbackStateSchema } from '@injurka/insight-book-contracts'
 import { z } from 'zod'
 import { applyAcl } from '~/01.shared/lib/acl'
 import { api } from '~/01.shared/services/api.service'
@@ -33,6 +35,8 @@ export interface IAnalysisRepository {
   analyzeBatch: (bookId: number, items: { id: string, sentence: string, context?: string, type: 'sentence' | 'word' }[], language: string, signal?: AbortSignal) => Promise<{ results: { id: string, analysis: LlmAnalysis }[] }>
   analyze: (bookId: number, text: string, language: string, context?: string, signal?: AbortSignal, type?: 'sentence' | 'word') => Promise<LlmAnalysis>
   regenerateWordAnalysis: (word: string, language: string, targetLanguage: string) => Promise<LlmAnalysis>
+  getWordAnalysisVote: (target: Omit<WordAnalysisFeedbackTarget, 'revision'>, analysis: LlmAnalysis, signal: AbortSignal) => Promise<{ target: WordAnalysisFeedbackTarget, state: WordAnalysisFeedbackState }>
+  setWordAnalysisVote: (target: WordAnalysisFeedbackTarget, vote: WordAnalysisVote | null) => Promise<WordAnalysisFeedbackState>
   lookupWord: (bookId: number, word: string, signal?: AbortSignal, language?: string) => Promise<{ transcription: string, translation: string, isUserDict?: boolean }>
   generateTts: (bookId: number, text: string, voice: string, signal?: AbortSignal, forceCacheBypass?: boolean) => Promise<TtsResult>
   generateGenericTts: (text: string, voice: string, signal?: AbortSignal, forceCacheBypass?: boolean) => Promise<TtsResult>
@@ -133,6 +137,22 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
     }
 
     return analysis
+  }
+
+  async getWordAnalysisVote(languagesAndWord: Omit<WordAnalysisFeedbackTarget, 'revision'>, analysis: LlmAnalysis, signal: AbortSignal) {
+    const bytes = new TextEncoder().encode(serializeWordAnalysis(analysis))
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+    const revision = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+    const target = { ...languagesAndWord, revision }
+    const response = await api.llm.getWordAnalysisVote(target, signal)
+
+    return { target, state: applyAcl(WordAnalysisFeedbackStateSchema, response, 'analysis.getWordAnalysisVote()') }
+  }
+
+  async setWordAnalysisVote(target: WordAnalysisFeedbackTarget, vote: WordAnalysisVote | null) {
+    const response = await api.llm.setWordAnalysisVote(target, vote)
+
+    return applyAcl(WordAnalysisFeedbackStateSchema, response, 'analysis.setWordAnalysisVote()')
   }
 
   async lookupWord(

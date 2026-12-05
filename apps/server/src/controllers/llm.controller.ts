@@ -5,6 +5,7 @@ import { ERROR_CODES } from '../constants/error-codes'
 import { adminService } from '../services/admin.service'
 import { checkTokenLimit } from '../services/limits.service'
 import { trackTokenUsage } from '../services/token.service'
+import { wordAnalysisFeedbackService } from '../services/word-analysis-feedback.service'
 import { analyzeSentence, regenerateWordAnalysis } from '../services/word-analysis.service'
 import { authPlugin } from '../utils/auth'
 import { AppError, handleElysiaError } from '../utils/errors'
@@ -14,6 +15,13 @@ import { logger } from '../utils/logger'
 import { createRateLimiter, getClientIp } from '../utils/rate-limit'
 
 const llmLimiter = createRateLimiter(60, 60_000)
+const feedbackLimiter = createRateLimiter(120, 60_000)
+const wordAnalysisTarget = {
+  word: t.String({ minLength: 1, maxLength: 600 }),
+  language: t.String({ minLength: 1, maxLength: 32 }),
+  targetLanguage: t.String({ minLength: 1, maxLength: 32 }),
+}
+const revision = t.String({ pattern: '^[a-f0-9]{64}$' })
 
 export const llmController = new Elysia({ prefix: '/api/llm' })
   .use(authPlugin)
@@ -164,6 +172,25 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
       type: t.Optional(t.Union([t.Literal('sentence'), t.Literal('word')])),
     }),
   })
+  .get('/word-analysis/feedback', ({ userId, query, request, set }) => {
+    feedbackLimiter(`word-analysis-feedback:${userId}:${getClientIp(request)}`)
+    set.headers['cache-control'] = 'no-store'
+
+    return wordAnalysisFeedbackService.getVote(userId, query)
+  }, {
+    query: t.Object({ ...wordAnalysisTarget, revision }),
+  })
+  .put('/word-analysis/feedback', ({ userId, body, request }) => {
+    feedbackLimiter(`word-analysis-feedback:${userId}:${getClientIp(request)}`)
+
+    return wordAnalysisFeedbackService.setVote(userId, body, body.vote)
+  }, {
+    body: t.Object({
+      ...wordAnalysisTarget,
+      revision,
+      vote: t.Nullable(t.Union([t.Literal('up'), t.Literal('down')])),
+    }),
+  })
   .post('/word-analysis/regenerate', async ({ userId, body, request }) => {
     await adminService.assertAdmin(userId)
     llmLimiter(`llm:${userId}:${getClientIp(request)}`)
@@ -173,11 +200,11 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
       body.word,
       normalizeLanguageCode(body.language),
       body.targetLanguage,
+      body.expectedRevision,
     )
   }, {
     body: t.Object({
-      word: t.String({ minLength: 1, maxLength: 600 }),
-      language: t.String({ minLength: 1, maxLength: 32 }),
-      targetLanguage: t.String({ minLength: 1, maxLength: 32 }),
+      ...wordAnalysisTarget,
+      expectedRevision: t.Optional(revision),
     }),
   })

@@ -10,7 +10,7 @@ it('imports supported book extensions and verifies persisted pages, TOC, and sen
     const database = path.join(scratch, 'books.sqlite')
     const catalog = path.join(scratch, 'catalog.sqlite')
     const process = Bun.spawn({
-      cmd: [Bun.argv[0], new URL('./testing/book-upload-scenario.ts', import.meta.url).pathname],
+      cmd: [Bun.argv[0], '--no-env-file', new URL('./fixtures/book-upload-scenario.ts', import.meta.url).pathname],
       env: {
         ...Bun.env,
         AUTH_MODE: 'single',

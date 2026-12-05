@@ -22,6 +22,12 @@ export const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/word-analysis-feedback',
+      name: 'word-analysis-feedback',
+      component: () => import('~/07.views/word-analysis-feedback.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/users',
       name: 'users',
       component: () => import('~/07.views/users.vue'),

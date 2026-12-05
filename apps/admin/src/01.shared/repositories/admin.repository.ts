@@ -1,3 +1,4 @@
+import type { LlmAnalysisDomain, WordAnalysisFeedbackQueue, WordAnalysisFeedbackTarget } from '@injurka/insight-book-contracts'
 import type {
   AdminAnalyticsOverview,
   AdminCustomFunnelResponse,
@@ -38,9 +39,11 @@ import {
   CatalogPluginRecordSchema,
   createPaginatedResponseSchema,
   DashboardStatsSchema,
+  LlmAnalysisSchema,
   PendingBookSchema,
   PendingPluginSchema,
   PublicBookSchema,
+  WordAnalysisFeedbackQueueSchema,
 } from '@injurka/insight-book-contracts'
 import { z } from 'zod'
 import { api } from '~/01.shared/lib/api'
@@ -70,6 +73,9 @@ export interface ListEventsQuery {
 }
 
 export interface IAdminRepository {
+  listWordAnalysisFeedback: (page: number, signal?: AbortSignal) => Promise<WordAnalysisFeedbackQueue>
+  getWordAnalysisFeedback: (cacheKey: string, revision: string, signal?: AbortSignal) => Promise<LlmAnalysisDomain>
+  regenerateWordAnalysis: (target: WordAnalysisFeedbackTarget) => Promise<LlmAnalysisDomain>
   stats: () => Promise<DashboardStats>
   analyticsOverview: (days?: number) => Promise<AdminAnalyticsOverview>
   analyticsEventsOverview: (days?: number) => Promise<AdminEventsOverview>
@@ -99,6 +105,18 @@ export interface IAdminRepository {
 }
 
 export class DefaultAdminRepository implements IAdminRepository {
+  async listWordAnalysisFeedback(page: number, signal?: AbortSignal) {
+    return applyAcl(WordAnalysisFeedbackQueueSchema, await api.admin.listWordAnalysisFeedback(page, signal), 'admin.listWordAnalysisFeedback')
+  }
+
+  async getWordAnalysisFeedback(cacheKey: string, revision: string, signal?: AbortSignal) {
+    return applyAcl(LlmAnalysisSchema, await api.admin.getWordAnalysisFeedback(cacheKey, revision, signal), 'admin.getWordAnalysisFeedback')
+  }
+
+  async regenerateWordAnalysis(target: WordAnalysisFeedbackTarget) {
+    return applyAcl(LlmAnalysisSchema, await api.admin.regenerateWordAnalysis(target), 'admin.regenerateWordAnalysis')
+  }
+
   async stats() {
     return applyAcl(DashboardStatsSchema, await api.admin.stats(), 'admin.stats')
   }

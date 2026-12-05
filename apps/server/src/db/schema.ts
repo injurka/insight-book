@@ -1,6 +1,7 @@
 import { relations, sql } from 'drizzle-orm'
 import {
   blob,
+  foreignKey,
   index,
   integer,
   primaryKey,
@@ -244,6 +245,33 @@ export const bookLlmCache = sqliteTable('book_llm_cache', {
 }, t => [
   primaryKey({ columns: [t.bookId, t.sentenceHash] }),
   index('book_llm_cache_sentence_hash_idx').on(t.sentenceHash),
+])
+
+export const wordAnalysisFeedbackVersions = sqliteTable('word_analysis_feedback_versions', {
+  cacheKey: text('cache_key').notNull(),
+  revision: text('revision').notNull(),
+  word: text('word').notNull(),
+  language: text('language').notNull(),
+  targetLanguage: text('target_language').notNull(),
+  analysis: blob('analysis', { mode: 'buffer' }).notNull(),
+}, t => [
+  primaryKey({ columns: [t.cacheKey, t.revision] }),
+])
+
+export const wordAnalysisFeedback = sqliteTable('word_analysis_feedback', {
+  cacheKey: text('cache_key').notNull(),
+  revision: text('revision').notNull(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  vote: text('vote', { enum: ['up', 'down'] }).notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, t => [
+  primaryKey({ columns: [t.cacheKey, t.revision, t.userId] }),
+  foreignKey({
+    columns: [t.cacheKey, t.revision],
+    foreignColumns: [wordAnalysisFeedbackVersions.cacheKey, wordAnalysisFeedbackVersions.revision],
+    name: 'word_analysis_feedback_version_fk',
+  }).onDelete('cascade'),
+  index('word_analysis_feedback_user_idx').on(t.userId),
 ])
 
 export const ttsCache = sqliteTable('tts_cache', {

@@ -12,6 +12,7 @@ interface ElysiaApp {
 }
 
 interface BunServerHandle {
+  readonly url: URL
   stop: (closeActiveConnections?: boolean) => Promise<void> | void
 }
 
@@ -134,9 +135,10 @@ function createErrorHandler() {
   }
 }
 
-export function createServer(app: ElysiaApp): BunServerHandle {
+export function createServer(app: ElysiaApp, { port = PORT, hostname }: { port?: number, hostname?: string } = {}): BunServerHandle {
   const server = Bun.serve({
-    port: PORT,
+    port,
+    hostname,
     idleTimeout: IDLE_TIMEOUT,
     maxRequestBodySize: MAX_REQUEST_BODY_SIZE,
     fetch: createFetchHandler(app),
@@ -144,7 +146,7 @@ export function createServer(app: ElysiaApp): BunServerHandle {
   })
 
   activeServer = server
-  logger.info(`✅ Server running on port ${PORT}`)
+  logger.info(`✅ Server running on port ${server.port}`)
 
   return server
 }

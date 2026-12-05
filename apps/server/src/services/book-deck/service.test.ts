@@ -1,5 +1,5 @@
 import { createClient } from '@libsql/client'
-import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { and, eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/libsql'
 import { getTableConfig, SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
@@ -13,12 +13,12 @@ import * as analysis from '../word-analysis.service'
 import { extractBookDeckWords } from './extract'
 import { bookDeckService } from './service'
 
-const client = createClient({ url: 'file::memory:' })
-const database = drizzle(client, { schema })
+let client: ReturnType<typeof createClient>
+let database: typeof db
 const mocks: { mockRestore: () => void }[] = []
-let draftId = ''
-
-beforeAll(async () => {
+beforeEach(async () => {
+  client = createClient({ url: 'file::memory:' })
+  database = drizzle(client, { schema })
   const dialect = new SQLiteSyncDialect()
 
   for (const table of [schema.users, schema.books, schema.bookPages, schema.dictDecks, schema.userDictionary, schema.wordToDeck, schema.wordEncounters, schema.llmCache, schema.bookLlmCache, schema.dailyActivity]) {
@@ -114,8 +114,8 @@ beforeAll(async () => {
     }),
   )
 })
-afterAll(() => {
-  for (const mock of mocks) mock.mockRestore()
+afterEach(() => {
+  for (const mock of mocks.splice(0)) mock.mockRestore()
 
   worker.terminatePool()
   client.close()
@@ -124,7 +124,6 @@ afterAll(() => {
 describe('Book deck lifecycle', () => {
   it('extracts every page, groups forms and distinguishes dictionary, cache and missing data', async () => {
     const draft = await bookDeckService.open(1, 1, 'ru')
-    draftId = draft.id
     const cat = draft.words.find(w => w.word === 'cat')!
     expect(cat.count).toBe(3)
     expect(cat.forms).toContain('cats')
@@ -134,7 +133,7 @@ describe('Book deck lifecycle', () => {
     expect(draft.words.find(w => w.word === 'bird')?.source).toBe('cache')
     expect(draft.words.find(w => w.word === 'watch')?.source).toBe('missing')
     expect(draft.words.some(w => w.word === 'secret')).toBe(false)
-    expect((await bookDeckService.open(1, 1, 'ru')).id).toBe(draftId)
+    expect((await bookDeckService.open(1, 1, 'ru')).id).toBe(draft.id)
   })
   it('extracts Chinese words without foreign text and filters existing drafts', async () => {
     const [book] = await database.insert(schema.books).values({ userId: 1, title: '中文', filePath: '/test', language: 'zh-CN' }).returning()
@@ -158,6 +157,7 @@ describe('Book deck lifecycle', () => {
     )).rejects.toMatchObject({ statusCode: 400 })
   })
   it('rejects another user or target language', async () => {
+    const { id: draftId } = await bookDeckService.open(1, 1, 'ru')
     await expect(bookDeckService.open(1, 2, 'ru')).rejects.toMatchObject({ statusCode: 404 })
     await expect(bookDeckService.save(
       draftId,
@@ -177,6 +177,7 @@ describe('Book deck lifecycle', () => {
     )).rejects.toMatchObject({ statusCode: 404 })
   })
   it('rolls back the deck and links if new words lack translations', async () => {
+    const { id: draftId } = await bookDeckService.open(1, 1, 'ru')
     await expect(bookDeckService.save(
       draftId,
       1,
@@ -189,6 +190,7 @@ describe('Book deck lifecycle', () => {
     expect(await database.select().from(schema.wordToDeck)).toHaveLength(1)
   })
   it('saves atomically, preserves progress and old links, and deduplicates retries', async () => {
+    const { id: draftId } = await bookDeckService.open(1, 1, 'ru')
     const result = await bookDeckService.save(
       draftId,
       1,
@@ -218,6 +220,7 @@ describe('Book deck lifecycle', () => {
     expect(await database.query.userDictionary.findFirst({ where: and(eq(schema.userDictionary.word, 'bird'), eq(schema.userDictionary.language, 'en')) })).toMatchObject({ translation: 'птица', state: 0, reps: 0 })
     expect(await database.select().from(schema.wordEncounters)).not.toHaveLength(0)
     expect(await database.select().from(schema.dictDecks)).toHaveLength(2)
+    expect(await database.select().from(schema.dailyActivity)).toMatchObject([{ wordsAdded: 1 }])
   })
   it('publishes complete neutral generation to shared cache without book context', async () => {
     const next = await bookDeckService.open(
@@ -307,7 +310,7 @@ describe('Book deck lifecycle', () => {
       true,
     )
     expect(await database.query.userDictionary.findFirst({ where: eq(schema.userDictionary.id, 30) })).toMatchObject({ translation: 'кошка', reps: 7, notes: 'private notes' })
-    expect(await database.select().from(schema.dailyActivity)).toMatchObject([{ wordsAdded: 2 }])
+    expect(await database.select().from(schema.dailyActivity)).toHaveLength(0)
   })
 })
 

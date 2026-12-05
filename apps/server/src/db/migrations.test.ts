@@ -77,4 +77,81 @@ describe('database migrations', () => {
       await rm(tmpDir, { recursive: true, force: true })
     }
   })
+
+  it('applies migration 0043 cleanly on dirty nlp_cache and duplicate user_quiz_progress rows', async () => {
+    const memClient = createClient({ url: ':memory:' })
+
+    try {
+      await memClient.execute('PRAGMA foreign_keys = ON')
+      await memClient.batch([
+        `CREATE TABLE users (id integer PRIMARY KEY AUTOINCREMENT NOT NULL, username text NOT NULL)`,
+        `CREATE TABLE books (id integer PRIMARY KEY AUTOINCREMENT NOT NULL, userId integer NOT NULL REFERENCES users(id) ON DELETE cascade, isPublic integer DEFAULT 0 NOT NULL, createdAt text DEFAULT (datetime('now')) NOT NULL)`,
+        `CREATE TABLE nlp_cache (bookId integer NOT NULL, pageNum integer NOT NULL, data blob NOT NULL)`,
+        `CREATE TABLE user_quiz_progress (id integer PRIMARY KEY AUTOINCREMENT NOT NULL, userId integer NOT NULL REFERENCES users(id) ON DELETE cascade, language text NOT NULL, levelValue text NOT NULL, bestScore integer DEFAULT 0 NOT NULL, stars integer DEFAULT 0 NOT NULL, unlocked integer DEFAULT 0 NOT NULL, updatedAt text DEFAULT (datetime('now')) NOT NULL)`,
+        `CREATE TABLE email_confirmations (id integer PRIMARY KEY AUTOINCREMENT NOT NULL, email text NOT NULL, code text NOT NULL, createdAt text DEFAULT (datetime('now')) NOT NULL)`,
+        `CREATE TABLE llm_logs (id integer PRIMARY KEY AUTOINCREMENT NOT NULL, userId integer NOT NULL, createdAt text DEFAULT (datetime('now')) NOT NULL)`,
+        `CREATE TABLE reading_progress (bookId integer NOT NULL, userId integer NOT NULL, updatedAt text DEFAULT (datetime('now')) NOT NULL, PRIMARY KEY(bookId, userId))`,
+        `CREATE TABLE book_llm_cache (bookId integer NOT NULL, sentenceHash text NOT NULL, PRIMARY KEY(bookId, sentenceHash))`,
+        `CREATE TABLE dict_decks (id integer PRIMARY KEY AUTOINCREMENT NOT NULL, userId integer NOT NULL, targetLanguage text NOT NULL)`,
+        `CREATE TABLE user_dictionary (id integer PRIMARY KEY AUTOINCREMENT NOT NULL, userId integer NOT NULL, due text NOT NULL, state integer NOT NULL)`,
+        `CREATE TABLE word_to_deck (wordId integer NOT NULL, deckId integer NOT NULL, PRIMARY KEY(wordId, deckId))`,
+        `CREATE TABLE highlights (id integer PRIMARY KEY AUTOINCREMENT NOT NULL, userId integer NOT NULL, bookId integer NOT NULL)`,
+        `CREATE TABLE pregenerated_questions (id integer PRIMARY KEY AUTOINCREMENT NOT NULL)`,
+      ])
+
+      await memClient.execute(`INSERT INTO users (id, username) VALUES (1, 'alice')`)
+      await memClient.execute(`INSERT INTO books (id, userId) VALUES (10, 1)`)
+
+      // Duplicate + orphaned nlp_cache rows
+      await memClient.execute({ sql: `INSERT INTO nlp_cache (bookId, pageNum, data) VALUES (?, ?, ?)`, args: [10, 1, new Uint8Array([1])] })
+      await memClient.execute({ sql: `INSERT INTO nlp_cache (bookId, pageNum, data) VALUES (?, ?, ?)`, args: [10, 1, new Uint8Array([2])] })
+      await memClient.execute({ sql: `INSERT INTO nlp_cache (bookId, pageNum, data) VALUES (?, ?, ?)`, args: [999, 1, new Uint8Array([9])] })
+
+      // Duplicate user_quiz_progress rows (keep bestScore=95 over bestScore=40)
+      await memClient.execute(`INSERT INTO user_quiz_progress (userId, language, levelValue, bestScore, stars, unlocked) VALUES (1, 'en', 'A1', 40, 0, 1)`)
+      await memClient.execute(`INSERT INTO user_quiz_progress (userId, language, levelValue, bestScore, stars, unlocked) VALUES (1, 'en', 'A1', 95, 2, 1)`)
+
+      const migrationSql = await Bun.file(new URL('./migrations/0043_stage2_indexes_and_nlp_pk.sql', import.meta.url)).text()
+      const statements = migrationSql
+        .split('--> statement-breakpoint')
+        .map(s => s.trim())
+        .filter(Boolean)
+
+      for (const stmt of statements) {
+        await memClient.execute(stmt)
+      }
+
+      const nlpRows = await memClient.execute('SELECT bookId, pageNum, data FROM nlp_cache')
+      expect(nlpRows.rows).toHaveLength(1)
+      expect(nlpRows.rows[0].bookId).toBe(10)
+      expect(Array.from(new Uint8Array(nlpRows.rows[0].data as ArrayBuffer))).toEqual([2])
+
+      const quizRows = await memClient.execute('SELECT bestScore, stars FROM user_quiz_progress')
+      expect(quizRows.rows).toHaveLength(1)
+      expect(quizRows.rows[0].bestScore).toBe(95)
+
+      // Deleting book cascades to nlp_cache
+      await memClient.execute('DELETE FROM books WHERE id = 10')
+      const nlpAfterDelete = await memClient.execute('SELECT count(*) as cnt FROM nlp_cache')
+      expect(Number(nlpAfterDelete.rows[0].cnt)).toBe(0)
+
+      // Unused table dropped
+      const pregen = await memClient.execute(`SELECT name FROM sqlite_master WHERE type='table' AND name='pregenerated_questions'`)
+      expect(pregen.rows).toHaveLength(0)
+
+      // VACUUM INTO works cleanly
+      const snapTmp = path.join(os.tmpdir(), `migration-0043-vacuum-${crypto.randomUUID()}.sqlite`)
+
+      try {
+        await memClient.execute({ sql: 'VACUUM INTO ?', args: [snapTmp] })
+        expect(await Bun.file(snapTmp).exists()).toBe(true)
+      }
+      finally {
+        await rm(snapTmp, { force: true })
+      }
+    }
+    finally {
+      memClient.close()
+    }
+  })
 })

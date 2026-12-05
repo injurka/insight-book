@@ -3,9 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { createClient } from '@libsql/client'
 import { describe, expect, it, spyOn } from 'bun:test'
-import { restoreDump } from '../scripts/seed-from-dump'
-import { executeDump } from './dump.service'
-import { LocalStorageService } from './storage.service'
+import { restoreDump } from '../../scripts/seed-from-dump'
+import { executeDump } from '../../services/dump.service'
+import { LocalStorageService } from '../../services/storage.service'
 
 describe('dump and restore of illustrated books', () => {
   it('preserves extracted book images (uploads/books/*) alongside SQLite even when dumpMedia is false', async () => {

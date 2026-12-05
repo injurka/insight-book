@@ -1,7 +1,7 @@
 import { describe, expect, it, spyOn } from 'bun:test'
 import { Elysia } from 'elysia'
 import jwt from 'jsonwebtoken'
-import { JWT_SECRET } from '../config'
+import { FRONTEND_URL, JWT_SECRET } from '../config'
 import { authSessionService } from '../services/auth-session.service'
 import { authService } from '../services/auth.service'
 import { REFRESH_COOKIE_NAME } from '../utils/auth-cookies'
@@ -209,6 +209,39 @@ describe('Renewable desktop & web authentication routes', () => {
       create.mockRestore()
     }
   })
+})
+
+it('checks Origin before refreshing or revoking a cookie-backed session', async () => {
+  const refresh = spyOn(authSessionService, 'refresh').mockResolvedValue(pair)
+  const revoke = spyOn(authSessionService, 'revoke').mockResolvedValue({ success: true })
+  const app = new Elysia().use(authRouter)
+
+  try {
+    for (const [route, service] of [['refresh', refresh], ['logout', revoke]] as const) {
+      const sessionRequest = (origin: string) => new Request(`http://localhost/api/auth/session/${route}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Origin': origin,
+          'Cookie': `${REFRESH_COOKIE_NAME}=${pair.refreshToken}`,
+          'X-Forwarded-For': 'cookie-origin-test',
+        },
+        body: '{}',
+      })
+
+      const denied = await app.handle(sessionRequest('https://unknown.example'))
+      expect(denied.status).toBe(403)
+      expect(service).not.toHaveBeenCalled()
+
+      const allowed = await app.handle(sessionRequest(FRONTEND_URL))
+      expect(allowed.status).toBe(200)
+      expect(service).toHaveBeenCalledWith(pair.refreshToken)
+    }
+  }
+  finally {
+    refresh.mockRestore()
+    revoke.mockRestore()
+  }
 })
 
 describe('Yandex OAuth completion', () => {

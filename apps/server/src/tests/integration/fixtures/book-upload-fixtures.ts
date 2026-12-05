@@ -1,5 +1,5 @@
 import AdmZip from 'adm-zip'
-import { createMinimalPdfBuffer, createSyntheticMobiBuffer } from './book-binary-fixtures'
+import { createMinimalPdfBuffer, createSyntheticMobiBuffer } from '../../fixtures/book-binary-fixtures'
 
 export const bodyText = 'She reads an original book in a quiet library.'
 const chapterTitle = 'Chapter One'

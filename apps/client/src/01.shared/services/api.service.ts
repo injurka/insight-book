@@ -1,3 +1,4 @@
+import type { WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
 import type {
   AuthLoginDto,
   AuthRegisterDto,
@@ -747,6 +748,16 @@ export const api = {
   },
 
   llm: {
+    getWordAnalysisVote: (target: WordAnalysisFeedbackTarget, signal?: AbortSignal) =>
+      request<unknown>('/api/llm/word-analysis/feedback', { query: target, signal, silentErrors: true }),
+    setWordAnalysisVote: (target: WordAnalysisFeedbackTarget, vote: WordAnalysisVote | null) =>
+      request<unknown>('/api/llm/word-analysis/feedback', {
+        method: 'PUT',
+        body: JSON.stringify({ ...target, vote }),
+        headers: { 'Content-Type': 'application/json' },
+        silentErrors: true,
+        retry: 0,
+      }),
     regenerateWordAnalysis: (word: string, language: string, targetLanguage: string) =>
       request<LlmAnalysis>('/api/llm/word-analysis/regenerate', {
         method: 'POST',

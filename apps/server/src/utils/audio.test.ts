@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { convertToMp3, isMp3Audio, unwrapNestedWav } from './audio'
+import { convertToMp3, getAudioDurationSeconds, isMp3Audio, unwrapNestedWav } from './audio'
 
 function createPcmWav(): Buffer {
   const sampleRate = 8_000
@@ -21,7 +21,7 @@ function createPcmWav(): Buffer {
   return Buffer.concat([header, samples])
 }
 
-describe('isMp3Audio', () => {
+describe('audio', () => {
   it('unwraps a complete WAV embedded in the PCM data chunk', () => {
     const inner = createPcmWav()
     const outer = Buffer.from(createPcmWav().subarray(0, 44))
@@ -52,6 +52,11 @@ describe('isMp3Audio', () => {
   })
 
   it('rejects empty input instead of caching an invalid file', async () => {
-    expect(convertToMp3(Buffer.alloc(0))).rejects.toThrow('empty audio buffer')
+    await expect(convertToMp3(Buffer.alloc(0))).rejects.toThrow('empty audio buffer')
+  })
+
+  it('reports WAV duration in seconds and handles absent samples', async () => {
+    expect(await getAudioDurationSeconds(createPcmWav())).toBeCloseTo(0.1)
+    expect(await getAudioDurationSeconds(Buffer.alloc(0))).toBe(0)
   })
 })

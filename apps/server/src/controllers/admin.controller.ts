@@ -6,6 +6,7 @@ import { adminAnalyticsService } from '../services/admin-analytics.service'
 import { adminService } from '../services/admin.service'
 import { subscriptionTierService } from '../services/subscription-tier.service'
 import { userEventService } from '../services/user-event.service'
+import { wordAnalysisFeedbackService } from '../services/word-analysis-feedback.service'
 import { authPlugin } from '../utils/auth'
 
 const localizedFields = {
@@ -38,6 +39,27 @@ const tierBody = t.Object({
 
 export const adminRouter = new Elysia({ prefix: '/api/admin' })
   .use(authPlugin)
+
+  .get('/word-analysis-feedback', async ({ userId, query }) => {
+    await adminService.assertAdmin(userId)
+
+    return wordAnalysisFeedbackService.list(query.page ?? 1, query.limit ?? 25)
+  }, {
+    query: t.Object({
+      page: t.Optional(t.Numeric({ minimum: 1, maximum: 1000000, multipleOf: 1 })),
+      limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })),
+    }),
+  })
+  .get('/word-analysis-feedback/:cacheKey/:revision', async ({ userId, params }) => {
+    await adminService.assertAdmin(userId)
+
+    return wordAnalysisFeedbackService.getAnalysis(params.cacheKey, params.revision)
+  }, {
+    params: t.Object({
+      cacheKey: t.String({ pattern: '^[a-f0-9]{64}$' }),
+      revision: t.String({ pattern: '^[a-f0-9]{64}$' }),
+    }),
+  })
 
   .get('/subscription-tiers', async ({ userId }) => {
     await adminService.assertAdmin(userId)

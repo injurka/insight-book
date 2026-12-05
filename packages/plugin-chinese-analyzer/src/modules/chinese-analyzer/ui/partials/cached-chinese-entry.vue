@@ -2,7 +2,6 @@
 import type { CachedChineseEntry } from '../../../../shared/lib/api'
 import { shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
 import { requestCachedChineseEntry } from '../../../../shared/lib/api'
 import { detectInputLanguage } from '../../../../shared/lib/tone-utils'
 
@@ -22,15 +21,15 @@ const { locale, t } = useI18n()
 const lookup = shallowRef<LookupState>({ kind: 'idle' })
 
 watch([() => props.text.trim(), locale], ([text, language], _, onCleanup) => {
-  if (!text || text.length > 100 || detectInputLanguage(text) !== 'zh') {
-    lookup.value = { kind: 'idle' }
+  lookup.value = { kind: 'idle' }
 
+  if (!text || text.length > 100 || detectInputLanguage(text) !== 'zh')
     return
-  }
 
-  lookup.value = { kind: 'loading' }
   const controller = new AbortController()
   const timer = setTimeout(async () => {
+    lookup.value = { kind: 'loading' }
+
     try {
       const result = await requestCachedChineseEntry(text, language, controller.signal)
 
@@ -73,9 +72,9 @@ function plainDictionaryTranslation(translation: string): string {
 </script>
 
 <template>
-  <aside v-if="lookup.kind !== 'idle'" class="cached-chinese-entry" :class="{ compact: props.compact, muted: lookup.kind === 'empty' || lookup.kind === 'unavailable' }">
-    <div v-if="!(lookup.kind === 'empty' || lookup.kind === 'unavailable')" class="cache-source">
-      {{ t(lookup.kind === 'found' && lookup.entry.source === 'reader' ? 'plugins.chinese-analyzer.cachedReaderEntry' : 'plugins.chinese-analyzer.cachedDictionaryEntry') }}
+  <aside v-if="lookup.kind !== 'idle'" class="cached-chinese-entry" :class="{ compact: props.compact, muted: lookup.kind !== 'found' }">
+    <div v-if="lookup.kind === 'found'" class="cache-source">
+      {{ t(lookup.entry.source === 'reader' ? 'plugins.chinese-analyzer.cachedReaderEntry' : 'plugins.chinese-analyzer.cachedDictionaryEntry') }}
     </div>
     <div
       class="cache-content"
@@ -87,10 +86,9 @@ function plainDictionaryTranslation(translation: string): string {
         <span v-if="lookup.entry.transcription" class="cache-pinyin">{{ lookup.entry.transcription }}</span>
         <span v-if="lookup.entry.translation">{{ lookup.entry.translation }}</span>
       </template>
-      <div v-else-if="lookup.kind === 'loading'" class="cache-message">
+      <span v-else-if="lookup.kind === 'loading'" class="cache-message">
         {{ t('plugins.chinese-analyzer.cachedEntryLoading') }}
-        <KitSkeleton width="60%" height="0.55em" aria-hidden="true" />
-      </div>
+      </span>
       <span v-else class="cache-message">
         {{ t(lookup.kind === 'unavailable' ? 'plugins.chinese-analyzer.cachedEntryUnavailable' : 'plugins.chinese-analyzer.cachedEntryEmpty') }}
       </span>
@@ -115,12 +113,8 @@ function plainDictionaryTranslation(translation: string): string {
     border-inline-start-color: transparent;
   }
 
-  &.compact.muted {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   &.compact {
-    grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 10px;
     padding: 8px 12px;
@@ -128,6 +122,10 @@ function plainDictionaryTranslation(translation: string): string {
     border-block-start: 1px solid var(--border-secondary-color);
     border-radius: 0;
     background: transparent;
+  }
+
+  &.compact:not(.muted) {
+    grid-template-columns: fit-content(7.5rem) minmax(0, 1fr);
   }
 }
 .cache-source {
@@ -139,7 +137,7 @@ function plainDictionaryTranslation(translation: string): string {
   line-height: 1.45;
 }
 .cache-content.is-found {
-  block-size: 2.9em;
+  max-block-size: 2.9em;
   overflow-y: auto;
 }
 .cache-message {
@@ -153,11 +151,5 @@ function plainDictionaryTranslation(translation: string): string {
 .cache-pinyin,
 .cache-message {
   color: var(--fg-secondary-color);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cache-message :deep(.kit-skeleton--wave)::after {
-    animation: none;
-  }
 }
 </style>

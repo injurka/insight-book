@@ -89,6 +89,15 @@ test.describe('reader-ai: чтение и ИИ-анализ', () => {
   })
 
   test('админ обновляет кеш разбора слова и сохраняет новый перевод в словарь', async ({ page, request }) => {
+    await page.route(/\/api\/llm\/word-analysis\/feedback(?:\?.*)?$/, async (route) => {
+      if (route.request().method() === 'PUT') {
+        expect(route.request().postDataJSON()).toMatchObject({ word: 'quixotic', vote: 'down' })
+        await route.fulfill({ json: { available: true, vote: 'down' } })
+        return
+      }
+
+      await route.fulfill({ json: { available: true, vote: null } })
+    })
     await page.route(/\/api\/llm\/word-analysis\/regenerate(?:\?.*)?$/, async (route) => {
       expect(route.request().postDataJSON()).toEqual({ word: 'quixotic', language: 'en', targetLanguage: 'ru' })
       await route.fulfill({
@@ -102,8 +111,17 @@ test.describe('reader-ai: чтение и ИИ-анализ', () => {
     await expect(popover).toBeVisible()
     await expect(popover.locator('.translation')).toContainText('RU-WORD: quixotic')
 
-    await popover.getByRole('button', { name: 'Перегенерировать кеш разбора слова' }).click()
+    const regenerate = popover.getByRole('button', { name: 'Перегенерировать кеш разбора слова' })
+    const rating = popover.getByRole('button', { name: /^Оценить разбор/ })
+    await expect(regenerate).toBeVisible()
+    await rating.click()
+    const voteSaved = page.waitForResponse(response => response.url().includes('/word-analysis/feedback') && response.request().method() === 'PUT')
+    await popover.getByRole('button', { name: 'Плохо', exact: true }).click()
+    expect((await voteSaved).ok()).toBe(true)
+    await expect(rating).toHaveAccessibleName('Оценить разбор (выбрано: Плохо)')
+    await regenerate.click()
     await expect(popover.locator('.translation')).toHaveText('романтик')
+    await expect(rating).toHaveAccessibleName('Оценить разбор')
 
     await page.keyboard.press('Escape')
     await expect(popover).toBeHidden()

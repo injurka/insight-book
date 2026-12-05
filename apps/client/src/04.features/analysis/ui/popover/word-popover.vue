@@ -18,6 +18,7 @@ import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { useLibraryStore } from '~/05.modules/library'
 import { useReaderStore } from '~/05.modules/reader'
+import WordAnalysisRating from './word-analysis-rating.vue'
 
 interface Props {
   hideDictionaryActions?: boolean
@@ -379,6 +380,14 @@ onUnmounted(() => {
               />
             </KitTooltip>
 
+            <WordAnalysisRating
+              v-if="authStore.user && !networkStore.effectiveOffline && analysisStore.wordPopover.aiData?.translation.trim() && analysisStore.wordPopover.analysisLanguages"
+              :key="JSON.stringify([authStore.user.id, analysisStore.wordPopover.word, analysisStore.wordPopover.analysisLanguages])"
+              :word="analysisStore.wordPopover.word"
+              :analysis="analysisStore.wordPopover.aiData"
+              v-bind="analysisStore.wordPopover.analysisLanguages"
+            />
+
             <KitTooltip v-if="!shouldHideDictActions && authStore.user && !networkStore.effectiveOffline" :text="analysisStore.wordPopover.isSaved ? t('analysis.editCard') : t('analysis.saveToDict')" placement="bottom-end">
               <KitBtn
                 :icon="analysisStore.wordPopover.isSaved ? 'mdi:star' : 'mdi:star-outline'"
@@ -569,6 +578,9 @@ onUnmounted(() => {
 }
 
 .pos-badge {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 0.75rem;
   padding: 2px 8px;
   border-radius: 4px;
@@ -599,6 +611,7 @@ onUnmounted(() => {
 
 .popover-actions {
   display: flex;
+  flex-shrink: 0;
   gap: 4px;
 
   :deep(.kit-btn-icon) {
