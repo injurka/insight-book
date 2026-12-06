@@ -7,6 +7,7 @@ on:
 
 env:
   REGISTRY: docker.io
+  GHCR_REGISTRY: ghcr.io
   CLIENT_IMAGE: injurka/insight-book-client
   SERVER_IMAGE: injurka/insight-book-server
   ADMIN_IMAGE: injurka/insight-book-admin
@@ -15,6 +16,9 @@ jobs:
   # ─── JOB 1: Сборка и пуш клиента ───────────────────────────────
   build-client:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     outputs:
       version: ${{ steps.meta.outputs.version }}
     steps:
@@ -25,7 +29,9 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.CLIENT_IMAGE }}
+          images: |
+            ${{ env.REGISTRY }}/${{ env.CLIENT_IMAGE }}
+            ${{ env.GHCR_REGISTRY }}/${{ env.CLIENT_IMAGE }}
           tags: |
             type=semver,pattern={{version}}
             type=raw,value=latest
@@ -35,6 +41,13 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.GHCR_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -55,6 +68,9 @@ jobs:
   # ─── JOB 2: Сборка и пуш сервера ───────────────────────────────
   build-server:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -63,7 +79,9 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.SERVER_IMAGE }}
+          images: |
+            ${{ env.REGISTRY }}/${{ env.SERVER_IMAGE }}
+            ${{ env.GHCR_REGISTRY }}/${{ env.SERVER_IMAGE }}
           tags: |
             type=semver,pattern={{version}}
             type=raw,value=latest
@@ -73,6 +91,13 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.GHCR_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -91,6 +116,9 @@ jobs:
   # ─── JOB 2.1: Сборка и пуш админки ───────────────────────────────
   build-admin:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -99,7 +127,9 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.ADMIN_IMAGE }}
+          images: |
+            ${{ env.REGISTRY }}/${{ env.ADMIN_IMAGE }}
+            ${{ env.GHCR_REGISTRY }}/${{ env.ADMIN_IMAGE }}
           tags: |
             type=semver,pattern={{version}}
             type=raw,value=latest
@@ -109,6 +139,13 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.GHCR_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
