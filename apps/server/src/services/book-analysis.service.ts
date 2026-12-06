@@ -155,6 +155,7 @@ export class BookAnalysisService {
     targetLang: string,
     type: string,
     config: LlmConfig,
+    refresh?: boolean,
   ) {
     const book = await bookRepository.getBookUserIdAndPublic(bookId)
 
@@ -170,6 +171,7 @@ export class BookAnalysisService {
       config,
       context,
       type as 'sentence' | 'word',
+      refresh,
     )
   }
 

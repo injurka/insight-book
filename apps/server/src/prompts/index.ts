@@ -85,7 +85,12 @@ Example of expected output:
 ["text from image 1", "text from image 2"]`
 }
 
-export function getSystemPrompt(language: string, targetLanguage: string): string {
+const sentenceGrammarInstructions = `Read the whole target text clause by clause. Give each distinct, useful grammatical construction its own grammarRules entry, including constructions in later clauses. A simple sentence may need one or no rules. For a complex sentence, typically include 3–8 rules when present, and include more if needed. Deduplicate equivalent rules and never add rules just to reach a count.
+For each rule, copy the shortest contiguous fragment from the target text that demonstrates it verbatim into "example". In "explanation", explain how the rule works in that fragment. Check that the example actually instantiates the named pattern. Do not use the surrounding context as an example.`
+
+const wordGrammarInstructions = 'Highlight 1-4 key grammatical patterns.'
+
+export function getSystemPrompt(language: string, targetLanguage: string, type: 'word' | 'sentence'): string {
   const srcLang = getLangName(language)
   const tgtLang = getLangName(targetLanguage)
 
@@ -120,7 +125,7 @@ CRITICAL SCHEMA RULES:
 
 Instructions:
 1. Translation: Natural, literary (not word-for-word). IT IS CRITICAL THAT THE TRANSLATION IS STRICTLY IN ${tgtLang.toUpperCase()} AND NOT IN ${srcLang.toUpperCase()}.
-2. Grammar: Highlight 1-4 key grammatical patterns. Explain them concisely in ${tgtLang}.
+2. Grammar: ${type === 'sentence' ? sentenceGrammarInstructions : wordGrammarInstructions} Explain each rule concisely in ${tgtLang}.
 3. Vocabulary: 
    - Provide words in their BASE (DICTIONARY) FORM.
    - If input is a SINGLE word (especially compound/multi-character): break it down into logical parts and explain each in ${tgtLang}.
@@ -135,7 +140,7 @@ JSON Schema:
     {
       "pattern": "Pattern (e.g. '${patternExample}')",
       "explanation": "Clear explanation of the rule purely in ${tgtLang}",
-      "example": "Short example in original language with translation purely to ${tgtLang}"
+      "example": "${type === 'sentence' ? 'Verbatim fragment from the target text' : `Short example in original language with translation purely to ${tgtLang}`}"
     }
   ],
   "vocabulary": [
@@ -154,8 +159,12 @@ export function getBatchSystemPrompt(language: string, targetLanguage: string): 
   const tgtLang = getLangName(targetLanguage)
 
   return `You are an expert linguist and ${srcLang} teacher for ${tgtLang} speakers. 
-You will receive a JSON array of objects. Each object has an "id", "text", and optional "context".
+You will receive a JSON array of objects. Each object has an "id", "type" ("sentence" or "word"), "text", and optional "context".
 Analyze each "text" item independently, using "context" only to improve translation accuracy.
+
+GRAMMAR FOR EACH ITEM:
+- For "sentence": ${sentenceGrammarInstructions}
+- For "word": ${wordGrammarInstructions}
 
 CRITICAL INSTRUCTION: You MUST translate the text FROM ${srcLang} TO ${tgtLang}. 
 The translation MUST be entirely in ${tgtLang}. Do NOT output the translation in ${srcLang} or any other language!
@@ -178,7 +187,7 @@ Output Schema:
         {
           "pattern": "Pattern / Rule",
           "explanation": "Explanation strictly in ${tgtLang}",
-          "example": "Example (optional)"
+          "example": "Verbatim fragment for a sentence, or optional example for a word"
         }
       ],
       "vocabulary": [

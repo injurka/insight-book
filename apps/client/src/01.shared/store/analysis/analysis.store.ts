@@ -36,6 +36,13 @@ export interface AnalysisHistoryItem {
   timestamp: number
 }
 
+interface SentenceAnalysisRequest {
+  bookId: number
+  sentence: string
+  language: string
+  context?: string
+}
+
 export interface SelectionTooltipData {
   text: string
   targetRect: DOMRect
@@ -123,6 +130,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
   let wordAbortController: AbortController | null = null
   let pageAnalysisAbortController: AbortController | null = null
   let manualAnalysisAbortController: AbortController | null = null
+  let sidebarRequest: SentenceAnalysisRequest | null = null
   let prewarmAbortController: AbortController | null = null
 
   // Dictionary Modal
@@ -504,68 +512,86 @@ export const useAnalysisStore = defineStore('analysis', () => {
     return existing ? existing.analysis : null
   }
 
-  async function checkAndApplyCachedSentence(sentence: string, languageOverride?: string): Promise<boolean> {
-    const historyCached = getSentenceCachedAnalysis(sentence)
+  async function requestSentenceAnalysis(
+    { bookId, sentence, language, context }: SentenceAnalysisRequest,
+    targetLanguage: string,
+    signal: AbortSignal,
+    refresh: boolean,
+  ) {
+    if (!refresh) {
+      const cached = getSentenceCachedAnalysis(sentence) ?? await repos.analysis.getLocalAnalysis(sentence, language)
 
-    if (historyCached) {
-      sidebarAnalysis.value = historyCached
-      isAnalyzing.value = false
-
-      return true
+      if (cached || signal.aborted)
+        return cached
     }
 
-    const currentBook = getCurrentBook()
-    const language = languageOverride || activeLanguage.value || currentBook?.language
+    const analysis = refresh
+      ? await repos.analysis.refreshSentenceAnalysis(
+          bookId,
+          sentence,
+          language,
+          context,
+          signal,
+          { targetLanguage },
+        )
+      : await repos.analysis.analyze(
+          bookId,
+          sentence,
+          language,
+          context,
+          signal,
+          'sentence',
+        )
 
-    const cached = await repos.analysis.getLocalAnalysis(sentence, language)
-
-    if (cached) {
-      sidebarAnalysis.value = cached
-      analysisHistory.value.unshift({ sentence, analysis: cached, timestamp: Date.now() })
-      isAnalyzing.value = false
-
-      return true
+    if (!signal.aborted) {
+      trackEvent('ai_analyze', {
+        language,
+        customLlm: useGlobalSettingsStore().useCustomLlm ? 'yes' : 'no',
+      })
     }
 
-    return false
+    return analysis
   }
 
-  async function performSentenceAnalysis(
-    currentBook: Book,
-    sentence: string,
-    context: string | undefined,
-    signal: AbortSignal,
-    settingsStore: ReturnType<typeof useGlobalSettingsStore>,
-  ) {
+  async function performSentenceAnalysis(request: SentenceAnalysisRequest, refresh: boolean) {
+    manualAnalysisAbortController?.abort()
+    const controller = new AbortController()
+    manualAnalysisAbortController = controller
+    const { signal } = controller
+    const settings = useGlobalSettingsStore()
+    const targetLanguage = settings.appLanguage
+    isAnalyzing.value = true
+
     try {
-      const res = await repos.analysis.analyze(
-        currentBook.id,
-        sentence,
-        currentBook.language,
-        context,
+      const analysis = await requestSentenceAnalysis(
+        request,
+        targetLanguage,
         signal,
-        'sentence',
+        refresh,
       )
 
-      if (signal.aborted)
-        return
-
-      trackEvent('ai_analyze', {
-        language: currentBook.language,
-        customLlm: settingsStore.useCustomLlm ? 'yes' : 'no',
-      })
-
-      if (sidebarSentence.value === sentence) {
-        sidebarAnalysis.value = res
-        analysisHistory.value.unshift({ sentence, analysis: res, timestamp: Date.now() })
+      if (analysis && !signal.aborted && settings.appLanguage === targetLanguage) {
+        const { sentence } = request
+        const historyKey = sentence.trim().toLowerCase()
+        sidebarAnalysis.value = analysis
+        analysisHistory.value = [
+          { sentence, analysis, timestamp: Date.now() },
+          ...analysisHistory.value.filter(item => item.sentence.trim().toLowerCase() !== historyKey),
+        ]
       }
     }
     catch (err: unknown) {
       const e = err as Error
 
-      if (e.name !== 'AbortError') {
+      if (!signal.aborted && e.name !== 'AbortError') {
         console.error('Manual analyze error:', e)
-        useToastStore().error('Ошибка анализа предложения')
+        useToastStore().error(i18n.global.t(refresh ? 'analysis.sentenceRefreshFailed' : 'analysis.sentenceAnalysisFailed'))
+      }
+    }
+    finally {
+      if (manualAnalysisAbortController === controller) {
+        manualAnalysisAbortController = null
+        isAnalyzing.value = false
       }
     }
   }
@@ -598,30 +624,16 @@ export const useAnalysisStore = defineStore('analysis', () => {
     if (!effectiveBook || !effectiveLanguage || effectiveLanguage === settingsStore.appLanguage)
       return
 
-    manualAnalysisAbortController?.abort()
-    manualAnalysisAbortController = null
-
+    sidebarRequest = { bookId: effectiveBook.id, sentence, language: effectiveLanguage, context }
     sidebarSentence.value = sentence
     sidebarOpen.value = true
     sidebarAnalysis.value = null
-    isAnalyzing.value = true
+    await performSentenceAnalysis(sidebarRequest, false)
+  }
 
-    if (await checkAndApplyCachedSentence(sentence, effectiveLanguage))
-      return
-
-    manualAnalysisAbortController = new AbortController()
-    const signal = manualAnalysisAbortController.signal
-
-    await performSentenceAnalysis(
-      effectiveBook,
-      sentence,
-      context,
-      signal,
-      settingsStore,
-    )
-
-    if (sidebarSentence.value === sentence && !signal.aborted)
-      isAnalyzing.value = false
+  async function refreshSentenceAnalysis() {
+    if (sidebarRequest && sidebarAnalysis.value && !isAnalyzing.value && !useNetworkStore().effectiveOffline)
+      await performSentenceAnalysis(sidebarRequest, true)
   }
 
   function createAnalysisTasks(sentences: string[], words: string[], options: { doSent: boolean, doWords: boolean, doTtsSent: boolean, doTtsWords: boolean }): AnalysisTask[] {
@@ -1348,6 +1360,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
     closeSelectionTooltip()
     manualAnalysisAbortController?.abort()
     manualAnalysisAbortController = null
+    sidebarRequest = null
     prewarmAbortController?.abort()
     prewarmAbortController = null
     analysisHistory.value = []
@@ -1406,6 +1419,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
     handleWordClick,
     lookupStandaloneWord,
     handleSentenceAnalysis,
+    refreshSentenceAnalysis,
     analyzeWholePage,
     prewarmPageAnalysis,
     openAddEditWordModal,

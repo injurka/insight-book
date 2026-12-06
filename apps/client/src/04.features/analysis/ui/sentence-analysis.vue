@@ -12,6 +12,7 @@ import { useToast } from '~/01.shared/composables/use-toast'
 import { useTts } from '~/01.shared/composables/use-tts'
 import { normalizeString } from '~/01.shared/lib/helpers'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { useAuthStore } from '~/01.shared/store/auth.store'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
@@ -38,6 +39,7 @@ const emit = defineEmits<{
 
 const { locale, t } = useI18n()
 const analysisStore = useAnalysisStore()
+const authStore = useAuthStore()
 const networkStore = useNetworkStore()
 const toast = useToast()
 const { speak, stop, isPlaying, isLoading } = useTts()
@@ -229,6 +231,22 @@ onUnmounted(() => stop())
     @floating-move="emit('floatingMove', $event)"
   >
     <template #header-actions>
+      <KitTooltip
+        v-if="authStore.user?.role === 'admin' && !showHistory && analysisStore.sidebarAnalysis"
+        :text="t('analysis.refreshSentenceAnalysis')"
+        placement="bottom"
+      >
+        <button
+          type="button"
+          class="dialog-icon-btn"
+          :aria-label="t('analysis.refreshSentenceAnalysis')"
+          :aria-busy="analysisStore.isAnalyzing"
+          :disabled="analysisStore.isAnalyzing || networkStore.effectiveOffline"
+          @click="analysisStore.refreshSentenceAnalysis()"
+        >
+          <Icon :icon="analysisStore.isAnalyzing ? 'mdi:loading' : 'mdi:refresh'" :class="{ 'spin-animation': analysisStore.isAnalyzing }" />
+        </button>
+      </KitTooltip>
       <KitTooltip :text="showHistory ? t('analysis.hideHistory') : t('analysis.sessionHistory')" placement="bottom">
         <button
           class="dialog-icon-btn"
@@ -274,7 +292,7 @@ onUnmounted(() => stop())
     </div>
 
     <template v-else>
-      <div v-if="analysisStore.isAnalyzing" class="analysis-loading">
+      <div v-if="analysisStore.isAnalyzing && !analysisStore.sidebarAnalysis" class="analysis-loading">
         <KitSkeleton width="100%" height="20px" class="mb-3" />
         <KitSkeleton width="80%" height="20px" class="mb-3" />
         <KitSkeleton width="90%" height="20px" />

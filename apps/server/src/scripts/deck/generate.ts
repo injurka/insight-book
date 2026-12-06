@@ -172,7 +172,7 @@ async function analyzeWordForDeck(
     throw new Error('LLM API не настроен')
 
   const messages: ModelMessage[] = [
-    { role: 'system', content: getSystemPrompt(language, targetLang) },
+    { role: 'system', content: getSystemPrompt(language, targetLang, 'word') },
     { role: 'user', content: `Текст: ${word}` },
   ]
 

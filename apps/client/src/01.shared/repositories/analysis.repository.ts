@@ -1,4 +1,5 @@
 import type { WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
+import type { SentenceAnalysisRefreshOptions } from '~/01.shared/services/api.service'
 import type { LlmAnalysis } from '~/01.shared/types/models'
 import type { TtsCacheMetadata, TtsResult } from '~/01.shared/types/schemas/tts.schema'
 import { serializeWordAnalysis, WordAnalysisFeedbackStateSchema } from '@injurka/insight-book-contracts'
@@ -34,6 +35,7 @@ export interface IAnalysisRepository {
   checkCache: (bookId: number, items: { text: string, type: 'sentence' | 'word' }[], language: string, signal?: AbortSignal) => Promise<{ results: { sentence: string, analysis: LlmAnalysis }[] }>
   analyzeBatch: (bookId: number, items: { id: string, sentence: string, context?: string, type: 'sentence' | 'word' }[], language: string, signal?: AbortSignal) => Promise<{ results: { id: string, analysis: LlmAnalysis }[] }>
   analyze: (bookId: number, text: string, language: string, context?: string, signal?: AbortSignal, type?: 'sentence' | 'word') => Promise<LlmAnalysis>
+  refreshSentenceAnalysis: (bookId: number, text: string, language: string, context: string | undefined, signal: AbortSignal, options: SentenceAnalysisRefreshOptions) => Promise<LlmAnalysis>
   regenerateWordAnalysis: (word: string, language: string, targetLanguage: string) => Promise<LlmAnalysis>
   getWordAnalysisVote: (target: Omit<WordAnalysisFeedbackTarget, 'revision'>, analysis: LlmAnalysis, signal: AbortSignal) => Promise<{ target: WordAnalysisFeedbackTarget, state: WordAnalysisFeedbackState }>
   setWordAnalysisVote: (target: WordAnalysisFeedbackTarget, vote: WordAnalysisVote | null) => Promise<WordAnalysisFeedbackState>
@@ -120,6 +122,38 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
     await offlineService.saveAnalysis(text, data, language).catch(() => { })
 
     return data
+  }
+
+  async refreshSentenceAnalysis(
+    bookId: number,
+    text: string,
+    language: string,
+    context: string | undefined,
+    signal: AbortSignal,
+    options: SentenceAnalysisRefreshOptions,
+  ): Promise<LlmAnalysis> {
+    const scope = offlineService.getCacheScope()
+    const raw = await api.books.analyze(
+      bookId,
+      text,
+      language,
+      context,
+      signal,
+      'sentence',
+      options,
+    )
+    const analysis = applyAcl(LlmAnalysisSchema, raw, 'analysis.refreshSentenceAnalysis()')
+
+    if (!signal.aborted && scope === offlineService.getCacheScope()) {
+      await offlineService.saveAnalysis(
+        text,
+        analysis,
+        language,
+        options.targetLanguage,
+      ).catch(() => {})
+    }
+
+    return analysis
   }
 
   async regenerateWordAnalysis(word: string, language: string, targetLanguage: string): Promise<LlmAnalysis> {

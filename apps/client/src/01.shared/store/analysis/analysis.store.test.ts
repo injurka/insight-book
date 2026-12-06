@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     getLocalAnalysis: vi.fn(),
     checkCache: vi.fn(),
     analyzeBatch: vi.fn(),
+    refreshSentenceAnalysis: vi.fn(),
     lookupWord: vi.fn(),
   },
   readerStore: {
@@ -94,5 +95,56 @@ describe('analysisStore page queue', () => {
     await lookup
 
     expect(store.wordPopover).toBeNull()
+  })
+
+  it('replaces the cached result in the dialog and reading history after refreshing', async () => {
+    const store = useAnalysisStore()
+    const sentence = 'We started early and finished before noon.'
+    const old = { translation: 'Старый перевод', grammarRules: [{ pattern: 'past simple' }] }
+    const fresh = { translation: 'Новый перевод', grammarRules: [{ pattern: 'past simple' }, { pattern: 'before + time' }] }
+    mocks.analysisRepo.getLocalAnalysis.mockResolvedValueOnce(old)
+    mocks.analysisRepo.refreshSentenceAnalysis.mockResolvedValueOnce(fresh)
+
+    await store.handleSentenceAnalysis(sentence, 'Context')
+    const refreshing = store.refreshSentenceAnalysis()
+
+    expect(store.sidebarAnalysis).toEqual(old)
+    expect(store.isAnalyzing).toBe(true)
+    await refreshing
+
+    expect(mocks.analysisRepo.refreshSentenceAnalysis).toHaveBeenCalledExactlyOnceWith(
+      1,
+      sentence,
+      'en',
+      'Context',
+      expect.any(AbortSignal),
+      { targetLanguage: 'ru' },
+    )
+    expect(store.sidebarAnalysis).toEqual(fresh)
+    expect(store.analysisHistory).toEqual([{ sentence, analysis: fresh, timestamp: expect.any(Number) }])
+    expect(store.isAnalyzing).toBe(false)
+    await store.handleSentenceAnalysis(sentence)
+    expect(store.sidebarAnalysis).toEqual(fresh)
+  })
+
+  it('does not replace another sentence when the previous refresh finishes late', async () => {
+    const store = useAnalysisStore()
+    const first = { translation: 'Первое предложение' }
+    const next = { translation: 'Следующее предложение' }
+    let finishRefresh!: (result: typeof first) => void
+    mocks.analysisRepo.getLocalAnalysis.mockResolvedValueOnce(first).mockResolvedValueOnce(next)
+    mocks.analysisRepo.refreshSentenceAnalysis.mockImplementationOnce(() => new Promise((resolve) => {
+      finishRefresh = resolve
+    }))
+
+    await store.handleSentenceAnalysis('First sentence.')
+    const refreshing = store.refreshSentenceAnalysis()
+    await store.handleSentenceAnalysis('Second sentence.')
+    finishRefresh({ translation: 'Обновлённое предложение' })
+    await refreshing
+
+    expect(store.sidebarSentence).toBe('Second sentence.')
+    expect(store.sidebarAnalysis).toEqual(next)
+    expect(store.isAnalyzing).toBe(false)
   })
 })

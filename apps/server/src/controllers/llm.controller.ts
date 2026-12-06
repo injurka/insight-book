@@ -149,6 +149,7 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
       targetLanguage,
       context,
       type = 'sentence',
+      refresh,
     } = body
     const config = extractLlmConfig(request)
 
@@ -161,6 +162,7 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
       config,
       context || '',
       type,
+      refresh,
     )
   }, {
     body: t.Object({
@@ -170,6 +172,7 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
       targetLanguage: t.Optional(t.String({ maxLength: 32 })),
       context: t.Optional(t.String({ maxLength: 5000 })),
       type: t.Optional(t.Union([t.Literal('sentence'), t.Literal('word')])),
+      refresh: t.Optional(t.Boolean()),
     }),
   })
   .get('/word-analysis/feedback', ({ userId, query, request, set }) => {

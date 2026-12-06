@@ -13,8 +13,17 @@ import { getAiConfig } from '../utils/ai-config'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
 import { readWordAnalysisRevision } from '../utils/word-analysis-revision'
+import { adminService } from './admin.service'
 import { checkTokenLimit } from './limits.service'
 import { trackTokenUsage } from './token.service'
+
+interface AnalysisGenerationOptions {
+  type: 'sentence' | 'word'
+  context?: string
+  refresh?: boolean
+  expectedWordAnalysis?: Buffer
+  localOnly?: boolean
+}
 
 async function fetchAndCacheSentenceAnalysis(
   userId: number,
@@ -23,16 +32,21 @@ async function fetchAndCacheSentenceAnalysis(
   targetLang: string,
   hash: string,
   config: LlmConfig,
-  context?: string,
-  regenerate = false,
-  expectedAnalysis?: Buffer,
+  {
+    type,
+    context,
+    refresh,
+    expectedWordAnalysis,
+    localOnly,
+  }: AnalysisGenerationOptions,
 ): Promise<LlmAnalysis> {
   // Повторная проверка кэша на случай, если параллельный запрос только что завершился
-  const freshCached = regenerate
+  const regenerateWord = type === 'word' && refresh
+  const freshCached = regenerateWord || localOnly
     ? undefined
     : await db.query.llmCache.findFirst({ where: eq(schema.llmCache.sentenceHash, hash) })
 
-  if (freshCached) {
+  if (freshCached && !refresh) {
     try {
       const p = JSON.parse(decompressData(freshCached.analysis))
 
@@ -49,7 +63,7 @@ async function fetchAndCacheSentenceAnalysis(
     throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')
 
   const messages: ModelMessage[] = [
-    { role: 'system', content: getSystemPrompt(language, targetLang) },
+    { role: 'system', content: getSystemPrompt(language, targetLang, type) },
     { role: 'user', content: `Текст: ${sentence}${context ? `\nКонтекст: ${context}` : ''}` },
   ]
 
@@ -64,11 +78,11 @@ async function fetchAndCacheSentenceAnalysis(
         0.3,
         AbortSignal.timeout(60000),
         config,
-        regenerate ? parseRegeneratedAnalysis : raw => parseLlmJson<LlmAnalysis>(raw),
+        raw => refresh ? parseRegeneratedAnalysis(raw, regenerateWord ? undefined : sentence) : parseLlmJson<LlmAnalysis>(raw),
         (usage, rawText, messagesUsed) => {
           trackTokenUsage(
             userId,
-            regenerate ? 'regenerate_word_analysis' : 'analyze_sentence',
+            regenerateWord ? 'regenerate_word_analysis' : 'analyze_sentence',
             model,
             usage.promptTokens,
             usage.completionTokens,
@@ -85,13 +99,13 @@ async function fetchAndCacheSentenceAnalysis(
 
       // Никогда не записываем ответы пользовательского BYOK LLM в глобальный общий кэш,
       // чтобы исключить отравление кэша (cache poisoning) и межпользовательский XSS.
-      if (!config.isCustom) {
+      if (!config.isCustom && !localOnly) {
         const compressedAnalysis = compressData(JSON.stringify(parsed))
 
-        if (expectedAnalysis) {
+        if (expectedWordAnalysis) {
           const [updated] = await db.update(schema.llmCache)
             .set({ analysis: compressedAnalysis })
-            .where(and(eq(schema.llmCache.sentenceHash, hash), eq(schema.llmCache.analysis, expectedAnalysis)))
+            .where(and(eq(schema.llmCache.sentenceHash, hash), eq(schema.llmCache.analysis, expectedWordAnalysis)))
             .returning({ sentenceHash: schema.llmCache.sentenceHash })
 
           if (!updated)
@@ -111,7 +125,7 @@ async function fetchAndCacheSentenceAnalysis(
           set: {
             analysis: compressedAnalysis,
           },
-          setWhere: regenerate ? undefined : freshCached ? eq(schema.llmCache.analysis, freshCached.analysis) : sql`false`,
+          setWhere: regenerateWord ? undefined : freshCached ? eq(schema.llmCache.analysis, freshCached.analysis) : sql`false`,
         }).returning({ sentenceHash: schema.llmCache.sentenceHash })
 
         if (!saved) {
@@ -137,12 +151,22 @@ async function fetchAndCacheSentenceAnalysis(
   throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, 'Не удалось получить валидный ответ от ИИ')
 }
 
-function parseRegeneratedAnalysis(raw: string): LlmAnalysis {
-  const parsed = parseLlmJson(raw)
+function parseRegeneratedAnalysis(raw: string, sentence?: string): LlmAnalysis {
+  const parsed = parseLlmJson<Record<string, unknown>>(raw)
   const analysis = LlmAnalysisSchema.parse(parsed)
 
   if (isOldFormatAnalysis(parsed) || !analysis.translation.trim())
-    throw new TypeError('Expected a valid word analysis with a translation')
+    throw new TypeError('Expected a valid analysis with a translation')
+
+  if (sentence) {
+    const text = sentence.normalize('NFC')
+    const rules = parsed.grammarRules
+    const validRules = analysis.grammarRules.every(({ pattern, explanation, example }) =>
+      pattern.trim() && explanation.trim() && example.trim() && text.includes(example.trim().normalize('NFC')))
+
+    if (!Array.isArray(rules) || rules.length !== analysis.grammarRules.length || !validRules)
+      throw new TypeError('Each grammar rule must have a pattern, an explanation, and a verbatim example from the sentence')
+  }
 
   return analysis
 }
@@ -185,9 +209,7 @@ export async function regenerateWordAnalysis(
       targetLanguage,
       hash,
       getAiConfig().llm,
-      undefined,
-      true,
-      expectedAnalysis,
+      { type: 'word', refresh: true, expectedWordAnalysis: expectedAnalysis },
     )
   })
 }
@@ -201,6 +223,7 @@ export async function analyzeSentence(
   config: LlmConfig,
   context?: string,
   type: 'sentence' | 'word' = 'sentence',
+  refresh = false,
 ): Promise<LlmAnalysis> {
   // Слово должно принадлежать заявленному языку — отсекаем мусор до LLM и кэша.
   // Интерактивный запрос (клик пользователя): латиница разрешена как фолбэк —
@@ -209,11 +232,20 @@ export async function analyzeSentence(
   if (type === 'word')
     assertValidAnalysisWord(sentence, language)
 
+  const refreshSentence = type === 'sentence' && refresh
+
+  if (refreshSentence)
+    await adminService.assertAdmin(userId)
+
+  // A text that can also be requested as a word shares its key with the dictionary cache.
+  const localOnly = refreshSentence && isValidWordForLanguage(sentence, language, { allowLatinFallback: true })
   const hash = hashSentence(sentence, language, targetLang)
 
-  const cached = await db.query.llmCache.findFirst({
-    where: eq(schema.llmCache.sentenceHash, hash),
-  })
+  const cached = refreshSentence
+    ? undefined
+    : await db.query.llmCache.findFirst({
+        where: eq(schema.llmCache.sentenceHash, hash),
+      })
 
   if (cached) {
     try {
@@ -234,9 +266,10 @@ export async function analyzeSentence(
     catch { }
   }
 
-  const flightKey = config.isCustom
+  const cacheKey = config.isCustom
     ? `analysis:custom:${userId}:${hash}`
     : `analysis:${hash}`
+  const flightKey = refreshSentence ? `${cacheKey}:refresh` : cacheKey
 
   const parsed = await singleflight.do(flightKey, () =>
     fetchAndCacheSentenceAnalysis(
@@ -246,10 +279,10 @@ export async function analyzeSentence(
       targetLang,
       hash,
       config,
-      context,
+      { type, context, refresh: refreshSentence, localOnly },
     ))
 
-  if (bookId && !config.isCustom) {
+  if (bookId && !config.isCustom && !localOnly) {
     await db.insert(schema.bookLlmCache).values({
       bookId,
       sentenceHash: hash,
@@ -527,7 +560,7 @@ export async function analyzeBatch(
 
   await checkTokenLimit(userId)
 
-  const payload = missingItems.map(m => ({ id: m.id, text: m.sentence, context: m.context }))
+  const payload = missingItems.map(({ id, type = 'sentence', sentence: text, context }) => ({ id, type, text, context }))
   const messages: ModelMessage[] = [
     { role: 'system', content: getBatchSystemPrompt(language, targetLang) },
     { role: 'user', content: JSON.stringify(payload) },

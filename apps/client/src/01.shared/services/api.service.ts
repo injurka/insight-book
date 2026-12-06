@@ -90,6 +90,10 @@ export interface ApiRequestOptions {
   signal?: AbortSignal
 }
 
+export interface SentenceAnalysisRefreshOptions {
+  targetLanguage: string
+}
+
 export interface ApiProviders {
   getToken?: () => string | null
   getAppLanguage?: () => string | null
@@ -461,8 +465,9 @@ export const api = {
       context?: string,
       signal?: AbortSignal,
       type: 'sentence' | 'word' = 'sentence',
+      refresh?: SentenceAnalysisRefreshOptions,
     ) => {
-      const targetLanguage = providers.getAppLanguage() || 'ru'
+      const targetLanguage = refresh?.targetLanguage || providers.getAppLanguage() || 'ru'
       const url = bookId ? `/api/books/${bookId}/analyze` : '/api/llm/analyze'
 
       return request<LlmAnalysis>(url, {
@@ -474,9 +479,11 @@ export const api = {
           context,
           targetLanguage,
           type,
+          refresh: refresh ? true : undefined,
         }),
         signal,
         withLlm: true,
+        ...(refresh && { timeout: 125_000, retry: 0, silentErrors: true }),
       })
     },
 

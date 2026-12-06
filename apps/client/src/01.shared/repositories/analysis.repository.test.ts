@@ -80,6 +80,39 @@ describe('analysis repository', () => {
     expect(offlineMocks.saveAnalysis).not.toHaveBeenCalled()
   })
 
+  it('refreshes a sentence through the server and saves it for the original target language', async () => {
+    const repo = new DefaultAnalysisRepository()
+    const { signal } = new AbortController()
+    const options = { targetLanguage: 'ru' }
+    apiMocks.books.analyze.mockResolvedValue(validAnalysis)
+
+    await expect(repo.refreshSentenceAnalysis(
+      2,
+      'Hello!',
+      'en',
+      'Context',
+      signal,
+      options,
+    )).resolves.toEqual(validAnalysis)
+
+    expect(apiMocks.books.analyze).toHaveBeenCalledWith(
+      2,
+      'Hello!',
+      'en',
+      'Context',
+      signal,
+      'sentence',
+      options,
+    )
+    expect(offlineMocks.getAnalysis).not.toHaveBeenCalled()
+    expect(offlineMocks.saveAnalysis).toHaveBeenCalledWith(
+      'Hello!',
+      validAnalysis,
+      'en',
+      'ru',
+    )
+  })
+
   it('delegates cache-all, checkCache, analyzeBatch and lookupWord to api.books', async () => {
     const controller = new AbortController()
     const repo = new DefaultAnalysisRepository()

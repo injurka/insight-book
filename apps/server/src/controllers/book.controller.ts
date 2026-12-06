@@ -313,7 +313,7 @@ export const bookController = new Elysia({ prefix: '/api/books' })
     query,
     request,
   }) => {
-    const targetLang = (query.targetLang as string) || body.targetLanguage || 'ru'
+    const targetLang = (body.refresh && body.targetLanguage) || (query.targetLang as string) || body.targetLanguage || 'ru'
     const config = extractLlmConfig(request)
 
     return bookAnalysisService.analyzeSentence(
@@ -325,6 +325,7 @@ export const bookController = new Elysia({ prefix: '/api/books' })
       targetLang,
       body.type,
       config,
+      body.refresh,
     )
   }, {
     requireAuth: true,

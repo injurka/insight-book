@@ -7,19 +7,22 @@ const mocks = vi.hoisted(() => ({
   analysis: {
     sidebarSentence: '',
     sidebarOpen: true,
-    sidebarAnalysis: { translation: 'Перевод' },
+    sidebarAnalysis: { translation: 'Перевод', grammarRules: [] as { pattern: string, explanation: string, example: string }[] },
     isAnalyzing: false,
+    refreshSentenceAnalysis: vi.fn(),
   },
   highlights: [] as { id: number, bookId: number, text: string }[],
   deleteHighlight: vi.fn(),
   getWidgets: vi.fn(),
   book: { id: 1, language: 'en' },
+  auth: { user: { role: 'user' } },
   locale: { value: 'ru' },
 }))
 
 vi.mock('~/00.plugins/plugin-manager', () => ({ pluginManager: { getWidgets: mocks.getWidgets } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: mocks.locale, t: (key: string) => key }) }))
 vi.mock('~/01.shared/store/analysis/analysis.store', () => ({ useAnalysisStore: () => mocks.analysis }))
+vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => mocks.auth }))
 vi.mock('~/01.shared/store/network.store', () => ({ useNetworkStore: () => ({ effectiveOffline: false }) }))
 vi.mock('~/01.shared/composables/use-toast', () => ({ useToast: () => ({ warn: vi.fn() }) }))
 vi.mock('~/01.shared/composables/use-tts', () => ({
@@ -39,13 +42,43 @@ function renderAnalysis(props: Record<string, unknown> = {}) {
     global: {
       stubs: {
         Icon: true,
-        KitDialog: { template: '<div><slot /></div>' },
+        KitDialog: { template: '<div><slot name="header-actions" /><slot /></div>' },
         KitTooltip: { template: '<div><slot /></div>' },
         KitSkeleton: true,
       },
     },
   })
 }
+
+it('offers administrators a refresh while showing every rule in the result', async () => {
+  mocks.auth.user.role = 'admin'
+  mocks.analysis.sidebarSentence = sentence
+  mocks.getWidgets.mockReturnValue([])
+  mocks.analysis.sidebarAnalysis.grammarRules = [
+    { pattern: 'as far as', explanation: 'Limits the claim', example: 'As far as I could tell' },
+    { pattern: 'who', explanation: 'Introduces a relative clause', example: 'who was indoors' },
+  ]
+  const wrapper = renderAnalysis()
+
+  expect(wrapper.findAll('.grammar-card')).toHaveLength(2)
+  await wrapper.get('button[aria-label="analysis.refreshSentenceAnalysis"]').trigger('click')
+  expect(mocks.analysis.refreshSentenceAnalysis).toHaveBeenCalledOnce()
+
+  wrapper.unmount()
+  mocks.analysis.sidebarAnalysis.grammarRules = []
+  mocks.auth.user.role = 'user'
+})
+
+it('hides the refresh action from users without the administrator role', () => {
+  mocks.auth.user.role = 'user'
+  mocks.analysis.sidebarSentence = sentence
+  mocks.getWidgets.mockReturnValue([])
+  const wrapper = renderAnalysis()
+
+  expect(wrapper.find('button[aria-label="analysis.refreshSentenceAnalysis"]').exists()).toBe(false)
+  expect(wrapper.text()).toContain('Перевод')
+  wrapper.unmount()
+})
 
 describe('sentence analysis saved quote', () => {
   beforeEach(() => {

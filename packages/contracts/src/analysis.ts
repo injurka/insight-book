@@ -122,6 +122,7 @@ export const AnalyzeSentenceRequestSchema = z.object({
   context: z.string().max(5000, 'Контекст слишком большой').optional(),
   targetLanguage: z.string().max(32).optional(),
   type: z.enum(['sentence', 'word']).default('sentence'),
+  refresh: z.boolean().optional(),
 })
 
 export const AnalyzeBatchRequestSchema = z.object({
