@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { UserDictItem } from '~/01.shared/types/models'
-import { Icon } from '@iconify/vue'
 import { useTts } from '~/01.shared/composables/use-tts'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { useTrainingStore } from '../../../store/training.store'
 import SrsCardToolbar from '../../partials/srs-card-toolbar.vue'
+import SrsEncounterQuote from '../../partials/srs-encounter-quote.vue'
 
 interface Props {
   card: UserDictItem
@@ -149,10 +149,7 @@ function dismissMatchedCard() {
           </div>
           <KitSafeHtml class="translation-box" :html="matchedCard.translation" />
 
-          <div v-if="matchedCard.encounters?.[0]?.sentence" class="original-sentence">
-            <Icon icon="mdi:format-quote-close" class="quote-icon" />
-            <span>{{ matchedCard.encounters[0].sentence }}</span>
-          </div>
+          <SrsEncounterQuote :key="matchedCard.id" :card="matchedCard" />
 
           <SrsCardToolbar :card="matchedCard" />
         </div>
@@ -347,26 +344,6 @@ function dismissMatchedCard() {
     color: var(--fg-primary-color);
     text-align: left;
     width: 100%;
-  }
-
-  .original-sentence {
-    display: flex;
-    gap: 12px;
-    background-color: var(--bg-secondary-color);
-    border: 1px solid var(--border-secondary-color);
-    padding: 12px 16px;
-    border-radius: 8px;
-    text-align: left;
-    font-size: 0.95rem;
-    color: var(--fg-secondary-color);
-    line-height: 1.5;
-    width: 100%;
-
-    .quote-icon {
-      font-size: 1.5rem;
-      color: var(--fg-muted-color);
-      flex-shrink: 0;
-    }
   }
 }
 

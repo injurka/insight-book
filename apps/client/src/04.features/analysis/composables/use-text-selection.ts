@@ -1,3 +1,4 @@
+import type { AnalysisSource } from '~/01.shared/store/analysis/analysis.store'
 import { getCurrentScope, onScopeDispose, watch } from 'vue'
 import { useTts } from '~/01.shared/composables/use-tts'
 import { findQuoteTextAtPoint } from '~/01.shared/lib/dom-highlighter'
@@ -30,7 +31,12 @@ function clearSelectionRanges() {
   }
 }
 
-export function useTextSelection({ suppressClickAfterLongPress = false } = {}) {
+interface TextSelectionOptions {
+  suppressClickAfterLongPress?: boolean
+  getSource?: () => AnalysisSource | undefined
+}
+
+export function useTextSelection({ suppressClickAfterLongPress = false, getSource = () => undefined }: TextSelectionOptions = {}) {
   const analysisStore = useAnalysisStore()
   const { speak, stop, isPlaying, isLoading } = useTts()
   let pressTimer: ReturnType<typeof setTimeout> | null = null
@@ -176,8 +182,17 @@ export function useTextSelection({ suppressClickAfterLongPress = false } = {}) {
         catch { }
       }
 
-      analysisStore.handleSentenceAnalysis(rawSent, context)
+      analyzeSentence(rawSent, context)
     }, 500)
+  }
+
+  function analyzeSentence(sentence: string, context: string) {
+    const source = getSource()
+
+    if (source)
+      analysisStore.handleSentenceAnalysis(sentence, context, source)
+    else
+      analysisStore.handleSentenceAnalysis(sentence, context)
   }
 
   function onPointerUp() {
@@ -331,6 +346,7 @@ export function useTextSelection({ suppressClickAfterLongPress = false } = {}) {
       tokenIndex,
       target,
       contextSentence,
+      getSource(),
     )
   }
 

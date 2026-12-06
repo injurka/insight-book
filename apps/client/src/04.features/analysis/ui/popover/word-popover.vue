@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Ref } from 'vue'
 import type { GeneratedWordExamples } from '~/01.shared/types/models'
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/vue'
 import { Icon } from '@iconify/vue'
@@ -43,6 +44,7 @@ const toast = useToast()
 const { t } = useI18n()
 const reasonHost = useTemplateRef<HTMLElement>('reasonHost')
 
+const parentDialogZIndex = inject<Ref<number> | undefined>('kit-dialog-z-index', undefined)
 const AiExamplesModal = lazyComponent(() => import('../modal/ai-examples-modal.vue'))
 const LlmChatModal = lazyComponent(() => import('~/04.features/llm-chat/ui/llm-chat-modal.vue'))
 const popoverRef = ref<HTMLElement | null>(null)
@@ -71,12 +73,14 @@ const { x, y, strategy } = useFloating(referenceEl, popoverRef, {
   whileElementsMounted: autoUpdate,
 })
 
+const popoverZIndex = computed(() => Math.max(1300, (parentDialogZIndex?.value ?? 0) + 2))
 const popoverPos = computed(() => {
   if (!analysisStore.wordPopover || x.value == null || y.value == null)
     return { top: '-9999px', left: '-9999px', visibility: 'hidden' as const }
 
   return {
     position: strategy.value,
+    zIndex: parentDialogZIndex ? popoverZIndex.value : undefined,
     top: `${y.value}px`,
     left: `${x.value}px`,
     visibility: 'visible' as const,
@@ -86,7 +90,7 @@ const currentLanguage = computed(() => {
   const readerStore = useReaderStore()
   const libraryStore = useLibraryStore()
 
-  return analysisStore.activeLanguage || (readerStore.currentBook || libraryStore.currentBookInfo)?.language || 'en'
+  return analysisStore.wordPopover?.source?.language || analysisStore.activeLanguage || (readerStore.currentBook || libraryStore.currentBookInfo)?.language || 'en'
 })
 const headerText = computed(() => {
   if (!analysisStore.wordPopover)
@@ -152,7 +156,7 @@ function playWordTTS() {
     if (isWordAudioPlaying.value || isWordAudioLoading.value)
       stop(word)
     else
-      speak(word)
+      speak(word, analysisStore.wordPopover.source?.language, analysisStore.wordPopover.source?.bookId)
   }
 }
 async function regenerateWordAnalysis() {
@@ -235,7 +239,7 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-provide('kit-dialog-z-index', ref(1300))
+provide('kit-dialog-z-index', popoverZIndex)
 
 useResizeObserver(innerRef, (entries) => {
   const target = entries[0].target as HTMLElement

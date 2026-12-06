@@ -16,6 +16,7 @@ import { useFsrsScheduling } from '../../../composables/use-fsrs-scheduling.ts'
 import { useSrsQuiz } from '../../../composables/use-srs-quiz'
 import { useTrainingStore } from '../../../store/training.store'
 import SrsCardToolbar from '../../partials/srs-card-toolbar.vue'
+import SrsEncounterQuote from '../../partials/srs-encounter-quote.vue'
 import SrsModeAudio from './srs-modes/srs-mode-audio.vue'
 import SrsModeChoiceReverse from './srs-modes/srs-mode-choice-reverse.vue'
 import SrsModeChoice from './srs-modes/srs-mode-choice.vue'
@@ -77,7 +78,6 @@ const cardRef = computed(() => props.card)
 const { intervals } = useFsrsScheduling(cardRef, isFlipped)
 
 const currentModeComponent = computed(() => modeComponentMap[currentMode.value] ?? SrsModeStandard)
-const originalSentence = computed(() => props.card?.encounters?.[0]?.sentence || '')
 const modeProps = computed(() => {
   const card = props.card!
 
@@ -463,10 +463,7 @@ function gradeCard(grade: number) {
         :html="card.translation"
       />
 
-      <div v-if="originalSentence" class="original-sentence fade-in">
-        <Icon icon="mdi:format-quote-close" class="quote-icon" />
-        <span>{{ originalSentence }}</span>
-      </div>
+      <SrsEncounterQuote :key="card.id" :card="card" class="fade-in" />
 
       <!-- ЕДИНЫЙ ТУЛБАР КАРТОЧКИ (TTS, AI, Написание, Заметки) -->
       <SrsCardToolbar :card="card" />
@@ -655,25 +652,6 @@ function gradeCard(grade: number) {
   line-height: 1.5;
   color: var(--fg-primary-color);
   text-align: left;
-}
-
-.original-sentence {
-  display: flex;
-  gap: 12px;
-  background-color: var(--bg-secondary-color);
-  border: 1px solid var(--border-secondary-color);
-  padding: 12px 16px;
-  border-radius: 8px;
-  text-align: left;
-  font-size: 0.95rem;
-  color: var(--fg-secondary-color);
-  line-height: 1.5;
-
-  .quote-icon {
-    font-size: 1.5rem;
-    color: var(--fg-muted-color);
-    flex-shrink: 0;
-  }
 }
 
 .actions {

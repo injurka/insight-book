@@ -15,6 +15,11 @@ import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useToastStore } from '~/01.shared/store/toast.store'
 import { getAnalysisLibraryContext, getAnalysisReaderContext } from './analysis-context'
 
+export interface AnalysisSource {
+  bookId: number
+  language: string
+}
+
 export interface WordPopoverData {
   word: string
   pos: string
@@ -27,6 +32,7 @@ export interface WordPopoverData {
   analysisLanguages?: { language: string, targetLanguage: string }
   contextSentence?: string
   contextBookId?: number
+  source?: AnalysisSource
   isSaved: boolean
 }
 
@@ -36,10 +42,8 @@ export interface AnalysisHistoryItem {
   timestamp: number
 }
 
-interface SentenceAnalysisRequest {
-  bookId: number
+interface SentenceAnalysisRequest extends AnalysisSource {
   sentence: string
-  language: string
   context?: string
 }
 
@@ -596,14 +600,19 @@ export const useAnalysisStore = defineStore('analysis', () => {
     }
   }
 
-  function resolveEffectiveBook(languageOverride?: string): { book: Book | null, language: string | null } {
+  function resolveEffectiveBook(source?: string | AnalysisSource) {
+    if (typeof source === 'object')
+      return { book: { id: source.bookId, language: source.language }, language: source.language }
+
+    const languageOverride = source
+
     const currentBook = getCurrentBook()
     const language = languageOverride || activeLanguage.value || currentBook?.language || null
 
     if (!language)
       return { book: null, language: null }
 
-    const book = currentBook || ({ id: 0, language, title: '' } as Book)
+    const book = currentBook || { id: 0, language }
 
     return { book, language }
   }
@@ -617,9 +626,9 @@ export const useAnalysisStore = defineStore('analysis', () => {
     return dict[word] || dict[word.toLowerCase()]
   }
 
-  async function handleSentenceAnalysis(sentence: string, context?: string, targetLanguage?: string) {
+  async function handleSentenceAnalysis(sentence: string, context?: string, source?: string | AnalysisSource) {
     const settingsStore = useGlobalSettingsStore()
-    const { book: effectiveBook, language: effectiveLanguage } = resolveEffectiveBook(targetLanguage)
+    const { book: effectiveBook, language: effectiveLanguage } = resolveEffectiveBook(source)
 
     if (!effectiveBook || !effectiveLanguage || effectiveLanguage === settingsStore.appLanguage)
       return
@@ -629,6 +638,11 @@ export const useAnalysisStore = defineStore('analysis', () => {
     sidebarOpen.value = true
     sidebarAnalysis.value = null
     await performSentenceAnalysis(sidebarRequest, false)
+  }
+
+  function closeSentenceAnalysis() {
+    sidebarOpen.value = false
+    manualAnalysisAbortController?.abort()
   }
 
   async function refreshSentenceAnalysis() {
@@ -976,7 +990,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
 
   async function regenerateWordAnalysis() {
     const popover = wordPopover.value
-    const { book } = resolveEffectiveBook()
+    const { book } = resolveEffectiveBook(popover?.source)
 
     if (!popover || !book || popover.isLoading)
       return false
@@ -993,7 +1007,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
 
   async function checkAndApplyCachedTranslation(word: string): Promise<boolean> {
     const popover = wordPopover.value
-    const language = getCurrentBook()?.language
+    const language = popover?.source?.language || getCurrentBook()?.language
     const settings = useGlobalSettingsStore()
     const targetLanguage = settings.appLanguage
 
@@ -1012,7 +1026,12 @@ export const useAnalysisStore = defineStore('analysis', () => {
     return false
   }
 
-  async function performAiTranslation(currentBook: Book, word: string, controller: AbortController) {
+  async function performAiTranslation(
+    currentBook: Pick<Book, 'id' | 'language'>,
+    word: string,
+    controller: AbortController,
+    context?: string,
+  ) {
     const settings = useGlobalSettingsStore()
     const targetLanguage = settings.appLanguage
     const isCurrentRequest = () => wordAbortController === controller && targetLanguage === settings.appLanguage
@@ -1022,7 +1041,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
         currentBook.id,
         word,
         currentBook.language,
-        undefined,
+        context,
         controller.signal,
         'word',
       )
@@ -1044,12 +1063,12 @@ export const useAnalysisStore = defineStore('analysis', () => {
   }
 
   async function fetchAiTranslation() {
-    const { book: currentBook } = resolveEffectiveBook()
+    const { book: currentBook } = resolveEffectiveBook(wordPopover.value?.source)
 
     if (!wordPopover.value || wordPopover.value.aiData || !currentBook)
       return
 
-    const word = wordPopover.value.word
+    const { word, source, contextSentence } = wordPopover.value
 
     // Слово не из языка книги: AI-анализ не запрашиваем вовсе — попап не ждёт ответа сервера.
     // Латиница разрешена (бренды/сленг в книгах не на латинице — пользователь кликнул осознанно)
@@ -1070,7 +1089,12 @@ export const useAnalysisStore = defineStore('analysis', () => {
     wordPopover.value.isLoading = true
     trackEvent('ai_translation_requested', { word })
 
-    await performAiTranslation(currentBook, word, controller)
+    await performAiTranslation(
+      currentBook,
+      word,
+      controller,
+      source && contextSentence,
+    )
   }
 
   function prepareWordPopover(
@@ -1081,14 +1105,16 @@ export const useAnalysisStore = defineStore('analysis', () => {
     contextSentence: string | undefined,
     bookId: number,
     entry: { isUserDict?: boolean, transcription?: string, translation?: string } | undefined,
+    source?: AnalysisSource,
   ) {
     wordPopover.value = {
       word,
-      pos,
+      pos: pos === 'unknown' ? '' : pos,
       targetRect,
       target,
       contextSentence,
       contextBookId: bookId,
+      source,
       isSaved: !!entry?.isUserDict,
       transcription: entry?.transcription || '',
       translation: entry?.translation || '',
@@ -1103,10 +1129,10 @@ export const useAnalysisStore = defineStore('analysis', () => {
     tokenIndex: number,
     target: HTMLElement,
     contextSentence?: string,
-    languageOverride?: string,
+    source?: string | AnalysisSource,
   ) {
     const settingsStore = useGlobalSettingsStore()
-    const { book: effectiveBook, language: effectiveLanguage } = resolveEffectiveBook(languageOverride)
+    const { book: effectiveBook, language: effectiveLanguage } = resolveEffectiveBook(source)
 
     if (!effectiveBook || !effectiveLanguage || effectiveLanguage === settingsStore.appLanguage)
       return
@@ -1114,7 +1140,8 @@ export const useAnalysisStore = defineStore('analysis', () => {
     closeSelectionTooltip()
     activeTokenId.value = `${sentenceId}-${tokenIndex}`
 
-    const entry = getDictionaryEntry(word)
+    const explicitSource = typeof source === 'object' ? source : undefined
+    const entry = explicitSource ? undefined : getDictionaryEntry(word)
 
     wordAbortController?.abort()
     const controller = new AbortController()
@@ -1128,15 +1155,13 @@ export const useAnalysisStore = defineStore('analysis', () => {
       contextSentence,
       effectiveBook.id,
       entry,
+      explicitSource,
     )
 
-    if (!entry && effectiveBook.id === 0) {
+    if (!entry && (explicitSource || effectiveBook.id === 0)) {
       await performStandaloneWordLookup(
         0,
         word,
-        pos,
-        target.getBoundingClientRect(),
-        target,
         controller,
         effectiveLanguage,
       )
@@ -1146,32 +1171,9 @@ export const useAnalysisStore = defineStore('analysis', () => {
     }
   }
 
-  function applyStandaloneWordResult(
-    result: { transcription: string, translation: string, isUserDict?: boolean },
-    word: string,
-    pos: string,
-    targetRect: DOMRect,
-    target: HTMLElement,
-  ) {
-    wordPopover.value = {
-      word,
-      pos,
-      transcription: result.transcription || '',
-      translation: result.translation || '',
-      targetRect,
-      target,
-      isLoading: true,
-      isSaved: !!result.isUserDict,
-    }
-    fetchAiTranslation()
-  }
-
   async function performStandaloneWordLookup(
     bookId: number,
     word: string,
-    pos: string,
-    targetRect: DOMRect,
-    target: HTMLElement,
     controller: AbortController,
     language?: string,
   ) {
@@ -1186,32 +1188,18 @@ export const useAnalysisStore = defineStore('analysis', () => {
           )
         : await repos.analysis.lookupWord(bookId, word, controller.signal)
 
-      if (wordAbortController !== controller)
-        return
-
-      applyStandaloneWordResult(
-        result,
-        word,
-        pos,
-        targetRect,
-        target,
-      )
-    }
-    catch (err: unknown) {
-      if (err instanceof Error && err.name !== 'AbortError' && wordPopover.value && wordAbortController === controller) {
-        wordPopover.value = {
-          word,
-          pos,
-          transcription: '',
-          translation: '',
-          targetRect,
-          target,
-          isLoading: true,
-          isSaved: false,
-        }
-        fetchAiTranslation()
+      if (wordAbortController === controller && wordPopover.value) {
+        wordPopover.value.transcription = result.transcription || ''
+        wordPopover.value.translation = result.translation || ''
+        wordPopover.value.isSaved = !!result.isUserDict
       }
     }
+    catch {
+      // The AI lookup also handles words absent from the dictionary.
+    }
+
+    if (wordAbortController === controller)
+      await fetchAiTranslation()
   }
 
   async function lookupStandaloneWord(word: string, pos: string, target: HTMLElement) {
@@ -1237,14 +1225,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
       undefined,
     )
 
-    await performStandaloneWordLookup(
-      bookId,
-      word,
-      pos,
-      targetRect,
-      target,
-      controller,
-    )
+    await performStandaloneWordLookup(bookId, word, controller)
   }
 
   function escapeInlineText(value: string): string {
@@ -1299,7 +1280,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
 
   async function openAddEditWordModal(wordData: WordPopoverData) {
     const currentBook = getCurrentBook()
-    const language = normalizeLanguageCode(currentBook?.language) || 'en'
+    const language = normalizeLanguageCode(wordData.source?.language || currentBook?.language) || 'en'
     const localMatch = dictionaryWords.value.find(w => w.language === language && w.word.toLowerCase() === wordData.word.toLowerCase())
 
     wordToEdit.value = buildInitialWordToEdit(wordData, language, localMatch)
@@ -1419,6 +1400,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
     handleWordClick,
     lookupStandaloneWord,
     handleSentenceAnalysis,
+    closeSentenceAnalysis,
     refreshSentenceAnalysis,
     analyzeWholePage,
     prewarmPageAnalysis,

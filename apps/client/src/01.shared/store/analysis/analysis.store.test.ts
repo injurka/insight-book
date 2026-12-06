@@ -97,6 +97,39 @@ describe('analysisStore page queue', () => {
     expect(store.wordPopover).toBeNull()
   })
 
+  it('uses the quote language and book for word analysis, independent of the open reader', async () => {
+    const store = useAnalysisStore()
+    const source = { bookId: 12, language: 'zh' }
+    const sentence = '也掉了十几斤。'
+    mocks.analysisRepo.lookupWord.mockResolvedValueOnce({ transcription: 'diào', translation: 'падать' })
+    mocks.analysisRepo.getLocalAnalysis.mockResolvedValueOnce({ translation: 'падать' })
+
+    await store.handleWordClick(
+      '掉',
+      'unknown',
+      1,
+      0,
+      document.createElement('button'),
+      sentence,
+      source,
+    )
+
+    expect(mocks.analysisRepo.lookupWord).toHaveBeenCalledWith(
+      0,
+      '掉',
+      expect.any(AbortSignal),
+      'zh',
+    )
+    expect(mocks.analysisRepo.getLocalAnalysis).toHaveBeenCalledWith('掉', 'zh')
+    expect(store.wordPopover).toMatchObject({
+      source,
+      contextSentence: sentence,
+      contextBookId: 12,
+      isLoading: false,
+      translation: 'падать',
+    })
+  })
+
   it('replaces the cached result in the dialog and reading history after refreshing', async () => {
     const store = useAnalysisStore()
     const sentence = 'We started early and finished before noon.'

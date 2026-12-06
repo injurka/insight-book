@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AnalysisHistoryItem } from '~/01.shared/store/analysis/analysis.store'
+import type { AnalysisHistoryItem, AnalysisSource } from '~/01.shared/store/analysis/analysis.store'
 import type { LlmAnalysis } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
 import { normalizeLanguageCode } from '@injurka/insight-book-language-utils'
@@ -25,6 +25,7 @@ interface Props {
   floatingPosition?: { x: number } | null
   hideQuoteActions?: boolean
   hideDictionaryActions?: boolean
+  source?: AnalysisSource
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -66,7 +67,8 @@ const modalInitialData = ref<{
   analysisData: null,
 })
 
-const bookLanguage = computed(() => normalizeLanguageCode(readerStore.currentBook?.language))
+const bookLanguage = computed(() => normalizeLanguageCode(props.source?.language || readerStore.currentBook?.language))
+const ttsLanguage = computed(() => props.source?.language || analysisStore.activeLanguage || (readerStore.currentBook || libraryStore.currentBookInfo)?.language || 'en')
 const readerSentence = computed(() => analysisStore.sidebarOpen ? analysisStore.sidebarSentence?.trim() : null)
 const sentenceActionWidgets = computed(() => {
   const language = normalizeLanguageCode(locale.value)
@@ -122,7 +124,7 @@ function togglePinned() {
   emit('floatingChange', !isPinned.value)
 }
 function loadHistoryItem(item: AnalysisHistoryItem) {
-  analysisStore.handleSentenceAnalysis(item.sentence)
+  analysisStore.handleSentenceAnalysis(item.sentence, undefined, props.source)
   showHistory.value = false
 }
 function playTTS() {
@@ -133,9 +135,7 @@ function playTTS() {
     stop()
   }
   else {
-    const book = readerStore.currentBook || libraryStore.currentBookInfo
-    const lang = analysisStore.activeLanguage || book?.language || 'en'
-    speak(analysisStore.sidebarSentence, lang)
+    speak(analysisStore.sidebarSentence, ttsLanguage.value, props.source?.bookId)
   }
 }
 async function toggleHighlight() {
