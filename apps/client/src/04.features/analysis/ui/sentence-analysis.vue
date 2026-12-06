@@ -516,6 +516,7 @@ onUnmounted(() => stop())
     }
 
     .sentence-content {
+      align-self: stretch;
       flex-grow: 1;
       padding: 14px 16px;
       background-color: var(--bg-tertiary-color);
@@ -523,7 +524,6 @@ onUnmounted(() => stop())
       border-radius: 4px 8px 8px 4px;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
       min-height: 88px;
       gap: 6px;
 
