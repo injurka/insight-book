@@ -1,7 +1,7 @@
 import type { CatalogPluginStatus } from '../constants/catalog-plugin'
 import type { ProductEventCategory } from '../constants/product-events'
 import type { AdminUserSortBy, SortDirection, UserLifecycleSegment } from '../types/admin-analytics'
-import { WordAnalysisFeedbackFilterSchema, WordAnalysisFeedbackSortSchema } from '@injurka/insight-book-contracts'
+import { WordAnalysisFeedbackFilterSchema, WordAnalysisFeedbackScopeSchema, WordAnalysisFeedbackSortSchema } from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
 import { adminAnalyticsService } from '../services/admin-analytics.service'
 import { adminService } from '../services/admin.service'
@@ -49,6 +49,7 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
     query: t.Object({
       page: t.Optional(t.Numeric({ minimum: 1, maximum: 1000000, multipleOf: 1 })),
       limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })),
+      scope: t.Optional(t.Union(WordAnalysisFeedbackScopeSchema.options.map(value => t.Literal(value)))),
       filter: t.Optional(t.Union(WordAnalysisFeedbackFilterSchema.options.map(value => t.Literal(value)))),
       sort: t.Optional(t.Union(WordAnalysisFeedbackSortSchema.options.map(value => t.Literal(value)))),
       search: t.Optional(t.String({ maxLength: 100 })),

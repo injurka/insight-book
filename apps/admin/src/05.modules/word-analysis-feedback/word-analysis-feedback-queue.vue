@@ -4,30 +4,35 @@ import { KitBtn, KitError, KitPagination } from '@injurka/insight-book-ui-kit'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import WordAnalysisFeedbackControls from './word-analysis-feedback-controls.vue'
+import WordAnalysisFeedbackDetail from './word-analysis-feedback-detail.vue'
 import WordAnalysisFeedbackOverview from './word-analysis-feedback-overview.vue'
 import WordAnalysisFeedbackTable from './word-analysis-feedback-table.vue'
 
 const { admin } = useRepos()
 
 const page = ref(1)
-const criteria = ref<WordAnalysisFeedbackQuery>({ filter: 'all', sort: 'recent' })
+const criteria = ref<WordAnalysisFeedbackQuery>({ scope: 'current', filter: 'all', sort: 'recent' })
 const queue = shallowRef<WordAnalysisFeedbackQueue>()
 const overview = shallowRef<WordAnalysisFeedbackQueue['overview']>()
-const selected = ref<string>()
+const selected = shallowRef<WordAnalysisFeedbackQueue['data'][number]>()
 const loading = ref(false)
 const error = ref('')
 let request: AbortController | undefined
 const formatNumber = new Intl.NumberFormat('ru-RU')
 
+const selectedKey = computed(() => selected.value ? `${selected.value.cacheKey}:${selected.value.revision}` : undefined)
 const totalPages = computed(() => queue.value ? Math.max(1, Math.ceil(queue.value.total / queue.value.limit)) : 1)
 
 watch([page, criteria], () => {
   queue.value = undefined
-  selected.value = undefined
   void load()
 }, { immediate: true })
 
 function updateCriteria(value: WordAnalysisFeedbackQuery) {
+  if (criteria.value.scope !== value.scope)
+    overview.value = undefined
+
+  selected.value = undefined
   page.value = 1
   criteria.value = value
 }
@@ -45,6 +50,14 @@ async function load() {
       return
 
     overview.value = result.overview
+
+    if (selected.value) {
+      const match = result.data.find(row => row.cacheKey === selected.value?.cacheKey && row.revision === selected.value.revision)
+
+      if (match)
+        selected.value = match
+    }
+
     const lastPage = Math.max(1, Math.ceil(result.total / result.limit))
 
     if (page.value > lastPage)
@@ -74,7 +87,24 @@ onScopeDispose(() => request?.abort())
       </KitBtn>
     </header>
 
-    <WordAnalysisFeedbackOverview v-if="overview" :overview="overview" />
+    <div class="scope" role="group" aria-label="Версии разборов">
+      <KitBtn
+        :variant="criteria.scope === 'current' ? 'secondary' : 'ghost'"
+        :aria-pressed="criteria.scope === 'current'"
+        @click="criteria.scope !== 'current' && updateCriteria({ ...criteria, scope: 'current' })"
+      >
+        Текущие версии
+      </KitBtn>
+      <KitBtn
+        :variant="criteria.scope === 'history' ? 'secondary' : 'ghost'"
+        :aria-pressed="criteria.scope === 'history'"
+        @click="criteria.scope !== 'history' && updateCriteria({ ...criteria, scope: 'history' })"
+      >
+        История
+      </KitBtn>
+    </div>
+
+    <WordAnalysisFeedbackOverview v-if="overview" :overview="overview" :history="criteria.scope === 'history'" />
 
     <section class="results" aria-labelledby="feedback-results">
       <div class="queue-header">
@@ -89,15 +119,24 @@ onScopeDispose(() => request?.abort())
         Загружаем оценки…
       </p>
       <p v-else-if="queue && queue.total === 0" class="state" role="status">
-        {{ overview?.revisions ? 'По этим условиям ничего не найдено.' : 'Пока нет оценок. Они появятся после первого голоса читателя.' }}
+        {{ overview?.revisions ? 'По этим условиям ничего не найдено.' : criteria.scope === 'history' ? 'Пока нет оценок прошлых версий.' : 'У текущих версий пока нет оценок.' }}
       </p>
+      <section v-if="selected" :key="selectedKey" class="selected-analysis">
+        <header class="queue-header">
+          <h2>{{ selected.word }} · {{ selected.language }} → {{ selected.targetLanguage }}</h2>
+          <KitBtn variant="ghost" @click="selected = undefined">
+            Закрыть разбор
+          </KitBtn>
+        </header>
+        <WordAnalysisFeedbackDetail :report="selected" @refresh="load" />
+      </section>
       <WordAnalysisFeedbackTable
         v-if="queue?.data.length"
-        v-model:selected="selected"
+        :selected="selectedKey"
         :rows="queue.data"
         :loading="loading"
         :show-last-downvote="criteria.filter === 'reported'"
-        @refresh="load"
+        @select="selected = $event"
       />
       <KitPagination v-if="totalPages > 1" v-model:page="page" :total-pages="totalPages" />
     </section>
@@ -114,6 +153,21 @@ onScopeDispose(() => request?.abort())
 
 .queue {
   gap: 28px;
+}
+
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.selected-analysis {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-secondary-color);
+  border-radius: 12px;
+  background: var(--bg-secondary-color);
 }
 
 .queue-header {

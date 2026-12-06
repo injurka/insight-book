@@ -2,17 +2,16 @@
 import type { WordAnalysisFeedbackQueue } from '@injurka/insight-book-contracts'
 import { Icon } from '@iconify/vue'
 import { KitBtn } from '@injurka/insight-book-ui-kit'
-import WordAnalysisFeedbackDetail from './word-analysis-feedback-detail.vue'
 
 interface Props {
+  selected?: string
   rows: WordAnalysisFeedbackQueue['data']
   loading: boolean
   showLastDownvote: boolean
 }
 
 const props = defineProps<Props>()
-const emit = defineEmits<{ refresh: [] }>()
-const selected = defineModel<string>('selected')
+const emit = defineEmits<{ select: [row: WordAnalysisFeedbackQueue['data'][number] | undefined] }>()
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
 const rowKey = (row: WordAnalysisFeedbackQueue['data'][number]) => `${row.cacheKey}:${row.revision}`
 function lastActivity(row: WordAnalysisFeedbackQueue['data'][number]) {
@@ -66,15 +65,10 @@ function lastActivity(row: WordAnalysisFeedbackQueue['data'][number]) {
               <KitBtn
                 variant="ghost"
                 :aria-expanded="selected === rowKey(row)"
-                @click="selected = selected === rowKey(row) ? undefined : rowKey(row)"
+                @click="emit('select', selected === rowKey(row) ? undefined : row)"
               >
                 {{ selected === rowKey(row) ? 'Свернуть' : 'Открыть' }}
               </KitBtn>
-            </td>
-          </tr>
-          <tr v-if="selected === rowKey(row)">
-            <td colspan="4" class="detail-cell">
-              <WordAnalysisFeedbackDetail :report="row" @refresh="emit('refresh')" />
             </td>
           </tr>
         </template>
@@ -163,11 +157,6 @@ tbody tr:last-child > td {
 
 .votes-down {
   color: var(--fg-error-color, #b94346);
-}
-
-.detail-cell {
-  padding-block: 14px;
-  background: var(--bg-secondary-color);
 }
 
 @media (max-width: 560px) {

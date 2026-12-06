@@ -5,6 +5,7 @@ import { LlmAnalysisSchema } from './analysis'
 export const WordAnalysisVoteSchema = z.enum(['up', 'down'])
 export const WordAnalysisFeedbackReasonSchema = z.enum(['meaning', 'pronunciation', 'explanation'])
 export const WordAnalysisFeedbackFilterSchema = z.enum(['all', 'reported', 'positive'])
+export const WordAnalysisFeedbackScopeSchema = z.enum(['current', 'history'])
 export const WordAnalysisFeedbackSortSchema = z.enum(['recent', 'downvotes', 'upvotes'])
 export const WordAnalysisFeedbackStateSchema = z.discriminatedUnion('available', [
   z.object({ available: z.literal(false) }),
@@ -49,6 +50,7 @@ export type WordAnalysisFeedbackState = z.infer<typeof WordAnalysisFeedbackState
 export type WordAnalysisFeedbackTarget = z.infer<typeof WordAnalysisTargetSchema>
 export type WordAnalysisFeedbackQueue = z.infer<typeof WordAnalysisFeedbackQueueSchema>
 export interface WordAnalysisFeedbackQuery {
+  scope?: z.infer<typeof WordAnalysisFeedbackScopeSchema>
   page?: number
   limit?: number
   filter?: z.infer<typeof WordAnalysisFeedbackFilterSchema>

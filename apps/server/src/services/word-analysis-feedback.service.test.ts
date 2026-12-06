@@ -92,6 +92,16 @@ it('keeps votes scoped to each user and exact shared analysis while preserving t
   expect(await service.getVote(1, next)).toEqual({ available: true, vote: null })
   expect(await service.getVote(1, target)).toEqual({ available: true, vote: 'down', reason: 'meaning' })
   expect((await service.list()).data).toMatchObject([{ current: false, downvotes: 1 }])
+  expect(await service.list({ scope: 'current', filter: 'all' })).toMatchObject({
+    total: 0,
+    data: [],
+    overview: { revisions: 0, upvotes: 0, downvotes: 0 },
+  })
+  expect(await service.list({ scope: 'history', filter: 'reported', limit: 1 })).toMatchObject({
+    total: 1,
+    data: [{ revision: target.revision, current: false, downvotes: 1 }],
+    overview: { revisions: 1, upvotes: 1, downvotes: 1 },
+  })
   expect(await service.getAnalysis(cacheKey, target.revision)).toMatchObject({ translation: 'последний' })
 
   expect(await service.setVote(2, next, 'down')).toEqual({ available: true, vote: 'down' })

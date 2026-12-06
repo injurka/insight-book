@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import WordAnalysisFeedbackReasons from './word-analysis-feedback-reasons.vue'
 
 interface Props {
+  history: boolean
   overview: WordAnalysisFeedbackQueue['overview']
 }
 
@@ -30,9 +31,8 @@ const positiveShare = computed(() => {
   <section class="overview" aria-labelledby="feedback-overview">
     <header>
       <h2 id="feedback-overview">
-        Сводка по всем версиям
+        {{ history ? 'Оценки прошлых версий' : 'Актуальные оценки' }}
       </h2>
-      <p>Учитываются сохранённые оценки, включая оценки прошлых версий.</p>
     </header>
 
     <dl class="metrics">

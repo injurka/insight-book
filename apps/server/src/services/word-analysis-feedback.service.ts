@@ -1,5 +1,5 @@
 import type { WordAnalysisFeedbackQuery, WordAnalysisFeedbackQueue, WordAnalysisFeedbackReason, WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
-import { and, count, desc, eq, gt, ne, sql } from 'drizzle-orm'
+import { and, desc, eq, ne, sql } from 'drizzle-orm'
 import { ERROR_CODES } from '../constants/error-codes'
 import { db } from '../db'
 import { llmCache, wordAnalysisFeedback, wordAnalysisFeedbackVersions } from '../db/schema'
@@ -127,6 +127,7 @@ export class WordAnalysisFeedbackService {
     page = 1,
     limit = 25,
     filter = 'reported',
+    scope,
     sort,
     search,
   }: WordAnalysisFeedbackQuery = {}): Promise<WordAnalysisFeedbackQueue> {
@@ -142,8 +143,6 @@ export class WordAnalysisFeedbackService {
       lastVoteAt: sql<string>`max(${feedback.updatedAt})`.as('last_vote_at'),
     }).from(feedback).groupBy(feedback.cacheKey, feedback.revision).as('ratings')
 
-    const term = search?.trim()
-    const matches = and(filter === 'reported' ? gt(ratings.downvotes, 0) : undefined, filter === 'positive' ? eq(ratings.downvotes, 0) : undefined, term ? sql`instr(lower(${versions.word}), lower(${term})) > 0` : undefined)
     const versionJoin = and(eq(versions.cacheKey, ratings.cacheKey), eq(versions.revision, ratings.revision))
     const recent = filter === 'reported' ? ratings.lastDownvoteAt : ratings.lastVoteAt
     const order = [desc(recent), ratings.cacheKey, ratings.revision]
@@ -151,43 +150,59 @@ export class WordAnalysisFeedbackService {
     if (sort === 'upvotes' || sort === 'downvotes')
       order.unshift(desc(ratings[sort]))
 
-    const [rows, [totals], [overview]] = await Promise.all([
-      this.database.select({
-        cacheKey: ratings.cacheKey,
-        revision: ratings.revision,
-        upvotes: ratings.upvotes,
-        downvotes: ratings.downvotes,
-        reasons: {
-          meaning: ratings.meaning,
-          pronunciation: ratings.pronunciation,
-          explanation: ratings.explanation,
-        },
-        lastDownvoteAt: ratings.lastDownvoteAt,
-        lastVoteAt: ratings.lastVoteAt,
-        word: versions.word,
-        language: versions.language,
-        targetLanguage: versions.targetLanguage,
-        currentAnalysis: llmCache.analysis,
-      }).from(ratings).innerJoin(versions, versionJoin).leftJoin(llmCache, eq(llmCache.sentenceHash, ratings.cacheKey)).where(matches).orderBy(...order).limit(limit).offset((page - 1) * limit),
-      this.database.select({ total: count() }).from(ratings).innerJoin(versions, versionJoin).where(matches),
-      this.database.select({
-        revisions: count(),
-        upvotes: sql<number>`coalesce(sum(${ratings.upvotes}), 0)`,
-        downvotes: sql<number>`coalesce(sum(${ratings.downvotes}), 0)`,
-        reasons: {
-          meaning: sql<number>`coalesce(sum(${ratings.meaning}), 0)`,
-          pronunciation: sql<number>`coalesce(sum(${ratings.pronunciation}), 0)`,
-          explanation: sql<number>`coalesce(sum(${ratings.explanation}), 0)`,
-        },
-      }).from(ratings),
-    ])
+    const rows = await this.database.select({
+      cacheKey: ratings.cacheKey,
+      revision: ratings.revision,
+      upvotes: ratings.upvotes,
+      downvotes: ratings.downvotes,
+      reasons: {
+        meaning: ratings.meaning,
+        pronunciation: ratings.pronunciation,
+        explanation: ratings.explanation,
+      },
+      lastDownvoteAt: ratings.lastDownvoteAt,
+      lastVoteAt: ratings.lastVoteAt,
+      word: versions.word,
+      language: versions.language,
+      targetLanguage: versions.targetLanguage,
+      currentAnalysis: llmCache.analysis,
+    }).from(ratings).innerJoin(versions, versionJoin).leftJoin(llmCache, eq(llmCache.sentenceHash, ratings.cacheKey)).orderBy(...order)
+
+    const currentRevisions = new Map<string, string | undefined>()
+    const scoped = rows.map(({ currentAnalysis, ...row }) => {
+      if (!currentRevisions.has(row.cacheKey))
+        currentRevisions.set(row.cacheKey, readWordAnalysisRevision(currentAnalysis)?.revision)
+
+      return { ...row, current: currentRevisions.get(row.cacheKey) === row.revision }
+    }).filter(row => !scope || row.current === (scope === 'current'))
+
+    const overview = {
+      revisions: scoped.length,
+      upvotes: 0,
+      downvotes: 0,
+      reasons: { meaning: 0, pronunciation: 0, explanation: 0 },
+    }
+    const term = search?.trim().toLowerCase()
+    const matches = scoped.filter((row) => {
+      overview.upvotes += row.upvotes
+      overview.downvotes += row.downvotes
+      overview.reasons.meaning += row.reasons.meaning
+      overview.reasons.pronunciation += row.reasons.pronunciation
+      overview.reasons.explanation += row.reasons.explanation
+
+      if (term && !row.word.toLowerCase().includes(term))
+        return false
+
+      if (filter === 'reported')
+        return row.downvotes > 0
+
+      return filter !== 'positive' || row.downvotes === 0
+    })
+    const offset = (page - 1) * limit
 
     return {
-      data: rows.map(({ currentAnalysis, ...row }) => ({
-        ...row,
-        current: readWordAnalysisRevision(currentAnalysis)?.revision === row.revision,
-      })),
-      total: totals.total,
+      data: matches.slice(offset, offset + limit),
+      total: matches.length,
       overview,
       page,
       limit,
