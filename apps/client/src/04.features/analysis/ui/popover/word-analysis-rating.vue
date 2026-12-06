@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { LlmAnalysisDomain, WordAnalysisFeedbackReason, WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
 import { Icon } from '@iconify/vue'
+import { serializeWordAnalysis } from '@injurka/insight-book-contracts'
 import { onClickOutside } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
@@ -13,6 +14,7 @@ interface Props {
   language: string
   targetLanguage: string
   analysis: LlmAnalysisDomain
+  reasonHost: HTMLElement | null
 }
 
 const props = defineProps<Props>()
@@ -22,6 +24,7 @@ const { analysis: repository } = useRepos()
 const toast = useToast()
 const root = useTemplateRef<HTMLElement>('root')
 const panelId = useId()
+const reasonPanelId = useId()
 
 const panel = ref<'votes' | 'reasons'>()
 const isSaving = ref(false)
@@ -37,7 +40,12 @@ let lookup: AbortController | undefined
 
 const selected = computed(() => options.find(option => option.value === vote.value))
 
-watch(() => [props.word, props.language, props.targetLanguage, props.analysis], loadVote, { immediate: true })
+watch([
+  () => props.word,
+  () => props.language,
+  () => props.targetLanguage,
+  () => serializeWordAnalysis(props.analysis),
+], loadVote, { immediate: true })
 
 async function loadVote() {
   lookup?.abort()
@@ -158,7 +166,7 @@ function applyVoteState(state: WordAnalysisFeedbackState) {
 
 onClickOutside(root, () => {
   panel.value = undefined
-})
+}, { ignore: () => [props.reasonHost] })
 onScopeDispose(() => lookup?.abort())
 </script>
 
@@ -173,26 +181,19 @@ onScopeDispose(() => lookup?.abort())
       :aria-label="selected ? t('analysis.wordAnalysisVoteSelected', { vote: t(selected.label) }) : t('analysis.wordAnalysisVote')"
       :title="t('analysis.wordAnalysisVote')"
       :aria-expanded="Boolean(panel)"
-      :aria-controls="panelId"
+      :aria-controls="panel === 'reasons' ? reasonPanelId : panel ? panelId : undefined"
       @click.stop="togglePanel"
     />
     <Transition name="rating-panel">
       <div
-        v-if="panel"
+        v-if="panel === 'votes'"
         :id="panelId"
         class="rating-panel"
-        :class="{ 'rating-panel--reasons': panel === 'reasons', 'rating-panel--has-reason': panel === 'votes' && vote === 'down' }"
+        :class="{ 'rating-panel--has-reason': vote === 'down' }"
         role="group"
         :aria-label="t('analysis.wordAnalysisVote')"
       >
-        <WordAnalysisRatingReasons
-          v-if="panel === 'reasons'"
-          :reason="reason"
-          :saving="isSaving"
-          @select="selectReason"
-          @close="closePanel"
-        />
-        <template v-else-if="status === 'ready' || status === 'loading'">
+        <template v-if="status === 'ready' || status === 'loading'">
           <button
             v-for="option in options"
             :key="option.value"
@@ -219,16 +220,22 @@ onScopeDispose(() => lookup?.abort())
         </span>
       </div>
     </Transition>
+    <Teleport v-if="reasonHost && panel === 'reasons'" :to="reasonHost">
+      <WordAnalysisRatingReasons
+        :id="reasonPanelId"
+        :reason="reason"
+        :saving="isSaving"
+        @keydown.esc="handleEscape"
+        @select="selectReason"
+        @close="closePanel"
+      />
+    </Teleport>
   </div>
 </template>
 
 <style scoped lang="scss">
 .rating {
   position: relative;
-
-  &:has(.rating-panel--reasons) {
-    display: contents;
-  }
 }
 
 .rating-trigger--voted {
@@ -251,7 +258,7 @@ onScopeDispose(() => lookup?.abort())
   box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
   transform-origin: calc(100% - 14px) 100%;
 
-  :deep(button) {
+  button {
     display: flex;
     align-items: center;
     gap: 4px;
@@ -290,23 +297,6 @@ onScopeDispose(() => lookup?.abort())
         background: var(--bg-hover-color);
       }
     }
-  }
-}
-
-.rating-panel--reasons {
-  position: static;
-  display: block;
-  order: 1;
-  flex-basis: 100%;
-  max-width: none;
-  margin-top: 6px;
-  border-radius: 10px;
-  box-shadow: none;
-
-  :deep(button) {
-    min-height: 34px;
-    text-align: start;
-    white-space: normal;
   }
 }
 

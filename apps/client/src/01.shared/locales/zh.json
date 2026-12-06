@@ -923,14 +923,14 @@
     "wordAnalysisVoteSelected": "评价词语分析（已选：{vote}）",
     "wordAnalysisVoteUnavailable": "此版本的分析暂时无法评价",
     "wordAnalysisVoteError": "无法保存或加载评价",
-    "wordAnalysisReasonPrompt": "这个分析有什么问题？",
+    "wordAnalysisReasonPrompt": "哪里有问题？",
     "wordAnalysisReasonEdit": "补充或修改原因",
     "wordAnalysisReasonSkip": "跳过",
     "wordAnalysisReasonClose": "关闭",
     "wordAnalysisReasons": {
       "meaning": "词义不符",
-      "pronunciation": "发音有误",
-      "explanation": "解释不清楚"
+      "pronunciation": "发音",
+      "explanation": "解释"
     },
     "translateWithAi": "翻译",
     "editCard": "编辑卡片",

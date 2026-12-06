@@ -41,6 +41,7 @@ const {
 } = useTts()
 const toast = useToast()
 const { t } = useI18n()
+const reasonHost = useTemplateRef<HTMLElement>('reasonHost')
 
 const AiExamplesModal = lazyComponent(() => import('../modal/ai-examples-modal.vue'))
 const LlmChatModal = lazyComponent(() => import('~/04.features/llm-chat/ui/llm-chat-modal.vue'))
@@ -385,6 +386,7 @@ onUnmounted(() => {
               :key="JSON.stringify([authStore.user.id, analysisStore.wordPopover.word, analysisStore.wordPopover.analysisLanguages])"
               :word="analysisStore.wordPopover.word"
               :analysis="analysisStore.wordPopover.aiData"
+              :reason-host="reasonHost"
               v-bind="analysisStore.wordPopover.analysisLanguages"
             />
 
@@ -400,6 +402,7 @@ onUnmounted(() => {
             </KitTooltip>
           </div>
         </div>
+        <div ref="reasonHost" />
       </div>
     </Transition>
   </Teleport>
@@ -546,7 +549,7 @@ onUnmounted(() => {
 }
 
 .ai-section {
-  margin-top: 12px;
+  margin-top: 8px;
   border-top: 1px dashed var(--border-secondary-color);
   padding-top: 8px;
   text-align: left;
@@ -575,14 +578,6 @@ onUnmounted(() => {
   padding: 8px 12px;
   background-color: var(--bg-secondary-color);
   border-top: 1px solid var(--border-secondary-color);
-
-  &:has(.rating-panel--reasons) {
-    flex-wrap: wrap;
-
-    .popover-actions {
-      display: contents;
-    }
-  }
 }
 
 .pos-badge {

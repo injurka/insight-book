@@ -1,0 +1,88 @@
+version: '3.8'
+
+services:
+  insight-book-server:
+    image: "${REGISTRY:-docker.io}/injurka/insight-book-server:${V_SERVER:-latest}"
+    environment:
+      # App and local SQLite
+      PORT: "${PORT:-4445}"
+      UPLOADS_PATH: "${UPLOADS_PATH:-/uploads}"
+      ENABLE_AUTO_DUMP: "${ENABLE_AUTO_DUMP:-true}"
+      AI_CONFIG_PATH: "${AI_CONFIG_PATH:-/configs/ai-config.json}"
+      UPLOAD_STORAGE: "${UPLOAD_STORAGE:-s3}"
+      DB_PATH: "${DB_PATH:-/database/insight-book.sqlite}"
+      CATALOG_DB_PATH: "${CATALOG_DB_PATH:-/database/catalog.sqlite}"
+
+      # Auth
+      AUTH_MODE: "${AUTH_MODE:-multi}"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in Portainer}"
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in Portainer}"
+
+      # S3 uploads
+      S3_ENDPOINT: "${S3_ENDPOINT:?Set S3_ENDPOINT in Portainer}"
+      S3_REGION: "${S3_REGION:-de}"
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in Portainer}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:?Set S3_SECRET_KEY in Portainer}"
+      S3_BUCKET: "${S3_BUCKET:?Set S3_BUCKET in Portainer}"
+
+      # Database dumps
+      DUMP_STORAGE: "${DUMP_STORAGE:-s3}"
+      DUMP_S3_BUCKET: "${DUMP_S3_BUCKET:?Set DUMP_S3_BUCKET in Portainer}"
+      DUMP_S3_ACCESS_KEY: "${DUMP_S3_ACCESS_KEY:?Set DUMP_S3_ACCESS_KEY in Portainer}"
+      DUMP_S3_SECRET_KEY: "${DUMP_S3_SECRET_KEY:?Set DUMP_S3_SECRET_KEY in Portainer}"
+      DUMP_S3_REGION: "${DUMP_S3_REGION:-de}"
+      DUMP_S3_ENDPOINT: "${DUMP_S3_ENDPOINT:?Set DUMP_S3_ENDPOINT in Portainer}"
+
+      # Web Push, OAuth and email
+      VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+      VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
+      VAPID_SUBJECT: "${VAPID_SUBJECT:-}"
+      YANDEX_CLIENT_ID: "${YANDEX_CLIENT_ID:-}"
+      YANDEX_CLIENT_SECRET: "${YANDEX_CLIENT_SECRET:-}"
+      UNISENDER_API_KEY: "${UNISENDER_API_KEY:-}"
+
+      # Observability and frontend URLs
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://signoz-ingester:4318}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-insight-book-server}"
+      FRONTEND_URL: "${FRONTEND_URL:-https://insight-book.ru}"
+      ADMIN_FRONTEND_URL: "${ADMIN_FRONTEND_URL:-https://insight-book-admin.limited-dissolve.ru}"
+
+    volumes:
+      - /prodaction/data2/storage/users/projects/8eea5931-720a-460e-b782-c5978dc89cc8/database:/database
+      - /prodaction/data2/storage/users/projects/8eea5931-720a-460e-b782-c5978dc89cc8/configs:/configs
+      - /prodaction/data2/storage/users/projects/8eea5931-720a-460e-b782-c5978dc89cc8/uploads:/uploads
+    networks:
+      - prod-net
+    deploy:
+      restart_policy:
+        condition: any
+      labels:
+        - "traefik.enable=true"
+        - "traefik.docker.network=prod-net"
+        - "traefik.http.routers.insight-server.rule=Host(`insight-book-api.limited-dissolve.ru`)"
+        - "traefik.http.routers.insight-server.entrypoints=websecure"
+        - "traefik.http.routers.insight-server.tls=true"
+        - "traefik.http.services.insight-server.loadbalancer.server.port=4445"
+
+  insight-book-admin:
+    image: "${REGISTRY:-docker.io}/injurka/insight-book-admin:${V_ADMIN:-latest}"
+    environment:
+      VITE_API_URL: "${VITE_API_URL:-https://insight-book-api.limited-dissolve.ru}"
+    networks:
+      - prod-net
+    deploy:
+      restart_policy:
+        condition: any
+      labels:
+        - "traefik.enable=true"
+        - "traefik.docker.network=prod-net"
+        - "traefik.http.routers.insight-book-admin.rule=Host(`insight-book-admin.limited-dissolve.ru`)"
+        - "traefik.http.routers.insight-book-admin.entrypoints=websecure"
+        - "traefik.http.routers.insight-book-admin.tls=true"
+        - "traefik.http.services.insight-book-admin.loadbalancer.server.port=3335"
+
+networks:
+  prod-net:
+    external: true
+    name: prod-net

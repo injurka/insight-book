@@ -924,14 +924,14 @@
     "wordAnalysisVoteSelected": "Rate analysis (selected: {vote})",
     "wordAnalysisVoteUnavailable": "This version of the analysis is currently unavailable for rating",
     "wordAnalysisVoteError": "Could not save or load your rating",
-    "wordAnalysisReasonPrompt": "What was wrong with the analysis?",
+    "wordAnalysisReasonPrompt": "What was wrong?",
     "wordAnalysisReasonEdit": "Add or edit reason",
     "wordAnalysisReasonSkip": "Skip",
     "wordAnalysisReasonClose": "Close",
     "wordAnalysisReasons": {
       "meaning": "Wrong meaning",
-      "pronunciation": "Pronunciation error",
-      "explanation": "Unclear explanation"
+      "pronunciation": "Pronunciation",
+      "explanation": "Explanation"
     },
     "translateWithAi": "Translate",
     "editCard": "Edit card",
