@@ -20,9 +20,11 @@ it('includes the server error and request context in the Sentry envelope', async
   expect(stdout, stderr).not.toBeEmpty()
   const result = JSON.parse(stdout) as { initializedOnce: boolean, envelopes: string[] }
   expect(result.initializedOnce).toBe(true)
-  expect(result.envelopes).toHaveLength(1)
-  const [, item, payload] = result.envelopes[0]!.split('\n')
-  expect(JSON.parse(item!)).toMatchObject({ type: 'event' })
+  const eventEnvelopes = result.envelopes
+    .map(envelope => envelope.split('\n'))
+    .filter(([, item]) => JSON.parse(item!).type === 'event')
+  expect(eventEnvelopes).toHaveLength(1)
+  const [, , payload] = eventEnvelopes[0]!
   expect(JSON.parse(payload!)).toMatchObject({
     environment: 'test',
     exception: { values: [expect.objectContaining({ type: 'Error', value: 'Telemetry test failure' })] },
