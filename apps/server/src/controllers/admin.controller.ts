@@ -1,6 +1,7 @@
 import type { CatalogPluginStatus } from '../constants/catalog-plugin'
 import type { ProductEventCategory } from '../constants/product-events'
 import type { AdminUserSortBy, SortDirection, UserLifecycleSegment } from '../types/admin-analytics'
+import { WordAnalysisFeedbackFilterSchema, WordAnalysisFeedbackSortSchema } from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
 import { adminAnalyticsService } from '../services/admin-analytics.service'
 import { adminService } from '../services/admin.service'
@@ -43,11 +44,14 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
   .get('/word-analysis-feedback', async ({ userId, query }) => {
     await adminService.assertAdmin(userId)
 
-    return wordAnalysisFeedbackService.list(query.page ?? 1, query.limit ?? 25)
+    return wordAnalysisFeedbackService.list(query)
   }, {
     query: t.Object({
       page: t.Optional(t.Numeric({ minimum: 1, maximum: 1000000, multipleOf: 1 })),
       limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })),
+      filter: t.Optional(t.Union(WordAnalysisFeedbackFilterSchema.options.map(value => t.Literal(value)))),
+      sort: t.Optional(t.Union(WordAnalysisFeedbackSortSchema.options.map(value => t.Literal(value)))),
+      search: t.Optional(t.String({ maxLength: 100 })),
     }),
   })
   .get('/word-analysis-feedback/:cacheKey/:revision', async ({ userId, params }) => {

@@ -1,4 +1,4 @@
-import type { LlmAnalysisDomain, WordAnalysisFeedbackQueue, WordAnalysisFeedbackTarget } from '@injurka/insight-book-contracts'
+import type { LlmAnalysisDomain, WordAnalysisFeedbackQuery, WordAnalysisFeedbackQueue, WordAnalysisFeedbackTarget } from '@injurka/insight-book-contracts'
 import type {
   AdminAnalyticsOverview,
   AdminCustomFunnelResponse,
@@ -73,7 +73,7 @@ export interface ListEventsQuery {
 }
 
 export interface IAdminRepository {
-  listWordAnalysisFeedback: (page: number, signal?: AbortSignal) => Promise<WordAnalysisFeedbackQueue>
+  listWordAnalysisFeedback: (query: WordAnalysisFeedbackQuery, signal?: AbortSignal) => Promise<WordAnalysisFeedbackQueue>
   getWordAnalysisFeedback: (cacheKey: string, revision: string, signal?: AbortSignal) => Promise<LlmAnalysisDomain>
   regenerateWordAnalysis: (target: WordAnalysisFeedbackTarget) => Promise<LlmAnalysisDomain>
   stats: () => Promise<DashboardStats>
@@ -105,8 +105,8 @@ export interface IAdminRepository {
 }
 
 export class DefaultAdminRepository implements IAdminRepository {
-  async listWordAnalysisFeedback(page: number, signal?: AbortSignal) {
-    return applyAcl(WordAnalysisFeedbackQueueSchema, await api.admin.listWordAnalysisFeedback(page, signal), 'admin.listWordAnalysisFeedback')
+  async listWordAnalysisFeedback(query: WordAnalysisFeedbackQuery, signal?: AbortSignal) {
+    return applyAcl(WordAnalysisFeedbackQueueSchema, await api.admin.listWordAnalysisFeedback(query, signal), 'admin.listWordAnalysisFeedback')
   }
 
   async getWordAnalysisFeedback(cacheKey: string, revision: string, signal?: AbortSignal) {

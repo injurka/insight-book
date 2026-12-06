@@ -1,4 +1,4 @@
-import type { WordAnalysisFeedbackTarget } from '@injurka/insight-book-contracts'
+import type { WordAnalysisFeedbackQuery, WordAnalysisFeedbackTarget } from '@injurka/insight-book-contracts'
 import type {
   AdminAnalyticsOverview,
   AdminCustomFunnelResponse,
@@ -199,8 +199,8 @@ export const api = {
       logoutAdminSession(BASE_API_URL, providers.fetchImpl),
   },
   admin: {
-    listWordAnalysisFeedback: (page: number, signal?: AbortSignal) =>
-      request<unknown>('/api/admin/word-analysis-feedback', { query: { page }, signal }),
+    listWordAnalysisFeedback: (query: WordAnalysisFeedbackQuery, signal?: AbortSignal) =>
+      request<unknown>('/api/admin/word-analysis-feedback', { query, signal }),
     getWordAnalysisFeedback: (cacheKey: string, revision: string, signal?: AbortSignal) =>
       request<unknown>(`/api/admin/word-analysis-feedback/${encodeURIComponent(cacheKey)}/${encodeURIComponent(revision)}`, { signal }),
     regenerateWordAnalysis: ({ word, language, targetLanguage, revision }: WordAnalysisFeedbackTarget) =>

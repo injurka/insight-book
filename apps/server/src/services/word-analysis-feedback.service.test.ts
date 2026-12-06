@@ -49,13 +49,28 @@ it('keeps votes scoped to each user and exact shared analysis while preserving t
   expect(await service.setVote(1, { ...target, targetLanguage: 'en' }, 'down')).toEqual({ available: false })
   expect(await service.getVote(1, target)).toEqual({ available: true, vote: null })
   expect(await service.setVote(1, target, 'up')).toEqual({ available: true, vote: 'up' })
-  expect((await service.list(1, 25)).total).toBe(0)
+  expect(await service.list()).toMatchObject({
+    total: 0,
+    overview: { revisions: 1, upvotes: 1, downvotes: 0 },
+  })
+  expect(await service.list({ filter: 'positive', search: ' 最 ' })).toMatchObject({
+    total: 1,
+    data: [{
+      word,
+      upvotes: 1,
+      downvotes: 0,
+      lastDownvoteAt: null,
+      lastVoteAt: expect.any(String),
+    }],
+  })
+  expect(await service.list({ filter: 'all', search: '%' })).toMatchObject({ total: 0, data: [] })
   expect(await service.getVote(2, target)).toEqual({ available: true, vote: null })
   expect(await service.setVote(2, target, 'up')).toEqual({ available: true, vote: 'up' })
   expect(await service.setVote(1, target, 'down')).toEqual({ available: true, vote: 'down' })
   expect(await service.setVote(1, target, 'down')).toEqual({ available: true, vote: 'down' })
-  const before = await service.list(1, 25)
+  const before = await service.list()
   expect(before.total).toBe(1)
+  expect(before.overview).toEqual({ revisions: 1, upvotes: 1, downvotes: 1 })
   expect(before.data).toMatchObject([{
     cacheKey,
     revision: target.revision,
@@ -67,17 +82,31 @@ it('keeps votes scoped to each user and exact shared analysis while preserving t
   await database.update(schema.llmCache).set({ analysis: replacement }).where(eq(schema.llmCache.sentenceHash, cacheKey))
   expect(await service.getVote(1, next)).toEqual({ available: true, vote: null })
   expect(await service.getVote(1, target)).toEqual({ available: true, vote: 'down' })
-  expect((await service.list(1, 25)).data).toMatchObject([{ current: false, downvotes: 1 }])
+  expect((await service.list()).data).toMatchObject([{ current: false, downvotes: 1 }])
   expect(await service.getAnalysis(cacheKey, target.revision)).toMatchObject({ translation: 'последний' })
 
   expect(await service.setVote(2, next, 'down')).toEqual({ available: true, vote: 'down' })
-  const firstPage = await service.list(1, 1)
-  const secondPage = await service.list(2, 1)
+  expect(await service.list({ filter: 'positive' })).toMatchObject({
+    total: 0,
+    overview: { revisions: 2, upvotes: 1, downvotes: 2 },
+  })
+  expect((await service.list({ filter: 'all', sort: 'upvotes', limit: 1 })).data[0]?.revision).toBe(target.revision)
+  const firstPage = await service.list({ page: 1, limit: 1 })
+  const secondPage = await service.list({ page: 2, limit: 1 })
   expect(secondPage).toMatchObject({ total: 2, limit: 1, page: 2 })
   expect(new Set([firstPage.data[0]?.revision, secondPage.data[0]?.revision])).toEqual(new Set([target.revision, next.revision]))
   await database.delete(schema.llmCache).where(eq(schema.llmCache.sentenceHash, cacheKey))
-  expect((await service.list(1, 25)).data).toMatchObject([{ current: false }, { current: false }])
+  expect((await service.list()).data).toMatchObject([{ current: false }, { current: false }])
   expect(await service.setVote(1, target, null)).toEqual({ available: true, vote: null })
   expect(await service.getVote(2, target)).toEqual({ available: true, vote: 'up' })
-  expect((await service.list(1, 25)).data).toMatchObject([{ revision: next.revision, downvotes: 1 }])
+  expect((await service.list()).data).toMatchObject([{ revision: next.revision, downvotes: 1 }])
+  expect(await service.list({ filter: 'all' })).toMatchObject({
+    total: 2,
+    overview: { revisions: 2, upvotes: 1, downvotes: 1 },
+  })
+  await service.setVote(2, target, null)
+  expect(await service.list({ filter: 'all' })).toMatchObject({
+    total: 1,
+    overview: { revisions: 1, upvotes: 0, downvotes: 1 },
+  })
 })

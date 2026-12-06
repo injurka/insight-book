@@ -1,29 +1,36 @@
 <script setup lang="ts">
-import type { WordAnalysisFeedbackQueue } from '@injurka/insight-book-contracts'
-import { Icon } from '@iconify/vue'
+import type { WordAnalysisFeedbackQuery, WordAnalysisFeedbackQueue } from '@injurka/insight-book-contracts'
 import { KitBtn, KitError, KitPagination } from '@injurka/insight-book-ui-kit'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
-import WordAnalysisFeedbackDetail from './word-analysis-feedback-detail.vue'
+import WordAnalysisFeedbackControls from './word-analysis-feedback-controls.vue'
+import WordAnalysisFeedbackOverview from './word-analysis-feedback-overview.vue'
+import WordAnalysisFeedbackTable from './word-analysis-feedback-table.vue'
 
 const { admin } = useRepos()
 
 const page = ref(1)
+const criteria = ref<WordAnalysisFeedbackQuery>({ filter: 'all', sort: 'recent' })
 const queue = shallowRef<WordAnalysisFeedbackQueue>()
+const overview = shallowRef<WordAnalysisFeedbackQueue['overview']>()
 const selected = ref<string>()
 const loading = ref(false)
 const error = ref('')
-const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
 let request: AbortController | undefined
+const formatNumber = new Intl.NumberFormat('ru-RU')
 
 const totalPages = computed(() => queue.value ? Math.max(1, Math.ceil(queue.value.total / queue.value.limit)) : 1)
 
-watch(page, () => {
+watch([page, criteria], () => {
+  queue.value = undefined
   selected.value = undefined
   void load()
 }, { immediate: true })
 
-const rowKey = (row: WordAnalysisFeedbackQueue['data'][number]) => `${row.cacheKey}:${row.revision}`
+function updateCriteria(value: WordAnalysisFeedbackQuery) {
+  page.value = 1
+  criteria.value = value
+}
 async function load() {
   request?.abort()
   const controller = new AbortController()
@@ -32,11 +39,12 @@ async function load() {
   error.value = ''
 
   try {
-    const result = await admin.listWordAnalysisFeedback(page.value, controller.signal)
+    const result = await admin.listWordAnalysisFeedback({ ...criteria.value, page: page.value }, controller.signal)
 
     if (controller.signal.aborted)
       return
 
+    overview.value = result.overview
     const lastPage = Math.max(1, Math.ceil(result.total / result.limit))
 
     if (page.value > lastPage)
@@ -62,204 +70,84 @@ onScopeDispose(() => request?.abort())
     <header class="queue-header">
       <h1>Оценки разборов</h1>
       <KitBtn variant="ghost" :disabled="loading" @click="load">
-        {{ loading ? 'Обновляем…' : 'Обновить список' }}
+        {{ loading ? 'Обновляем…' : 'Обновить оценки' }}
       </KitBtn>
     </header>
 
-    <KitError v-if="error" :message="error" />
-    <p v-if="!queue && loading" role="status">
-      Загружаем оценки…
-    </p>
-    <p v-else-if="queue && queue.total === 0" class="empty" role="status">
-      Пока нет разборов с дизлайками.
-    </p>
+    <WordAnalysisFeedbackOverview v-if="overview" :overview="overview" />
 
-    <div v-if="queue?.data.length" class="queue-table" :aria-busy="loading">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">
-              Слово
-            </th>
-            <th scope="col">
-              Языки
-            </th>
-            <th scope="col">
-              Оценки
-            </th>
-            <th scope="col">
-              Последний дизлайк
-            </th>
-            <th scope="col">
-              Версия
-            </th>
-            <th scope="col">
-              Разбор
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <template v-for="row in queue.data" :key="rowKey(row)">
-            <tr class="queue-row" :class="{ 'queue-row--open': selected === rowKey(row) }">
-              <td class="word">
-                {{ row.word }}
-              </td>
-              <td class="languages">
-                {{ row.language }} → {{ row.targetLanguage }}
-              </td>
-              <td>
-                <div class="counts" :aria-label="`Лайков: ${row.upvotes}, дизлайков: ${row.downvotes}`">
-                  <span class="votes-up"><Icon icon="mdi:thumb-up-outline" aria-hidden="true" /> {{ row.upvotes }}</span>
-                  <span class="votes-down"><Icon icon="mdi:thumb-down-outline" aria-hidden="true" /> {{ row.downvotes }}</span>
-                </div>
-              </td>
-              <td class="vote-date">
-                <time :datetime="row.lastDownvoteAt">{{ date.format(new Date(row.lastDownvoteAt)) }}</time>
-              </td>
-              <td>
-                <span class="version" :class="{ 'version--current': row.current }">{{ row.current ? 'Текущая' : 'Из истории' }}</span>
-              </td>
-              <td>
-                <KitBtn
-                  variant="ghost"
-                  :aria-expanded="selected === rowKey(row)"
-                  @click="selected = selected === rowKey(row) ? undefined : rowKey(row)"
-                >
-                  {{ selected === rowKey(row) ? 'Свернуть' : 'Открыть' }}
-                </KitBtn>
-              </td>
-            </tr>
-            <tr v-if="selected === rowKey(row)">
-              <td colspan="6" class="detail-cell">
-                <WordAnalysisFeedbackDetail :report="row" @refresh="load" />
-              </td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
-
-    <KitPagination v-if="totalPages > 1" v-model:page="page" :total-pages="totalPages" />
+    <section class="results" aria-labelledby="feedback-results">
+      <div class="queue-header">
+        <h2 id="feedback-results">
+          Оценённые версии
+        </h2>
+        <span v-if="queue" class="result-count" role="status">Найдено: {{ formatNumber.format(queue.total) }}</span>
+      </div>
+      <WordAnalysisFeedbackControls :criteria="criteria" @update="updateCriteria" />
+      <KitError v-if="error" :message="error" />
+      <p v-if="!queue && loading" class="state" role="status">
+        Загружаем оценки…
+      </p>
+      <p v-else-if="queue && queue.total === 0" class="state" role="status">
+        {{ overview?.revisions ? 'По этим условиям ничего не найдено.' : 'Пока нет оценок. Они появятся после первого голоса читателя.' }}
+      </p>
+      <WordAnalysisFeedbackTable
+        v-if="queue?.data.length"
+        v-model:selected="selected"
+        :rows="queue.data"
+        :loading="loading"
+        :show-last-downvote="criteria.filter === 'reported'"
+        @refresh="load"
+      />
+      <KitPagination v-if="totalPages > 1" v-model:page="page" :total-pages="totalPages" />
+    </section>
   </section>
 </template>
 
 <style scoped>
-.queue {
+.queue,
+.results {
   display: grid;
   min-width: 0;
-  gap: 18px;
+  gap: 16px;
+}
+
+.queue {
+  gap: 28px;
 }
 
 .queue-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
-.queue-header h1 {
+h1,
+h2 {
   margin: 0;
+}
+
+h1 {
   font-size: clamp(1.45rem, 3vw, 2rem);
 }
 
-.queue-table {
-  overflow: auto;
-  border: 1px solid var(--border-secondary-color);
-  border-radius: 14px;
-  background: var(--bg-primary-color);
+h2 {
+  font-size: 1.15rem;
 }
 
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-th,
-td {
-  padding: 10px clamp(8px, 1.4vw, 18px);
-  text-align: start;
-  border-bottom: 1px solid var(--border-secondary-color);
-}
-
-th {
-  background: var(--bg-secondary-color);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-tbody tr:last-child > td {
-  border-bottom: 0;
-}
-
-.queue-row--open {
-  background: color-mix(in srgb, var(--fg-accent-color) 7%, var(--bg-primary-color));
-}
-
-.word {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.languages,
-.counts,
-.version {
-  white-space: nowrap;
-}
-
-.languages,
-.vote-date {
+.result-count,
+.state {
+  color: var(--fg-secondary-color);
   font-size: 0.875rem;
 }
 
-.counts,
-.counts span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.counts span,
-.version {
-  padding: 4px 8px;
-  border-radius: 999px;
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.counts span {
-  background: color-mix(in srgb, currentColor 11%, transparent);
-  font-variant-numeric: tabular-nums;
-}
-
-.votes-up,
-.version--current {
-  color: var(--fg-accent-color);
-}
-
-.votes-down {
-  color: var(--fg-error-color, #b94346);
-}
-
-.version {
-  display: inline-block;
-  background: var(--bg-secondary-color);
-}
-
-.version--current {
-  background: color-mix(in srgb, currentColor 11%, transparent);
-}
-
-.detail-cell {
-  padding-block: 14px;
-  background: var(--bg-secondary-color);
-}
-
-.empty {
+.state {
   margin: 0;
-  padding: 24px;
+  padding: 22px 14px;
   border: 1px dashed var(--border-secondary-color);
-  border-radius: 14px;
+  border-radius: 12px;
   text-align: center;
 }
 </style>

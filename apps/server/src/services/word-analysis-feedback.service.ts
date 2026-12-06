@@ -1,5 +1,5 @@
-import type { WordAnalysisFeedbackQueue, WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
-import { and, count, desc, eq, ne, sql } from 'drizzle-orm'
+import type { WordAnalysisFeedbackQuery, WordAnalysisFeedbackQueue, WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
+import { and, count, desc, eq, gt, ne, sql } from 'drizzle-orm'
 import { ERROR_CODES } from '../constants/error-codes'
 import { db } from '../db'
 import { llmCache, wordAnalysisFeedback, wordAnalysisFeedbackVersions } from '../db/schema'
@@ -98,29 +98,50 @@ export class WordAnalysisFeedbackService {
     })
   }
 
-  async list(page: number, limit: number): Promise<WordAnalysisFeedbackQueue> {
-    const lastDownvote = sql<string>`max(case when ${feedback.vote} = 'down' then ${feedback.updatedAt} end)`
-    const reported = this.database.select({
+  async list({
+    page = 1,
+    limit = 25,
+    filter = 'reported',
+    sort,
+    search,
+  }: WordAnalysisFeedbackQuery = {}): Promise<WordAnalysisFeedbackQueue> {
+    const ratings = this.database.select({
       cacheKey: feedback.cacheKey,
       revision: feedback.revision,
       upvotes: sql<number>`count(case when ${feedback.vote} = 'up' then 1 end)`.as('upvotes'),
       downvotes: sql<number>`count(case when ${feedback.vote} = 'down' then 1 end)`.as('downvotes'),
-      lastDownvoteAt: lastDownvote.as('last_downvote_at'),
-    }).from(feedback).groupBy(feedback.cacheKey, feedback.revision).having(sql`${lastDownvote} is not null`).as('reported')
+      lastDownvoteAt: sql<string | null>`max(case when ${feedback.vote} = 'down' then ${feedback.updatedAt} end)`.as('last_downvote_at'),
+      lastVoteAt: sql<string>`max(${feedback.updatedAt})`.as('last_vote_at'),
+    }).from(feedback).groupBy(feedback.cacheKey, feedback.revision).as('ratings')
 
-    const [rows, totals] = await Promise.all([
+    const term = search?.trim()
+    const matches = and(filter === 'reported' ? gt(ratings.downvotes, 0) : undefined, filter === 'positive' ? eq(ratings.downvotes, 0) : undefined, term ? sql`instr(lower(${versions.word}), lower(${term})) > 0` : undefined)
+    const versionJoin = and(eq(versions.cacheKey, ratings.cacheKey), eq(versions.revision, ratings.revision))
+    const recent = filter === 'reported' ? ratings.lastDownvoteAt : ratings.lastVoteAt
+    const order = [desc(recent), ratings.cacheKey, ratings.revision]
+
+    if (sort === 'upvotes' || sort === 'downvotes')
+      order.unshift(desc(ratings[sort]))
+
+    const [rows, [totals], [overview]] = await Promise.all([
       this.database.select({
-        cacheKey: reported.cacheKey,
-        revision: reported.revision,
-        upvotes: reported.upvotes,
-        downvotes: reported.downvotes,
-        lastDownvoteAt: reported.lastDownvoteAt,
+        cacheKey: ratings.cacheKey,
+        revision: ratings.revision,
+        upvotes: ratings.upvotes,
+        downvotes: ratings.downvotes,
+        lastDownvoteAt: ratings.lastDownvoteAt,
+        lastVoteAt: ratings.lastVoteAt,
         word: versions.word,
         language: versions.language,
         targetLanguage: versions.targetLanguage,
         currentAnalysis: llmCache.analysis,
-      }).from(reported).innerJoin(versions, and(eq(versions.cacheKey, reported.cacheKey), eq(versions.revision, reported.revision))).leftJoin(llmCache, eq(llmCache.sentenceHash, reported.cacheKey)).orderBy(desc(reported.lastDownvoteAt), reported.cacheKey, reported.revision).limit(limit).offset((page - 1) * limit),
-      this.database.select({ total: count() }).from(reported),
+      }).from(ratings).innerJoin(versions, versionJoin).leftJoin(llmCache, eq(llmCache.sentenceHash, ratings.cacheKey)).where(matches).orderBy(...order).limit(limit).offset((page - 1) * limit),
+      this.database.select({ total: count() }).from(ratings).innerJoin(versions, versionJoin).where(matches),
+      this.database.select({
+        revisions: count(),
+        upvotes: sql<number>`coalesce(sum(${ratings.upvotes}), 0)`,
+        downvotes: sql<number>`coalesce(sum(${ratings.downvotes}), 0)`,
+      }).from(ratings),
     ])
 
     return {
@@ -128,7 +149,8 @@ export class WordAnalysisFeedbackService {
         ...row,
         current: readWordAnalysisRevision(currentAnalysis)?.revision === row.revision,
       })),
-      total: totals[0]?.total ?? 0,
+      total: totals.total,
+      overview,
       page,
       limit,
     }

@@ -3,6 +3,8 @@ import { createPaginatedResponseSchema } from './admin'
 import { LlmAnalysisSchema } from './analysis'
 
 export const WordAnalysisVoteSchema = z.enum(['up', 'down'])
+export const WordAnalysisFeedbackFilterSchema = z.enum(['all', 'reported', 'positive'])
+export const WordAnalysisFeedbackSortSchema = z.enum(['recent', 'downvotes', 'upvotes'])
 export const WordAnalysisFeedbackStateSchema = z.discriminatedUnion('available', [
   z.object({ available: z.literal(false) }),
   z.object({ available: z.literal(true), vote: WordAnalysisVoteSchema.nullable() }),
@@ -15,18 +17,34 @@ const WordAnalysisTargetSchema = z.object({
   revision: z.string(),
 })
 
+const WordAnalysisFeedbackOverviewSchema = z.object({
+  revisions: z.number(),
+  upvotes: z.number(),
+  downvotes: z.number(),
+})
+
 export const WordAnalysisFeedbackQueueSchema = createPaginatedResponseSchema(WordAnalysisTargetSchema.extend({
   cacheKey: z.string(),
   upvotes: z.number(),
   downvotes: z.number(),
-  lastDownvoteAt: z.string(),
+  lastDownvoteAt: z.string().nullable(),
+  lastVoteAt: z.string(),
   current: z.boolean(),
-}))
+})).extend({
+  overview: WordAnalysisFeedbackOverviewSchema,
+})
 
 export type WordAnalysisVote = z.infer<typeof WordAnalysisVoteSchema>
 export type WordAnalysisFeedbackState = z.infer<typeof WordAnalysisFeedbackStateSchema>
 export type WordAnalysisFeedbackTarget = z.infer<typeof WordAnalysisTargetSchema>
 export type WordAnalysisFeedbackQueue = z.infer<typeof WordAnalysisFeedbackQueueSchema>
+export interface WordAnalysisFeedbackQuery {
+  page?: number
+  limit?: number
+  filter?: z.infer<typeof WordAnalysisFeedbackFilterSchema>
+  sort?: z.infer<typeof WordAnalysisFeedbackSortSchema>
+  search?: string
+}
 
 export function serializeWordAnalysis(analysis: unknown): string {
   return JSON.stringify(LlmAnalysisSchema.parse(analysis))

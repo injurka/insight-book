@@ -77,7 +77,7 @@ onMounted(async () => {
       <WordAnalysisFeedbackCard title="Разбор, который оценили" :analysis="snapshot" />
       <WordAnalysisFeedbackCard v-if="updated" title="Результат перегенерации" :analysis="updated" />
     </div>
-    <div v-if="snapshot && (report.current || updated)" class="detail-footer">
+    <div v-if="snapshot && ((report.current && report.downvotes > 0) || updated)" class="detail-footer">
       <p v-if="status" role="status">
         {{ status }}
       </p>
