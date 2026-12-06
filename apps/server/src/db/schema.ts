@@ -1,6 +1,8 @@
+import type { WordAnalysisFeedbackReason } from '@injurka/insight-book-contracts'
 import { relations, sql } from 'drizzle-orm'
 import {
   blob,
+  check,
   foreignKey,
   index,
   integer,
@@ -263,8 +265,10 @@ export const wordAnalysisFeedback = sqliteTable('word_analysis_feedback', {
   revision: text('revision').notNull(),
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   vote: text('vote', { enum: ['up', 'down'] }).notNull(),
+  reason: text('reason').$type<WordAnalysisFeedbackReason>(),
   updatedAt: text('updated_at').notNull(),
 }, t => [
+  check('word_analysis_feedback_reason_check', sql`${t.reason} IS NULL OR (${t.vote} = 'down' AND ${t.reason} IN ('meaning', 'pronunciation', 'explanation'))`),
   primaryKey({ columns: [t.cacheKey, t.revision, t.userId] }),
   foreignKey({
     columns: [t.cacheKey, t.revision],

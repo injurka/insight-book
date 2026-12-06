@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import type { LlmAnalysisDomain, WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
+import type { LlmAnalysisDomain, WordAnalysisFeedbackReason, WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
 import { Icon } from '@iconify/vue'
 import { onClickOutside } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import WordAnalysisRatingReasons from './word-analysis-rating-reasons.vue'
 
 interface Props {
   word: string
@@ -22,9 +23,10 @@ const toast = useToast()
 const root = useTemplateRef<HTMLElement>('root')
 const panelId = useId()
 
-const isOpen = ref(false)
+const panel = ref<'votes' | 'reasons'>()
 const isSaving = ref(false)
 const vote = ref<WordAnalysisVote | null>(null)
+const reason = ref<WordAnalysisFeedbackReason | null>(null)
 const target = shallowRef<WordAnalysisFeedbackTarget>()
 const status = ref<'loading' | 'ready' | 'unavailable' | 'error'>('loading')
 const options = [
@@ -35,15 +37,17 @@ let lookup: AbortController | undefined
 
 const selected = computed(() => options.find(option => option.value === vote.value))
 
-watch(() => props.analysis, loadVote, { immediate: true })
+watch(() => [props.word, props.language, props.targetLanguage, props.analysis], loadVote, { immediate: true })
 
 async function loadVote() {
   lookup?.abort()
   const controller = new AbortController()
   lookup = controller
   status.value = 'loading'
+  panel.value = undefined
   target.value = undefined
   vote.value = null
+  reason.value = null
 
   try {
     const result = await repository.getWordAnalysisVote({
@@ -64,62 +68,96 @@ async function loadVote() {
   }
 }
 function closePanel() {
-  isOpen.value = false
+  panel.value = undefined
   root.value?.querySelector('button')?.focus()
 }
 function handleEscape(event: KeyboardEvent) {
-  if (!isOpen.value)
+  if (!panel.value)
     return
 
   event.stopPropagation()
   closePanel()
 }
 function togglePanel() {
-  isOpen.value = !isOpen.value
+  if (panel.value) {
+    closePanel()
 
-  if (isOpen.value && status.value === 'error')
+    return
+  }
+
+  if (status.value === 'error')
     void loadVote()
+
+  panel.value = 'votes'
 }
+
 async function selectVote(value: WordAnalysisVote) {
   const submittedTarget = target.value
 
   if (isSaving.value || status.value !== 'ready' || !submittedTarget)
     return
 
-  const previous = vote.value
+  const next = vote.value === value ? null : value
+
+  if (next === 'down')
+    panel.value = 'reasons'
+  else
+    closePanel()
+
+  const saved = await saveFeedback(submittedTarget, () => repository.setWordAnalysisVote(submittedTarget, next))
+
+  if (!saved && target.value === submittedTarget && panel.value === 'reasons')
+    closePanel()
+}
+
+async function selectReason(value: WordAnalysisFeedbackReason | null) {
+  const submittedTarget = target.value
+
+  if (isSaving.value || vote.value !== 'down' || !submittedTarget)
+    return
+
+  const saved = await saveFeedback(submittedTarget, () => repository.setWordAnalysisReason(submittedTarget, value))
+
+  if (saved && panel.value === 'reasons')
+    closePanel()
+}
+
+async function saveFeedback(submittedTarget: WordAnalysisFeedbackTarget, send: () => Promise<WordAnalysisFeedbackState>) {
   const isCurrentTarget = () => !lookup?.signal.aborted && target.value === submittedTarget
-  vote.value = previous === value ? null : value
   isSaving.value = true
-  closePanel()
 
   try {
-    const state = await repository.setWordAnalysisVote(submittedTarget, vote.value)
+    const state = await send()
 
     if (!isCurrentTarget())
-      return
+      return false
 
     applyVoteState(state)
 
     if (!state.available)
       toast.warn(t('analysis.wordAnalysisVoteUnavailable'))
+
+    return state.available
   }
   catch {
-    if (isCurrentTarget()) {
-      vote.value = previous
+    if (isCurrentTarget())
       toast.error(t('analysis.wordAnalysisVoteError'))
-    }
+
+    return false
   }
   finally {
     isSaving.value = false
   }
 }
+
 function applyVoteState(state: WordAnalysisFeedbackState) {
   status.value = state.available ? 'ready' : 'unavailable'
   vote.value = state.available ? state.vote : null
+  reason.value = state.available && state.vote === 'down' ? state.reason ?? null : null
 }
 
 onClickOutside(root, () => {
-  isOpen.value = false
+  panel.value = undefined
 })
 onScopeDispose(() => lookup?.abort())
 </script>
@@ -134,19 +172,27 @@ onScopeDispose(() => lookup?.abort())
       variant="text"
       :aria-label="selected ? t('analysis.wordAnalysisVoteSelected', { vote: t(selected.label) }) : t('analysis.wordAnalysisVote')"
       :title="t('analysis.wordAnalysisVote')"
-      :aria-expanded="isOpen"
+      :aria-expanded="Boolean(panel)"
       :aria-controls="panelId"
       @click.stop="togglePanel"
     />
     <Transition name="rating-panel">
       <div
-        v-if="isOpen"
+        v-if="panel"
         :id="panelId"
         class="rating-panel"
+        :class="{ 'rating-panel--reasons': panel === 'reasons', 'rating-panel--has-reason': panel === 'votes' && vote === 'down' }"
         role="group"
         :aria-label="t('analysis.wordAnalysisVote')"
       >
-        <template v-if="status === 'ready' || status === 'loading'">
+        <WordAnalysisRatingReasons
+          v-if="panel === 'reasons'"
+          :reason="reason"
+          :saving="isSaving"
+          @select="selectReason"
+          @close="closePanel"
+        />
+        <template v-else-if="status === 'ready' || status === 'loading'">
           <button
             v-for="option in options"
             :key="option.value"
@@ -157,6 +203,15 @@ onScopeDispose(() => lookup?.abort())
           >
             <Icon :icon="option.icon" aria-hidden="true" />
             {{ t(option.label) }}
+          </button>
+          <button
+            v-if="vote === 'down'"
+            class="edit-reason"
+            type="button"
+            :disabled="isSaving"
+            @click.stop="panel = 'reasons'"
+          >
+            {{ t('analysis.wordAnalysisReasonEdit') }}
           </button>
         </template>
         <span v-else class="rating-status" role="status">
@@ -170,6 +225,10 @@ onScopeDispose(() => lookup?.abort())
 <style scoped lang="scss">
 .rating {
   position: relative;
+
+  &:has(.rating-panel--reasons) {
+    display: contents;
+  }
 }
 
 .rating-trigger--voted {
@@ -192,7 +251,7 @@ onScopeDispose(() => lookup?.abort())
   box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
   transform-origin: calc(100% - 14px) 100%;
 
-  button {
+  :deep(button) {
     display: flex;
     align-items: center;
     gap: 4px;
@@ -231,6 +290,33 @@ onScopeDispose(() => lookup?.abort())
         background: var(--bg-hover-color);
       }
     }
+  }
+}
+
+.rating-panel--reasons {
+  position: static;
+  display: block;
+  order: 1;
+  flex-basis: 100%;
+  max-width: none;
+  margin-top: 6px;
+  border-radius: 10px;
+  box-shadow: none;
+
+  :deep(button) {
+    min-height: 34px;
+    text-align: start;
+    white-space: normal;
+  }
+}
+
+.rating-panel--has-reason {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+
+  .edit-reason {
+    grid-column: 1 / -1;
+    justify-content: center;
   }
 }
 

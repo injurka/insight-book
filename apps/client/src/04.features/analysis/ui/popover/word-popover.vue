@@ -575,6 +575,14 @@ onUnmounted(() => {
   padding: 8px 12px;
   background-color: var(--bg-secondary-color);
   border-top: 1px solid var(--border-secondary-color);
+
+  &:has(.rating-panel--reasons) {
+    flex-wrap: wrap;
+
+    .popover-actions {
+      display: contents;
+    }
+  }
 }
 
 .pos-badge {

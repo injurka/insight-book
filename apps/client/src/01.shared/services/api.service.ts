@@ -1,4 +1,4 @@
-import type { WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
+import type { WordAnalysisFeedbackReason, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
 import type {
   AuthLoginDto,
   AuthRegisterDto,
@@ -761,6 +761,14 @@ export const api = {
       request<unknown>('/api/llm/word-analysis/feedback', {
         method: 'PUT',
         body: JSON.stringify({ ...target, vote }),
+        headers: { 'Content-Type': 'application/json' },
+        silentErrors: true,
+        retry: 0,
+      }),
+    setWordAnalysisReason: (target: WordAnalysisFeedbackTarget, reason: WordAnalysisFeedbackReason | null) =>
+      request<unknown>('/api/llm/word-analysis/feedback', {
+        method: 'PATCH',
+        body: JSON.stringify({ ...target, reason }),
         headers: { 'Content-Type': 'application/json' },
         silentErrors: true,
         retry: 0,

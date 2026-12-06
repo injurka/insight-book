@@ -1,5 +1,6 @@
 import type { ModelMessage } from '../types'
 import type { TokenUsage } from '../utils/llm-api'
+import { WordAnalysisFeedbackReasonSchema } from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
 import { ERROR_CODES } from '../constants/error-codes'
 import { adminService } from '../services/admin.service'
@@ -192,6 +193,17 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
       ...wordAnalysisTarget,
       revision,
       vote: t.Nullable(t.Union([t.Literal('up'), t.Literal('down')])),
+    }),
+  })
+  .patch('/word-analysis/feedback', ({ userId, body, request }) => {
+    feedbackLimiter(`word-analysis-feedback:${userId}:${getClientIp(request)}`)
+
+    return wordAnalysisFeedbackService.setReason(userId, body, body.reason)
+  }, {
+    body: t.Object({
+      ...wordAnalysisTarget,
+      revision,
+      reason: t.Nullable(t.Union(WordAnalysisFeedbackReasonSchema.options.map(value => t.Literal(value)))),
     }),
   })
   .post('/word-analysis/regenerate', async ({ userId, body, request }) => {

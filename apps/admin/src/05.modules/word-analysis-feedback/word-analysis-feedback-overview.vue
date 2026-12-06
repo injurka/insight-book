@@ -2,6 +2,7 @@
 import type { WordAnalysisFeedbackQueue } from '@injurka/insight-book-contracts'
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
+import WordAnalysisFeedbackReasons from './word-analysis-feedback-reasons.vue'
 
 interface Props {
   overview: WordAnalysisFeedbackQueue['overview']
@@ -54,6 +55,7 @@ const positiveShare = computed(() => {
         </dd>
       </div>
     </dl>
+    <WordAnalysisFeedbackReasons :reasons="overview.reasons" :downvotes="overview.downvotes" />
   </section>
 </template>
 

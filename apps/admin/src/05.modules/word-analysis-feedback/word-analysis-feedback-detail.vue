@@ -5,6 +5,7 @@ import { KitBtn, KitError } from '@injurka/insight-book-ui-kit'
 import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import WordAnalysisFeedbackCard from './word-analysis-feedback-card.vue'
+import WordAnalysisFeedbackReasons from './word-analysis-feedback-reasons.vue'
 
 interface Props {
   report: WordAnalysisFeedbackQueue['data'][number]
@@ -69,6 +70,12 @@ onMounted(async () => {
 
 <template>
   <div class="detail">
+    <WordAnalysisFeedbackReasons
+      v-if="report.downvotes"
+      :reasons="report.reasons"
+      :downvotes="report.downvotes"
+      compact
+    />
     <KitError v-if="error" :message="error" />
     <p v-else-if="!snapshot" role="status">
       Загружаем разбор…

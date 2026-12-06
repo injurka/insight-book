@@ -1,4 +1,4 @@
-import type { WordAnalysisFeedbackQuery, WordAnalysisFeedbackQueue, WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
+import type { WordAnalysisFeedbackQuery, WordAnalysisFeedbackQueue, WordAnalysisFeedbackReason, WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
 import { and, count, desc, eq, gt, ne, sql } from 'drizzle-orm'
 import { ERROR_CODES } from '../constants/error-codes'
 import { db } from '../db'
@@ -10,10 +10,18 @@ import { readWordAnalysisRevision } from '../utils/word-analysis-revision'
 const versions = wordAnalysisFeedbackVersions
 const feedback = wordAnalysisFeedback
 
+function voteState(vote: WordAnalysisVote | null, reason?: WordAnalysisFeedbackReason | null): WordAnalysisFeedbackState {
+  return { available: true, vote, ...(reason ? { reason } : {}) }
+}
+
+function countReason(reason: WordAnalysisFeedbackReason) {
+  return sql<number>`count(case when ${feedback.reason} = ${reason} then 1 end)`.as(reason)
+}
+
 export class WordAnalysisFeedbackService {
   constructor(private readonly database = db) {}
 
-  private resolveTarget(target: WordAnalysisFeedbackTarget) {
+  private resolveTarget(userId: number, target: WordAnalysisFeedbackTarget) {
     const language = normalizeLanguageCode(target.language)
 
     if (!isValidWordForLanguage(target.word, language, { allowLatinFallback: true }))
@@ -22,12 +30,13 @@ export class WordAnalysisFeedbackService {
     const cacheKey = hashSentence(target.word, language, target.targetLanguage)
     const revision = target.revision
     const versionWhere = and(eq(versions.cacheKey, cacheKey), eq(versions.revision, revision))
+    const voteWhere = and(eq(feedback.cacheKey, cacheKey), eq(feedback.revision, revision), eq(feedback.userId, userId))
 
-    return { cacheKey, revision, versionWhere }
+    return { cacheKey, revision, versionWhere, voteWhere }
   }
 
   async getVote(userId: number, target: WordAnalysisFeedbackTarget): Promise<WordAnalysisFeedbackState> {
-    const { cacheKey, revision, versionWhere } = this.resolveTarget(target)
+    const { cacheKey, revision, versionWhere, voteWhere } = this.resolveTarget(userId, target)
     const saved = await this.database.query.wordAnalysisFeedbackVersions.findFirst({
       columns: { cacheKey: true },
       where: versionWhere,
@@ -41,15 +50,15 @@ export class WordAnalysisFeedbackService {
     }
 
     const vote = await this.database.query.wordAnalysisFeedback.findFirst({
-      columns: { vote: true },
-      where: and(eq(feedback.cacheKey, cacheKey), eq(feedback.revision, revision), eq(feedback.userId, userId)),
+      columns: { vote: true, reason: true },
+      where: voteWhere,
     })
 
-    return { available: true, vote: vote?.vote ?? null }
+    return voteState(vote?.vote ?? null, vote?.reason)
   }
 
   async setVote(userId: number, target: WordAnalysisFeedbackTarget, vote: WordAnalysisVote | null): Promise<WordAnalysisFeedbackState> {
-    const { cacheKey, revision, versionWhere } = this.resolveTarget(target)
+    const { cacheKey, revision, versionWhere, voteWhere } = this.resolveTarget(userId, target)
 
     return this.database.transaction(async (tx) => {
       const saved = await tx.query.wordAnalysisFeedbackVersions.findFirst({
@@ -86,16 +95,32 @@ export class WordAnalysisFeedbackService {
           updatedAt,
         }).onConflictDoUpdate({
           target: [feedback.cacheKey, feedback.revision, feedback.userId],
-          set: { vote, updatedAt },
+          set: { vote, reason: null, updatedAt },
           setWhere: ne(feedback.vote, vote),
         })
-      }
-      else {
-        await tx.delete(feedback).where(and(eq(feedback.cacheKey, cacheKey), eq(feedback.revision, revision), eq(feedback.userId, userId)))
+
+        const row = await tx.query.wordAnalysisFeedback.findFirst({
+          columns: { reason: true },
+          where: voteWhere,
+        })
+
+        return voteState(vote, row?.reason)
       }
 
-      return { available: true, vote }
+      await tx.delete(feedback).where(voteWhere)
+
+      return voteState(null)
     })
+  }
+
+  async setReason(userId: number, target: WordAnalysisFeedbackTarget, reason: WordAnalysisFeedbackReason | null): Promise<WordAnalysisFeedbackState> {
+    const { voteWhere } = this.resolveTarget(userId, target)
+    const [updated] = await this.database.update(feedback)
+      .set({ reason })
+      .where(and(voteWhere, eq(feedback.vote, 'down')))
+      .returning({ reason: feedback.reason })
+
+    return updated ? voteState('down', updated.reason) : this.getVote(userId, target)
   }
 
   async list({
@@ -110,6 +135,9 @@ export class WordAnalysisFeedbackService {
       revision: feedback.revision,
       upvotes: sql<number>`count(case when ${feedback.vote} = 'up' then 1 end)`.as('upvotes'),
       downvotes: sql<number>`count(case when ${feedback.vote} = 'down' then 1 end)`.as('downvotes'),
+      meaning: countReason('meaning'),
+      pronunciation: countReason('pronunciation'),
+      explanation: countReason('explanation'),
       lastDownvoteAt: sql<string | null>`max(case when ${feedback.vote} = 'down' then ${feedback.updatedAt} end)`.as('last_downvote_at'),
       lastVoteAt: sql<string>`max(${feedback.updatedAt})`.as('last_vote_at'),
     }).from(feedback).groupBy(feedback.cacheKey, feedback.revision).as('ratings')
@@ -129,6 +157,11 @@ export class WordAnalysisFeedbackService {
         revision: ratings.revision,
         upvotes: ratings.upvotes,
         downvotes: ratings.downvotes,
+        reasons: {
+          meaning: ratings.meaning,
+          pronunciation: ratings.pronunciation,
+          explanation: ratings.explanation,
+        },
         lastDownvoteAt: ratings.lastDownvoteAt,
         lastVoteAt: ratings.lastVoteAt,
         word: versions.word,
@@ -141,6 +174,11 @@ export class WordAnalysisFeedbackService {
         revisions: count(),
         upvotes: sql<number>`coalesce(sum(${ratings.upvotes}), 0)`,
         downvotes: sql<number>`coalesce(sum(${ratings.downvotes}), 0)`,
+        reasons: {
+          meaning: sql<number>`coalesce(sum(${ratings.meaning}), 0)`,
+          pronunciation: sql<number>`coalesce(sum(${ratings.pronunciation}), 0)`,
+          explanation: sql<number>`coalesce(sum(${ratings.explanation}), 0)`,
+        },
       }).from(ratings),
     ])
 

@@ -1,4 +1,4 @@
-import type { WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
+import type { WordAnalysisFeedbackReason, WordAnalysisFeedbackState, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
 import type { SentenceAnalysisRefreshOptions } from '~/01.shared/services/api.service'
 import type { LlmAnalysis } from '~/01.shared/types/models'
 import type { TtsCacheMetadata, TtsResult } from '~/01.shared/types/schemas/tts.schema'
@@ -39,6 +39,7 @@ export interface IAnalysisRepository {
   regenerateWordAnalysis: (word: string, language: string, targetLanguage: string) => Promise<LlmAnalysis>
   getWordAnalysisVote: (target: Omit<WordAnalysisFeedbackTarget, 'revision'>, analysis: LlmAnalysis, signal: AbortSignal) => Promise<{ target: WordAnalysisFeedbackTarget, state: WordAnalysisFeedbackState }>
   setWordAnalysisVote: (target: WordAnalysisFeedbackTarget, vote: WordAnalysisVote | null) => Promise<WordAnalysisFeedbackState>
+  setWordAnalysisReason: (target: WordAnalysisFeedbackTarget, reason: WordAnalysisFeedbackReason | null) => Promise<WordAnalysisFeedbackState>
   lookupWord: (bookId: number, word: string, signal?: AbortSignal, language?: string) => Promise<{ transcription: string, translation: string, isUserDict?: boolean }>
   generateTts: (bookId: number, text: string, voice: string, signal?: AbortSignal, forceCacheBypass?: boolean) => Promise<TtsResult>
   generateGenericTts: (text: string, voice: string, signal?: AbortSignal, forceCacheBypass?: boolean) => Promise<TtsResult>
@@ -187,6 +188,12 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
     const response = await api.llm.setWordAnalysisVote(target, vote)
 
     return applyAcl(WordAnalysisFeedbackStateSchema, response, 'analysis.setWordAnalysisVote()')
+  }
+
+  async setWordAnalysisReason(target: WordAnalysisFeedbackTarget, reason: WordAnalysisFeedbackReason | null) {
+    const response = await api.llm.setWordAnalysisReason(target, reason)
+
+    return applyAcl(WordAnalysisFeedbackStateSchema, response, 'analysis.setWordAnalysisReason()')
   }
 
   async lookupWord(

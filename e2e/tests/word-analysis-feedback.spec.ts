@@ -43,7 +43,16 @@ test('оценка разбора в узкой карточке меняетс�
   expect(denied.status()).toBe(403)
   const empty = await request.get(`${E2E_SERVER_URL}${adminPath}?page=1`, { headers: adminHeaders })
   expect(empty.ok()).toBe(true)
-  expect(await empty.json()).toMatchObject({ data: [], total: 0 })
+  expect(await empty.json()).toMatchObject({
+    data: [],
+    total: 0,
+    overview: { reasons: { meaning: 0, pronunciation: 0, explanation: 0 } },
+  })
+  const invalidReason = await request.patch(`${E2E_SERVER_URL}${feedbackPath}`, {
+    headers,
+    data: { ...target, reason: 'other' },
+  })
+  expect(invalidReason.status()).toBe(400)
 
   const session = await page.request.post('/api/auth/session/upgrade', { headers })
   expect(session.ok()).toBe(true)
@@ -55,18 +64,26 @@ test('оценка разбора в узкой карточке меняетс�
   await page.route(/\/api\/books\/\d+\/analyze(?:\?.*)?$/, route => route.fulfill({ json: analysis }))
 
   let vote: 'up' | 'down' | null = null
+  let reason: string | null = null
   await page.route(/\/api\/llm\/word-analysis\/feedback(?:\?.*)?$/, async (route) => {
     if (route.request().method() === 'PUT') {
       const body = route.request().postDataJSON()
       expect(body).toMatchObject(target)
       vote = body.vote
+      reason = null
+    }
+    else if (route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON()
+      expect(body).toMatchObject(target)
+      expect(vote).toBe('down')
+      reason = body.reason
     }
     else {
       const params = new URL(route.request().url()).searchParams
       expect(params.get('revision')).toBe(revision)
     }
 
-    await route.fulfill({ json: { available: true, vote } })
+    await route.fulfill({ json: { available: true, vote, ...(reason ? { reason } : {}) } })
   })
 
   await page.goto(`/reader?bookId=${book.id}`)
@@ -96,15 +113,37 @@ test('оценка разбора в узкой карточке меняетс�
   await rate.click()
   await poor.click()
   await expect.poll(() => vote).toBe('down')
+  const meaning = popover.getByRole('button', { name: 'Не тот смысл' })
+  const pronunciation = popover.getByRole('button', { name: 'Ошибка в произношении' })
+  await expect(meaning).toBeInViewport()
+  await expect(pronunciation).toBeInViewport()
+  await expect(popover.getByRole('button', { name: 'Непонятное объяснение' })).toBeInViewport()
+  const skip = popover.getByRole('button', { name: 'Пропустить' })
+  await expect(skip).toBeInViewport()
+  await skip.click()
+  expect(reason).toBeNull()
+  await expect(rate).toBeFocused()
   await expect(rate).toHaveAccessibleName('Оценить разбор (выбрано: Плохо)')
+  await rate.click()
+  await popover.getByRole('button', { name: 'Уточнить причину' }).click()
+  await meaning.click()
+  await expect.poll(() => reason).toBe('meaning')
+  await expect(rate).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(popover).toBeHidden()
   await word.click()
   await expect(rate).toHaveAccessibleName('Оценить разбор (выбрано: Плохо)')
   await rate.click()
   await expect(poor).toHaveAttribute('aria-pressed', 'true')
+  await popover.getByRole('button', { name: 'Уточнить причину' }).click()
+  await expect(meaning).toHaveAttribute('aria-pressed', 'true')
+  await pronunciation.click()
+  await expect.poll(() => reason).toBe('pronunciation')
+  await expect(rate).toBeFocused()
+  await rate.click()
   await good.click()
   await expect.poll(() => vote).toBe('up')
+  expect(reason).toBeNull()
   await rate.click()
   await good.click()
   await expect.poll(() => vote).toBeNull()
