@@ -55,8 +55,8 @@ onMounted(() => {
 <template>
   <textarea
     ref="textareaEl"
-    class="kit-textarea"
-    :class="{ 'kit-textarea--auto-grow': autoGrow }"
+    class="textarea"
+    :class="{ 'auto-grow': autoGrow }"
     :value="props.modelValue ?? ''"
     :placeholder="placeholder"
     :disabled="disabled"
@@ -67,11 +67,11 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.kit-textarea {
+.textarea {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--border-secondary-color, #d9d1c7);
-  border-radius: 6px;
+  border-radius: 7px;
   background-color: var(--bg-primary-color, #f3efe9);
   color: var(--fg-primary-color, #4a443c);
   font-family: inherit;
@@ -83,22 +83,22 @@ onMounted(() => {
     box-shadow 0.15s ease;
 }
 
-.kit-textarea--auto-grow {
+.auto-grow {
   overflow-y: hidden;
   resize: none;
 }
 
-.kit-textarea::placeholder {
+.textarea::placeholder {
   color: var(--fg-tertiary-color, #a79c8e);
 }
 
-.kit-textarea:focus {
+.textarea:focus {
   outline: none;
   border-color: var(--border-focus-color, #4b8266);
   box-shadow: 0 0 0 2px var(--bg-accent-overlay-color, rgba(75, 130, 102, 0.2));
 }
 
-.kit-textarea:disabled {
+.textarea:disabled {
   background-color: var(--bg-disabled-color, #e8e2d9);
   color: var(--fg-disabled-color, #8e867b);
   cursor: not-allowed;

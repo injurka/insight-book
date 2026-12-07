@@ -2,9 +2,19 @@
 import type { SubscriptionTier } from '~/01.shared/types/models'
 import type { UserDetail } from '~/03.domain/user'
 import { Icon } from '@iconify/vue'
-import { KitBtn, KitError, KitFormGroup, KitInput, KitPanel, KitSelect } from '@injurka/insight-book-ui-kit'
+import {
+  KitAlert,
+  KitBtn,
+  KitCollapsible,
+  KitError,
+  KitFormGroup,
+  KitInput,
+  KitPanel,
+  KitSelect,
+} from '@injurka/insight-book-ui-kit'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
+import { useConfirm } from '~/01.shared/composables/use-confirm'
 import { formatTierOptions, formatTokens, getTierDefaults } from '~/03.domain/user'
 
 interface Props {
@@ -19,6 +29,7 @@ const emit = defineEmits<{
 }>()
 
 const { admin } = useRepos()
+const { confirm } = useConfirm()
 
 const saving = ref(false)
 const error = ref('')
@@ -125,7 +136,7 @@ async function handleSave() {
 
   try {
     await admin.updateUser(props.user.id, patch)
-    success.value = 'Сохранено'
+    success.value = 'Изменения сохранены'
     emit('saved')
     setTimeout(() => {
       success.value = ''
@@ -139,7 +150,14 @@ async function handleSave() {
   }
 }
 async function handleDelete() {
-  if (!confirm(`Удалить пользователя "${props.user.username}"? Это действие необратимо.`))
+  const accepted = await confirm({
+    title: 'Удаление пользователя',
+    message: `Удалить пользователя «${props.user.username}»? Это действие необратимо.`,
+    confirmLabel: 'Удалить',
+    variant: 'danger',
+  })
+
+  if (!accepted)
     return
 
   try {
@@ -174,7 +192,7 @@ async function handleDelete() {
         />
       </KitFormGroup>
 
-      <div class="form__row">
+      <div class="row">
         <KitFormGroup>
           <template #label>
             Роль
@@ -194,21 +212,12 @@ async function handleDelete() {
         </KitFormGroup>
       </div>
 
-      <div class="limits">
-        <button
-          type="button"
-          class="limits__toggle"
-          :aria-expanded="showCustomLimits"
-          @click="showCustomLimits = !showCustomLimits"
-        >
-          <Icon :icon="showCustomLimits ? 'mdi:chevron-down' : 'mdi:chevron-right'" />
-          <span>Кастомные лимиты</span>
-          <span class="limits__hint">
-            {{ formatTokens(form.tokenLimit) }} токенов · {{ form.bookLimit }} книг
-          </span>
-        </button>
-
-        <div v-if="showCustomLimits" class="limits__fields">
+      <KitCollapsible
+        v-model="showCustomLimits"
+        title="Кастомные лимиты"
+        :hint="`${formatTokens(form.tokenLimit)} токенов · ${form.bookLimit} книг`"
+      >
+        <div class="row">
           <KitFormGroup>
             <template #label>
               Лимит токенов
@@ -222,7 +231,7 @@ async function handleDelete() {
             <KitInput v-model.number="form.bookLimit" type="number" />
           </KitFormGroup>
         </div>
-      </div>
+      </KitCollapsible>
 
       <KitFormGroup>
         <template #label>
@@ -236,79 +245,46 @@ async function handleDelete() {
         />
       </KitFormGroup>
 
-      <KitError v-if="error" :message="error" />
+      <KitError v-if="error" :message="error" class="alert" />
+      <KitAlert
+        v-if="success"
+        variant="success"
+        :message="success"
+        class="alert"
+      />
 
-      <div class="form__footer">
+      <div class="footer">
         <KitBtn type="button" variant="ghost-danger" @click="handleDelete">
           <Icon icon="mdi:delete-outline" />
           <span>Удалить</span>
         </KitBtn>
 
-        <div class="form__submit">
-          <span v-if="success" class="form__success">
-            <Icon icon="mdi:check" />
-            {{ success }}
-          </span>
-          <KitBtn type="submit" variant="success" :disabled="saving || !hasChanges">
-            <Icon v-if="!saving" icon="mdi:content-save" />
-            <span>{{ saving ? 'Сохранение...' : 'Сохранить' }}</span>
-          </KitBtn>
-        </div>
+        <KitBtn
+          type="submit"
+          variant="success"
+          :loading="saving"
+          :disabled="!hasChanges"
+        >
+          <Icon v-if="!saving" icon="mdi:content-save" />
+          <span>{{ saving ? 'Сохранение...' : 'Сохранить' }}</span>
+        </KitBtn>
       </div>
     </form>
   </KitPanel>
 </template>
 
 <style scoped>
-.form__row {
+.row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
-.limits {
-  margin-bottom: 16px;
-  border: 1px solid var(--border-secondary-color, #d9d1c7);
-  border-radius: 8px;
-  background: var(--bg-primary-color, #f3efe9);
-  overflow: hidden;
+.alert {
+  margin-bottom: 14px;
 }
 
-.limits__toggle {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 12px;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--fg-primary-color, #4a443c);
-  text-align: left;
-}
-
-.limits__toggle:hover {
-  background: var(--bg-hover-color, rgba(0, 0, 0, 0.04));
-}
-
-.limits__hint {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--fg-secondary-color, #8e867b);
-}
-
-.limits__fields {
-  padding: 14px 12px 0;
-  border-top: 1px solid var(--border-secondary-color, #d9d1c7);
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.form__footer {
+.footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -316,20 +292,5 @@ async function handleDelete() {
   padding-top: 14px;
   margin-top: 4px;
   border-top: 1px solid var(--border-secondary-color, #d9d1c7);
-}
-
-.form__submit {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.form__success {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--fg-success-color, #4b8266);
 }
 </style>

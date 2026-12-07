@@ -1,18 +1,34 @@
 <script setup lang="ts">
+import type { ChipItem } from '@injurka/insight-book-ui-kit'
 import type { CatalogPlugin } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { KitBadge, KitBtn, KitError, KitInput, KitSkeleton } from '@injurka/insight-book-ui-kit'
+import {
+  KitAlert,
+  KitBadge,
+  KitBtn,
+  KitChipGroup,
+  KitEmpty,
+  KitError,
+  KitInput,
+  KitPageHeader,
+  KitSkeleton,
+  KitTable,
+} from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
+import { useConfirm } from '~/01.shared/composables/use-confirm'
+
+type PluginStatusFilter = 'all' | 'approved' | 'rejected' | 'pending'
 
 const { admin } = useRepos()
+const { confirm } = useConfirm()
 
 const plugins = ref<CatalogPlugin[]>([])
 const loading = ref(true)
 const error = ref('')
 const actionMsg = ref('')
 const search = ref('')
-const selectedStatus = ref<'all' | 'approved' | 'rejected' | 'pending'>('all')
+const selectedStatus = ref<PluginStatusFilter>('all')
 
 const statusCounts = computed(() => {
   const counts = { all: plugins.value.length, approved: 0, rejected: 0, pending: 0 }
@@ -25,6 +41,13 @@ const statusCounts = computed(() => {
 
   return counts
 })
+
+const statusChips = computed<ChipItem<PluginStatusFilter>[]>(() => [
+  { value: 'all', label: 'Все', count: statusCounts.value.all },
+  { value: 'approved', label: 'Одобренные', count: statusCounts.value.approved },
+  { value: 'rejected', label: 'Отозванные / Отклонённые', count: statusCounts.value.rejected },
+  { value: 'pending', label: 'На модерации', count: statusCounts.value.pending },
+])
 
 const filteredPlugins = computed(() => {
   return plugins.value.filter((p) => {
@@ -66,7 +89,7 @@ async function handleStatusChange(pluginId: string, version: string, status: 'ap
 
   try {
     await admin.setPluginStatus(pluginId, version, status)
-    actionMsg.value = `Статус плагина "${pluginId}" изменён на "${status === 'approved' ? 'одобрен' : 'отклонён / отозван'}"`
+    actionMsg.value = `Статус плагина «${pluginId}» изменён на «${status === 'approved' ? 'одобрен' : 'отклонён / отозван'}»`
     await load()
   }
   catch (e: unknown) {
@@ -75,15 +98,21 @@ async function handleStatusChange(pluginId: string, version: string, status: 'ap
 }
 
 async function handleDelete(p: CatalogPlugin) {
-  if (!confirm(`Вы действительно хотите удалить плагин "${p.name}" (${p.id}) из каталога? Все файлы плагина будут удалены.`)) {
+  const accepted = await confirm({
+    title: 'Удаление плагина',
+    message: `Вы действительно хотите удалить плагин «${p.name}» (${p.id}) из каталога? Все файлы плагина будут удалены.`,
+    confirmLabel: 'Удалить',
+    variant: 'danger',
+  })
+
+  if (!accepted)
     return
-  }
 
   actionMsg.value = ''
 
   try {
     await admin.deletePlugin(p.id)
-    actionMsg.value = `Плагин "${p.name}" успешно удалён из каталога`
+    actionMsg.value = `Плагин «${p.name}» успешно удалён из каталога`
     await load()
   }
   catch (e: unknown) {
@@ -133,66 +162,47 @@ onMounted(() => load())
 
 <template>
   <div class="plugins-catalog">
-    <div class="plugins-catalog__header">
-      <h1 class="plugins-catalog__title">
-        <Icon icon="mdi:puzzle-outline" class="plugins-catalog__title-icon" />
-        <span>Каталог плагинов</span>
-        <span v-if="!loading" class="plugins-catalog__count-badge">
-          {{ filteredPlugins.length }}
-        </span>
-      </h1>
+    <KitPageHeader
+      title="Каталог плагинов"
+      icon="mdi:puzzle-outline"
+      :count="loading ? undefined : filteredPlugins.length"
+    >
+      <template #actions>
+        <RouterLink to="/plugins/pending" class="nav-link">
+          <KitBtn variant="subtle" size="sm">
+            <Icon icon="mdi:clock-outline" />
+            <span>На модерации ({{ statusCounts.pending }})</span>
+          </KitBtn>
+        </RouterLink>
+      </template>
+    </KitPageHeader>
 
-      <RouterLink to="/plugins/pending" class="plugins-catalog__pending-link">
-        <Icon icon="mdi:clock-outline" />
-        <span>На модерации ({{ statusCounts.pending }})</span>
-      </RouterLink>
-    </div>
-
-    <div class="plugins-catalog__toolbar">
+    <div class="toolbar">
       <KitInput
         v-model="search"
+        icon="mdi:magnify"
+        clearable
         placeholder="Поиск по названию, ID или автору..."
-        style="max-width: 360px;"
+        class="search"
       />
 
-      <div class="plugins-catalog__filters">
-        <button
-          class="filter-pill"
-          :class="{ 'filter-pill--active': selectedStatus === 'all' }"
-          @click="selectedStatus = 'all'"
-        >
-          Все ({{ statusCounts.all }})
-        </button>
-        <button
-          class="filter-pill"
-          :class="{ 'filter-pill--active': selectedStatus === 'approved' }"
-          @click="selectedStatus = 'approved'"
-        >
-          Одобренные ({{ statusCounts.approved }})
-        </button>
-        <button
-          class="filter-pill"
-          :class="{ 'filter-pill--active': selectedStatus === 'rejected' }"
-          @click="selectedStatus = 'rejected'"
-        >
-          Отозванные / Отклонённые ({{ statusCounts.rejected }})
-        </button>
-        <button
-          class="filter-pill"
-          :class="{ 'filter-pill--active': selectedStatus === 'pending' }"
-          @click="selectedStatus = 'pending'"
-        >
-          На модерации ({{ statusCounts.pending }})
-        </button>
-      </div>
+      <KitChipGroup
+        v-model="selectedStatus"
+        :items="statusChips"
+        aria-label="Статус плагина"
+      />
     </div>
 
     <KitError v-if="error" :message="error" />
-    <div v-if="actionMsg" class="plugins-catalog__success">
-      {{ actionMsg }}
-    </div>
+    <KitAlert
+      v-if="actionMsg"
+      variant="success"
+      :message="actionMsg"
+      closable
+      @close="actionMsg = ''"
+    />
 
-    <table v-if="loading || filteredPlugins.length" class="plugins-catalog__table">
+    <KitTable v-if="loading || filteredPlugins.length" aria-label="Каталог плагинов" :busy="loading">
       <thead>
         <tr>
           <th>ID</th>
@@ -202,7 +212,7 @@ onMounted(() => load())
           <th>Автор</th>
           <th>Описание</th>
           <th>Дата</th>
-          <th style="width: 150px; text-align: right;">
+          <th class="th-actions">
             Действия
           </th>
         </tr>
@@ -217,111 +227,124 @@ onMounted(() => load())
           <td><KitSkeleton width="160px" height="16px" /></td>
           <td><KitSkeleton width="75px" height="16px" /></td>
           <td>
-            <div class="plugins-catalog__actions">
-              <KitSkeleton width="24px" height="24px" border-radius="4px" />
-              <KitSkeleton width="24px" height="24px" border-radius="4px" />
-              <KitSkeleton width="24px" height="24px" border-radius="4px" />
+            <div class="actions">
+              <KitSkeleton width="30px" height="30px" border-radius="6px" />
+              <KitSkeleton width="30px" height="30px" border-radius="6px" />
+              <KitSkeleton width="30px" height="30px" border-radius="6px" />
             </div>
           </td>
         </tr>
       </tbody>
       <tbody v-else>
         <tr v-for="p in filteredPlugins" :key="`${p.id}:${p.version}`">
-          <td class="plugins-catalog__mono">
+          <td class="mono">
             {{ p.id }}
           </td>
-          <td class="plugins-catalog__bold">
-            <div class="plugins-catalog__name-cell">
-              <Icon v-if="p.icon" :icon="p.icon" class="plugins-catalog__plugin-icon" />
+          <td class="bold">
+            <div class="name-cell">
+              <Icon v-if="p.icon" :icon="p.icon" class="plugin-icon" />
               <span>{{ p.name }}</span>
             </div>
           </td>
           <td>
-            <span class="plugins-catalog__version">v{{ p.version }}</span>
+            <KitBadge variant="mono" size="sm">
+              v{{ p.version }}
+            </KitBadge>
           </td>
           <td>
             <KitBadge :variant="statusBadgeVariant(p.status)">
               {{ statusLabel(p.status) }}
             </KitBadge>
           </td>
-          <td class="plugins-catalog__muted">
+          <td class="muted">
             {{ p.author || '—' }}
           </td>
-          <td class="plugins-catalog__muted plugins-catalog__desc" :title="p.description || ''">
+          <td class="muted desc" :title="p.description || ''">
             {{ p.description || '—' }}
           </td>
-          <td class="plugins-catalog__muted plugins-catalog__small">
+          <td class="muted small">
             {{ new Date(p.updatedAt || p.createdAt).toLocaleDateString('ru-RU') }}
           </td>
           <td>
-            <div class="plugins-catalog__actions">
-              <a
+            <div class="actions">
+              <KitBtn
                 v-if="p.sourceUrl"
+                variant="ghost"
+                size="sm"
+                icon
                 :href="p.sourceUrl"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="plugins-catalog__link-btn"
                 title="Исходный код плагина"
+                aria-label="Исходный код плагина"
               >
                 <Icon icon="mdi:code-tags" />
-              </a>
+              </KitBtn>
 
               <KitBtn
                 variant="ghost"
-                style="padding: 4px 6px; font-size: 14px"
+                size="sm"
+                icon
                 title="Скачать плагин (zip)"
+                aria-label="Скачать плагин (zip)"
                 @click="handleDownload(p)"
               >
                 <Icon icon="mdi:download" />
               </KitBtn>
 
-              <!-- Если одобрен: кнопка отозвать -->
               <KitBtn
                 v-if="p.status === 'approved'"
                 variant="ghost-danger"
-                style="padding: 4px 6px; font-size: 14px"
+                size="sm"
+                icon
                 title="Отозвать плагин (отклонить)"
+                aria-label="Отозвать плагин"
                 @click="handleStatusChange(p.id, p.version, 'rejected')"
               >
                 <Icon icon="mdi:cancel" />
               </KitBtn>
 
-              <!-- Если отклонён/отозван: кнопка одобрить -->
               <KitBtn
                 v-if="p.status === 'rejected'"
                 variant="ghost-success"
-                style="padding: 4px 6px; font-size: 14px"
+                size="sm"
+                icon
                 title="Одобрить плагин"
+                aria-label="Одобрить плагин"
                 @click="handleStatusChange(p.id, p.version, 'approved')"
               >
                 <Icon icon="mdi:thumb-up" />
               </KitBtn>
 
-              <!-- Если на рассмотрении: кнопки одобрить и отклонить -->
               <template v-if="p.status === 'pending'">
                 <KitBtn
                   variant="ghost-success"
-                  style="padding: 4px 6px; font-size: 14px"
+                  size="sm"
+                  icon
                   title="Одобрить"
+                  aria-label="Одобрить"
                   @click="handleStatusChange(p.id, p.version, 'approved')"
                 >
                   <Icon icon="mdi:thumb-up" />
                 </KitBtn>
                 <KitBtn
                   variant="ghost-danger"
-                  style="padding: 4px 6px; font-size: 14px"
+                  size="sm"
+                  icon
                   title="Отклонить"
+                  aria-label="Отклонить"
                   @click="handleStatusChange(p.id, p.version, 'rejected')"
                 >
                   <Icon icon="mdi:thumb-down" />
                 </KitBtn>
               </template>
 
-              <!-- Удаление плагина -->
               <KitBtn
                 variant="ghost-danger"
-                style="padding: 4px 6px; font-size: 14px"
+                size="sm"
+                icon
                 title="Удалить из каталога"
+                aria-label="Удалить из каталога"
                 @click="handleDelete(p)"
               >
                 <Icon icon="mdi:delete-outline" />
@@ -330,179 +353,74 @@ onMounted(() => load())
           </td>
         </tr>
       </tbody>
-    </table>
+    </KitTable>
 
-    <div v-if="!loading && !filteredPlugins.length && !error" class="plugins-catalog__empty">
-      {{ search || selectedStatus !== 'all' ? 'Ничего не найдено по выбранным фильтрам' : 'В каталоге пока нет плагинов' }}
-    </div>
+    <KitEmpty
+      v-if="!loading && !filteredPlugins.length && !error"
+      icon="mdi:puzzle-outline"
+      :title="search || selectedStatus !== 'all' ? 'Ничего не найдено по выбранным фильтрам' : 'В каталоге пока нет плагинов'"
+    />
   </div>
 </template>
 
 <style scoped>
-.plugins-catalog__header {
+.plugins-catalog {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 24px;
+  flex-direction: column;
+  gap: 18px;
 }
 
-.plugins-catalog__title {
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--fg-primary-color, #4a443c);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-}
-
-.plugins-catalog__title-icon {
-  color: var(--fg-accent-color, #4b8266);
-  font-size: 28px;
-}
-
-.plugins-catalog__count-badge {
-  font-size: 13px;
-  font-weight: 500;
-  background: var(--bg-tertiary-color, #d9d1c7);
-  color: var(--fg-secondary-color, #8e867b);
-  padding: 2px 8px;
-  border-radius: 12px;
-}
-
-.plugins-catalog__pending-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--fg-accent-color, #4b8266);
-  background: var(--bg-secondary-color, #e8e2d9);
-  border: 1px solid var(--border-secondary-color, #d9d1c7);
-  padding: 6px 12px;
-  border-radius: 6px;
+.nav-link {
   text-decoration: none;
-  transition:
-    background-color 0.15s,
-    border-color 0.15s;
 }
 
-.plugins-catalog__pending-link:hover {
-  background: var(--bg-tertiary-color, #d9d1c7);
-  border-color: var(--border-primary-color, #c7c0b6);
-}
-
-.plugins-catalog__toolbar {
+.toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 20px;
+  gap: 12px 16px;
   flex-wrap: wrap;
 }
 
-.plugins-catalog__filters {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.search {
+  max-width: 360px;
 }
 
-.filter-pill {
-  border: 1px solid var(--border-secondary-color, #d9d1c7);
-  background: var(--bg-secondary-color, #e8e2d9);
-  color: var(--fg-secondary-color, #8e867b);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 5px 12px;
-  border-radius: 20px;
-  cursor: pointer;
-  transition: all 0.15s ease;
+.th-actions {
+  width: 170px;
+  text-align: right;
 }
 
-.filter-pill:hover {
-  background: var(--bg-tertiary-color, #d9d1c7);
-  color: var(--fg-primary-color, #4a443c);
-}
-
-.filter-pill--active {
-  background: var(--fg-accent-color, #4b8266) !important;
-  color: #ffffff !important;
-  border-color: var(--fg-accent-color, #4b8266) !important;
-}
-
-.plugins-catalog__success {
-  color: var(--fg-success-color, #4b8266);
-  font-size: 14px;
-  margin-top: 8px;
-  margin-bottom: 12px;
-}
-
-.plugins-catalog__table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.plugins-catalog__table th {
-  text-align: left;
-  padding: 10px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fg-secondary-color, #8e867b);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  border-bottom: 1px solid var(--border-primary-color, #c7c0b6);
-}
-
-.plugins-catalog__table td {
-  padding: 10px 12px;
-  font-size: 14px;
-  border-bottom: 1px solid var(--border-secondary-color, #d9d1c7);
-  vertical-align: middle;
-}
-
-.plugins-catalog__table tr:hover td {
-  background: var(--bg-overlay-primary-color, rgba(142, 134, 123, 0.1));
-}
-
-.plugins-catalog__mono {
+.mono {
   font-family: monospace;
   font-size: 13px;
 }
 
-.plugins-catalog__bold {
+.bold {
   font-weight: 500;
 }
 
-.plugins-catalog__name-cell {
+.name-cell {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.plugins-catalog__plugin-icon {
+.plugin-icon {
   font-size: 18px;
   color: var(--fg-accent-color, #4b8266);
   flex-shrink: 0;
 }
 
-.plugins-catalog__version {
-  font-family: monospace;
-  font-size: 12px;
-  background: var(--bg-tertiary-color, #d9d1c7);
-  padding: 2px 6px;
-  border-radius: 4px;
-}
-
-.plugins-catalog__muted {
+.muted {
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.plugins-catalog__small {
+.small {
   font-size: 13px;
 }
 
-.plugins-catalog__desc {
+.desc {
   font-size: 13px;
   max-width: 220px;
   overflow: hidden;
@@ -510,35 +428,10 @@ onMounted(() => load())
   white-space: nowrap;
 }
 
-.plugins-catalog__actions {
+.actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
-}
-
-.plugins-catalog__link-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px 6px;
-  font-size: 16px;
-  color: var(--fg-secondary-color, #8e867b);
-  border-radius: 4px;
-  text-decoration: none;
-  transition:
-    color 0.15s,
-    background-color 0.15s;
-}
-
-.plugins-catalog__link-btn:hover {
-  color: var(--fg-accent-color, #4b8266);
-  background: var(--bg-overlay-primary-color, rgba(142, 134, 123, 0.1));
-}
-
-.plugins-catalog__empty {
-  color: var(--fg-secondary-color, #8e867b);
-  text-align: center;
-  padding: 40px;
+  gap: 4px;
 }
 </style>

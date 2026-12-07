@@ -62,10 +62,10 @@ function goTo(target: number) {
 </script>
 
 <template>
-  <nav v-if="totalPages > 1" class="kit-pagination" aria-label="Pagination">
+  <nav v-if="totalPages > 1" class="pagination" aria-label="Pagination">
     <button
       type="button"
-      class="kit-pagination__btn"
+      class="page-btn"
       :disabled="page <= 1"
       aria-label="Previous page"
       @click="goTo(page - 1)"
@@ -74,12 +74,12 @@ function goTo(target: number) {
     </button>
 
     <template v-for="item in pageItems" :key="item">
-      <span v-if="typeof item !== 'number'" class="kit-pagination__ellipsis">…</span>
+      <span v-if="typeof item !== 'number'" class="ellipsis">…</span>
       <button
         v-else
         type="button"
-        class="kit-pagination__btn"
-        :class="{ 'kit-pagination__btn--active': item === page }"
+        class="page-btn"
+        :class="{ active: item === page }"
         :aria-current="item === page ? 'page' : undefined"
         @click="goTo(item)"
       >
@@ -89,7 +89,7 @@ function goTo(target: number) {
 
     <button
       type="button"
-      class="kit-pagination__btn"
+      class="page-btn"
       :disabled="page >= totalPages"
       aria-label="Next page"
       @click="goTo(page + 1)"
@@ -100,7 +100,7 @@ function goTo(target: number) {
 </template>
 
 <style scoped>
-.kit-pagination {
+.pagination {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -109,7 +109,7 @@ function goTo(target: number) {
   flex-wrap: wrap;
 }
 
-.kit-pagination__btn {
+.page-btn {
   appearance: none;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -130,21 +130,21 @@ function goTo(target: number) {
     color 0.15s ease;
 }
 
-.kit-pagination__btn:hover:not(:disabled):not(.kit-pagination__btn--active) {
+.page-btn:hover:not(:disabled):not(.active) {
   background-color: var(--bg-hover-color, #d9d1c7);
 }
 
-.kit-pagination__btn:disabled {
+.page-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.kit-pagination__btn--active {
-  background-color: var(--bg-action-hover-color, #5a9c7b);
+.active {
+  background-color: var(--fg-accent-color, #4b8266);
   color: #ffffff;
 }
 
-.kit-pagination__ellipsis {
+.ellipsis {
   display: inline-flex;
   align-items: center;
   justify-content: center;

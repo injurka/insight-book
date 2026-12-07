@@ -73,7 +73,6 @@ function monthLabelFor(weeks: CalendarCell[][], index: number): string {
   if (current === null || current === previous)
     return ''
 
-  // Skip a label that would collide with the next month label at the very start.
   if (index === 0 && monthOf(weeks[2]) !== current)
     return ''
 
@@ -88,26 +87,26 @@ function formatDateRu(dateStr: string): string {
 
 <template>
   <div class="heatmap" :style="{ '--weeks': weeks.length }">
-    <div class="heatmap__months">
+    <div class="months">
       <span />
-      <span v-for="(label, idx) in monthLabels" :key="idx" class="heatmap__month">{{ label }}</span>
+      <span v-for="(label, idx) in monthLabels" :key="idx" class="month">{{ label }}</span>
     </div>
 
-    <div class="heatmap__grid" @mouseleave="hoveredCell = null">
-      <span v-for="(label, idx) in WEEKDAY_LABELS" :key="`wd-${idx}`" class="heatmap__weekday">{{ label }}</span>
+    <div class="grid" @mouseleave="hoveredCell = null">
+      <span v-for="(label, idx) in WEEKDAY_LABELS" :key="`wd-${idx}`" class="weekday">{{ label }}</span>
       <template v-for="week in weeks">
         <div
           v-for="cell in week"
           :key="cell.date"
-          class="heatmap__cell"
-          :class="`heatmap__cell--l${cell.level}`"
+          class="cell"
+          :class="`level-${cell.level}`"
           @mouseenter="hoveredCell = cell"
         />
       </template>
     </div>
 
-    <div class="heatmap__footer">
-      <div class="heatmap__inspector">
+    <div class="footer">
+      <div class="inspector">
         <template v-if="hoveredCell">
           <strong>{{ formatDateRu(hoveredCell.date) }}:</strong>
           <template v-if="hoveredCell.data">
@@ -124,13 +123,13 @@ function formatDateRu(dateStr: string): string {
         </template>
       </div>
 
-      <div class="heatmap__legend">
+      <div class="legend">
         <span>Меньше</span>
-        <span class="heatmap__legend-cell heatmap__cell--l0" />
-        <span class="heatmap__legend-cell heatmap__cell--l1" />
-        <span class="heatmap__legend-cell heatmap__cell--l2" />
-        <span class="heatmap__legend-cell heatmap__cell--l3" />
-        <span class="heatmap__legend-cell heatmap__cell--l4" />
+        <span class="legend-cell level-0" />
+        <span class="legend-cell level-1" />
+        <span class="legend-cell level-2" />
+        <span class="legend-cell level-3" />
+        <span class="legend-cell level-4" />
         <span>Больше</span>
       </div>
     </div>
@@ -147,68 +146,68 @@ function formatDateRu(dateStr: string): string {
   gap: 6px;
 }
 
-.heatmap__months,
-.heatmap__grid {
+.months,
+.grid {
   display: grid;
   gap: var(--heatmap-gap);
 }
 
-.heatmap__months {
+.months {
   grid-template-columns: var(--heatmap-gutter) repeat(var(--weeks), minmax(0, 1fr));
   font-size: 11px;
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.heatmap__month {
+.month {
   white-space: nowrap;
   overflow: visible;
 }
 
-.heatmap__grid {
+.grid {
   grid-template-columns: var(--heatmap-gutter) repeat(var(--weeks), minmax(0, 1fr));
   grid-template-rows: repeat(7, auto);
   grid-auto-flow: column;
 }
 
-.heatmap__weekday {
+.weekday {
   align-self: center;
   font-size: 10.5px;
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.heatmap__cell {
+.cell {
   width: 100%;
   aspect-ratio: 1;
   border-radius: 3px;
   transition: transform 0.1s;
 }
 
-.heatmap__grid .heatmap__cell:hover {
+.grid .cell:hover {
   transform: scale(1.2);
 }
 
-.heatmap__cell--l0 {
+.level-0 {
   background: var(--bg-primary-color, #f3efe9);
   border: 1px solid var(--border-secondary-color, #d9d1c7);
 }
 
-.heatmap__cell--l1 {
+.level-1 {
   background: #c7dfd0;
 }
 
-.heatmap__cell--l2 {
+.level-2 {
   background: #8ec0a4;
 }
 
-.heatmap__cell--l3 {
+.level-3 {
   background: #5d9b79;
 }
 
-.heatmap__cell--l4 {
+.level-4 {
   background: #35674d;
 }
 
-.heatmap__footer {
+.footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -219,17 +218,17 @@ function formatDateRu(dateStr: string): string {
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.heatmap__inspector strong {
+.inspector strong {
   color: var(--fg-primary-color, #4a443c);
 }
 
-.heatmap__legend {
+.legend {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
-.heatmap__legend-cell {
+.legend-cell {
   width: 12px;
   height: 12px;
   border-radius: 3px;

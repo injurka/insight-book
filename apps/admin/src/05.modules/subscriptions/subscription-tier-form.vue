@@ -1,10 +1,21 @@
 <script setup lang="ts">
 import type { SubscriptionTier } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { KitBtn, KitError, KitFormGroup, KitInput, KitTextarea, KitToggle } from '@injurka/insight-book-ui-kit'
+import {
+  KitAlert,
+  KitBtn,
+  KitError,
+  KitFormGroup,
+  KitInput,
+  KitPageHeader,
+  KitPanel,
+  KitTextarea,
+  KitToggle,
+} from '@injurka/insight-book-ui-kit'
 import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
+import { useConfirm } from '~/01.shared/composables/use-confirm'
 
 interface Props {
   tier?: SubscriptionTier | null
@@ -15,6 +26,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const { admin } = useRepos()
+const { confirm } = useConfirm()
 const router = useRouter()
 
 const form = reactive({
@@ -110,11 +122,11 @@ async function handleSave() {
 
     if (isEdit.value) {
       await admin.updateSubscriptionTier(props.tier!.id, payload)
-      success.value = 'Сохранено!'
+      success.value = 'Тариф сохранён!'
 
       setTimeout(() => {
         success.value = ''
-      }, 2000)
+      }, 2500)
     }
     else {
       await admin.createSubscriptionTier(payload)
@@ -127,7 +139,14 @@ async function handleSave() {
   finally { saving.value = false }
 }
 async function handleDelete() {
-  if (!confirm(`Удалить тариф "${ru.name || form.id}"?`))
+  const accepted = await confirm({
+    title: 'Удаление тарифа',
+    message: `Удалить тариф «${ru.name || form.id}»?`,
+    confirmLabel: 'Удалить',
+    variant: 'danger',
+  })
+
+  if (!accepted)
     return
 
   try {
@@ -144,159 +163,148 @@ if (props.tier)
 </script>
 
 <template>
-  <div>
-    <div class="subscription-tier-form__back">
-      <RouterLink to="/subscriptions" class="subscription-tier-form__back-link">
-        <Icon icon="mdi:arrow-left" />
-        <span>Назад</span>
-      </RouterLink>
-      <h1 class="subscription-tier-form__title">
-        <Icon icon="mdi:card-account-details" class="subscription-tier-form__title-icon" />
-        <span>{{ isEdit ? `Тариф: ${ru.name || form.id}` : 'Новый тариф' }}</span>
-      </h1>
-    </div>
+  <div class="subscription-tier-form">
+    <KitPageHeader
+      :title="isEdit ? `Тариф: ${ru.name || form.id}` : 'Новый тариф'"
+      icon="mdi:card-account-details"
+      back-label="Подписки"
+      @back="router.push({ name: 'subscriptions' })"
+    />
 
     <KitError v-if="error" :message="error" />
+    <KitAlert v-if="success" variant="success" :message="success" />
 
-    <form class="subscription-tier-form__card" @submit.prevent="handleSave">
-      <!-- Основные параметры -->
-      <h2 class="subscription-tier-form__section-title">
-        <Icon icon="mdi:tune-variant" />
-        <span>Основные параметры</span>
-      </h2>
-
-      <div class="subscription-tier-form__grid">
-        <KitFormGroup>
-          <template #label>
-            ID (slug)
-          </template>
-          <KitInput
-            v-model="form.id"
-            :disabled="isEdit"
-            placeholder="base"
-          />
-          <div v-if="isEdit" class="subscription-tier-form__hint">
-            ID менять нельзя — на него ссылаются пользователи
-          </div>
-        </KitFormGroup>
-
-        <KitFormGroup>
-          <template #label>
-            Порядок сортировки
-          </template>
-          <KitInput v-model.number="form.sortOrder" type="number" />
-        </KitFormGroup>
-
-        <KitFormGroup>
-          <template #label>
-            Иконка (mdi:)
-          </template>
-          <KitInput v-model="form.icon" placeholder="mdi:star" />
-        </KitFormGroup>
-
-        <KitFormGroup>
-          <template #label>
-            Цена (₽/мес)
-          </template>
-          <KitInput v-model.number="form.price" type="number" />
-        </KitFormGroup>
-
-        <KitFormGroup>
-          <template #label>
-            Лимит токенов в день
-          </template>
-          <KitInput v-model.number="form.dailyTokenLimit" type="number" />
-        </KitFormGroup>
-
-        <KitFormGroup>
-          <template #label>
-            Лимит книг в день
-          </template>
-          <KitInput v-model.number="form.dailyBookLimit" type="number" />
-        </KitFormGroup>
-
-        <KitFormGroup>
-          <template #label>
-            Акцентный цвет
-          </template>
-          <KitInput v-model="form.accentColor" placeholder="#3b82f6" />
-        </KitFormGroup>
-
-        <KitFormGroup>
-          <template #label>
-            Градиент (CSS)
-          </template>
-          <KitInput
-            v-model="form.gradient"
-            placeholder="linear-gradient(...)"
-          />
-        </KitFormGroup>
-      </div>
-
-      <div class="subscription-tier-form__popular">
-        <KitToggle
-          v-model="form.isPopular"
-          label="Популярный тариф"
-        />
-        <span class="subscription-tier-form__popular-label">Популярный тариф (бейдж «Выбор читателей»)</span>
-      </div>
-
-      <!-- Локализация -->
-      <h2 class="subscription-tier-form__section-title">
-        <Icon icon="mdi:translate" />
-        <span>Локализация (en / ru / zh)</span>
-      </h2>
-
-      <div class="subscription-tier-form__langs">
-        <div
-          v-for="lang in langSections"
-          :key="lang.code"
-          class="subscription-tier-form__lang"
-        >
-          <h3 class="subscription-tier-form__lang-title">
-            {{ lang.label }} ({{ lang.code }})
-          </h3>
-
+    <form class="body" @submit.prevent="handleSave">
+      <KitPanel title="Основные параметры" icon="mdi:tune-variant">
+        <div class="grid">
           <KitFormGroup>
             <template #label>
-              Бейдж
+              ID (slug)
             </template>
-            <KitInput v-model="lang.model.badge" placeholder="🥉 Basic" />
-          </KitFormGroup>
-
-          <KitFormGroup>
-            <template #label>
-              Название
-            </template>
-            <KitInput v-model="lang.model.name" placeholder="Basic Subscription" />
-          </KitFormGroup>
-
-          <KitFormGroup>
-            <template #label>
-              Описание
-            </template>
-            <KitTextarea
-              v-model="lang.model.description"
-              :rows="2"
-              auto-grow
+            <KitInput
+              v-model="form.id"
+              :disabled="isEdit"
+              placeholder="base"
             />
+            <div v-if="isEdit" class="hint">
+              ID менять нельзя — на него ссылаются пользователи
+            </div>
           </KitFormGroup>
 
           <KitFormGroup>
             <template #label>
-              Возможности (по одной на строку)
+              Порядок сортировки
             </template>
-            <KitTextarea
-              v-model="lang.model.features"
-              :rows="6"
-              auto-grow
+            <KitInput v-model.number="form.sortOrder" type="number" />
+          </KitFormGroup>
+
+          <KitFormGroup>
+            <template #label>
+              Иконка (mdi:)
+            </template>
+            <KitInput v-model="form.icon" placeholder="mdi:star" />
+          </KitFormGroup>
+
+          <KitFormGroup>
+            <template #label>
+              Цена (₽/мес)
+            </template>
+            <KitInput v-model.number="form.price" type="number" />
+          </KitFormGroup>
+
+          <KitFormGroup>
+            <template #label>
+              Лимит токенов в день
+            </template>
+            <KitInput v-model.number="form.dailyTokenLimit" type="number" />
+          </KitFormGroup>
+
+          <KitFormGroup>
+            <template #label>
+              Лимит книг в день
+            </template>
+            <KitInput v-model.number="form.dailyBookLimit" type="number" />
+          </KitFormGroup>
+
+          <KitFormGroup>
+            <template #label>
+              Акцентный цвет
+            </template>
+            <KitInput v-model="form.accentColor" placeholder="#3b82f6" />
+          </KitFormGroup>
+
+          <KitFormGroup>
+            <template #label>
+              Градиент (CSS)
+            </template>
+            <KitInput
+              v-model="form.gradient"
+              placeholder="linear-gradient(...)"
             />
           </KitFormGroup>
         </div>
-      </div>
 
-      <div class="subscription-tier-form__actions">
-        <KitBtn type="submit" variant="success" :disabled="saving">
+        <div class="popular">
+          <KitToggle
+            v-model="form.isPopular"
+            label="Популярный тариф"
+          />
+          <span class="popular-label">Популярный тариф (бейдж «Выбор читателей»)</span>
+        </div>
+      </KitPanel>
+
+      <KitPanel title="Локализация (en / ru / zh)" icon="mdi:translate">
+        <div class="langs">
+          <div
+            v-for="lang in langSections"
+            :key="lang.code"
+            class="lang"
+          >
+            <h3 class="lang-title">
+              {{ lang.label }} ({{ lang.code }})
+            </h3>
+
+            <KitFormGroup>
+              <template #label>
+                Бейдж
+              </template>
+              <KitInput v-model="lang.model.badge" placeholder="🥉 Basic" />
+            </KitFormGroup>
+
+            <KitFormGroup>
+              <template #label>
+                Название
+              </template>
+              <KitInput v-model="lang.model.name" placeholder="Basic Subscription" />
+            </KitFormGroup>
+
+            <KitFormGroup>
+              <template #label>
+                Описание
+              </template>
+              <KitTextarea
+                v-model="lang.model.description"
+                :rows="2"
+                auto-grow
+              />
+            </KitFormGroup>
+
+            <KitFormGroup>
+              <template #label>
+                Возможности (по одной на строку)
+              </template>
+              <KitTextarea
+                v-model="lang.model.features"
+                :rows="6"
+                auto-grow
+              />
+            </KitFormGroup>
+          </div>
+        </div>
+      </KitPanel>
+
+      <div class="actions">
+        <KitBtn type="submit" variant="success" :loading="saving">
           <Icon v-if="!saving" icon="mdi:content-save" />
           <span>{{ saving ? 'Сохранение...' : 'Сохранить' }}</span>
         </KitBtn>
@@ -310,105 +318,82 @@ if (props.tier)
           <span>Удалить</span>
         </KitBtn>
       </div>
-      <div v-if="success" class="subscription-tier-form__success">
-        {{ success }}
-      </div>
     </form>
   </div>
 </template>
 
 <style scoped>
-.subscription-tier-form__back {
+.subscription-tier-form {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-.subscription-tier-form__back-link {
-  color: var(--fg-secondary-color, #8e867b);
-  text-decoration: none;
-  font-size: 14px;
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.subscription-tier-form__title {
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--fg-primary-color, #4a443c);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.subscription-tier-form__title-icon {
-  color: var(--fg-accent-color, #4b8266);
-  font-size: 28px;
-}
-.subscription-tier-form__card {
-  background: var(--bg-secondary-color, #e8e2d9);
-  border: 1px solid var(--border-secondary-color, #d9d1c7);
-  border-radius: 8px;
-  padding: 24px;
+  flex-direction: column;
+  gap: 18px;
   max-width: 1100px;
 }
-.subscription-tier-form__section-title {
+
+.body {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--fg-primary-color, #4a443c);
-  margin: 0 0 16px;
+  flex-direction: column;
+  gap: 18px;
 }
-.subscription-tier-form__section-title + .subscription-tier-form__section-title {
-  margin-top: 28px;
-}
-.subscription-tier-form__grid {
+
+.grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px 16px;
 }
-.subscription-tier-form__popular {
+
+@media (max-width: 720px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.popular {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 12px 0 4px;
+  margin-top: 6px;
 }
-.subscription-tier-form__popular-label {
+
+.popular-label {
   font-size: 14px;
   color: var(--fg-primary-color, #4a443c);
 }
-.subscription-tier-form__hint {
+
+.hint {
   font-size: 12px;
   color: var(--fg-secondary-color, #8e867b);
   margin-top: 4px;
 }
-.subscription-tier-form__langs {
+
+.langs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
-.subscription-tier-form__lang {
-  background: var(--bg-primary-color, rgba(255, 255, 255, 0.4));
+
+@media (max-width: 960px) {
+  .langs {
+    grid-template-columns: 1fr;
+  }
+}
+
+.lang {
+  background: var(--bg-primary-color, #f3efe9);
   border: 1px solid var(--border-secondary-color, #d9d1c7);
   border-radius: 8px;
   padding: 16px;
 }
-.subscription-tier-form__lang-title {
+
+.lang-title {
   font-size: 14px;
   font-weight: 600;
   color: var(--fg-accent-color, #4b8266);
   margin: 0 0 12px;
 }
-.subscription-tier-form__actions {
+
+.actions {
   display: flex;
   gap: 10px;
-  margin-top: 24px;
-}
-.subscription-tier-form__success {
-  color: var(--fg-success-color, #4b8266);
-  font-size: 14px;
-  margin-top: 12px;
 }
 </style>

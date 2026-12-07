@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import type { TabItem } from '@injurka/insight-book-ui-kit'
 import type { AdminUserDetailedAnalytics, SubscriptionTier, UserDetail } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { KitBtn, KitError, KitSkeleton } from '@injurka/insight-book-ui-kit'
+import { KitBtn, KitError, KitSkeleton, KitTabs } from '@injurka/insight-book-ui-kit'
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
@@ -28,7 +29,7 @@ const tiers = ref<SubscriptionTier[]>(DEFAULT_SUBSCRIPTION_TIERS)
 const activeTab = ref<UserDetailTab>(parseTabQuery(route.query.tab))
 const loading = ref(true)
 const error = ref('')
-const tabs: Array<{ value: UserDetailTab, label: string, icon: string }> = [
+const tabs: TabItem<UserDetailTab>[] = [
   { value: 'activity', label: 'Обзор и активность', icon: 'mdi:chart-timeline-variant' },
   { value: 'events', label: 'Лента событий', icon: 'mdi:timeline-text-outline' },
   { value: 'settings', label: 'Настройки аккаунта', icon: 'mdi:account-cog-outline' },
@@ -94,16 +95,20 @@ onMounted(() => load())
 
 <template>
   <div class="user-page">
-    <div class="user-page__topbar">
-      <RouterLink to="/users" class="user-page__back">
-        <Icon icon="mdi:arrow-left" />
-        <span>Пользователи</span>
+    <div class="topbar">
+      <RouterLink to="/users" class="back-link">
+        <KitBtn variant="ghost" size="sm">
+          <Icon icon="mdi:arrow-left" />
+          <span>Пользователи</span>
+        </KitBtn>
       </RouterLink>
 
       <KitBtn
-        variant="ghost"
-        :disabled="loading"
+        variant="outline"
+        icon
+        :loading="loading"
         title="Обновить"
+        aria-label="Обновить"
         @click="load"
       >
         <Icon icon="mdi:refresh" />
@@ -112,9 +117,9 @@ onMounted(() => load())
 
     <KitError v-if="error" :message="error" />
 
-    <div v-if="loading && !user" class="user-page__skeletons">
-      <KitSkeleton height="190px" />
-      <KitSkeleton height="320px" />
+    <div v-if="loading && !user" class="skeletons">
+      <KitSkeleton height="190px" border-radius="12px" />
+      <KitSkeleton height="320px" border-radius="10px" />
     </div>
 
     <template v-else-if="user">
@@ -124,32 +129,25 @@ onMounted(() => load())
         :tiers="tiers"
       />
 
-      <div class="user-page__tabs" role="tablist">
-        <button
-          v-for="tab in tabs"
-          :key="tab.value"
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === tab.value"
-          class="user-page__tab"
-          :class="{ 'user-page__tab--active': activeTab === tab.value }"
-          @click="selectTab(tab.value)"
-        >
-          <Icon :icon="tab.icon" class="user-page__tab-icon" />
-          <span>{{ tab.label }}</span>
-        </button>
+      <div class="tabs-row">
+        <KitTabs
+          :model-value="activeTab"
+          :items="tabs"
+          aria-label="Разделы профиля пользователя"
+          @update:model-value="selectTab"
+        />
       </div>
 
-      <div v-if="activeTab === 'activity'" class="user-page__panel">
+      <div v-if="activeTab === 'activity'" class="panel">
         <UserActivityPanel v-if="analytics" :analytics="analytics" />
-        <KitSkeleton v-else height="260px" />
+        <KitSkeleton v-else height="260px" border-radius="10px" />
       </div>
 
-      <div v-else-if="activeTab === 'events'" class="user-page__panel">
+      <div v-else-if="activeTab === 'events'" class="panel">
         <UserEventsTimeline :user-id="user.id" />
       </div>
 
-      <div v-else class="user-page__settings">
+      <div v-else class="settings">
         <UserEditForm
           :user="user"
           :tiers="tiers"
@@ -169,84 +167,34 @@ onMounted(() => load())
   max-width: 1320px;
 }
 
-.user-page__topbar {
+.topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.user-page__back {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--fg-secondary-color, #8e867b);
+.back-link {
   text-decoration: none;
-  transition: color 0.15s;
+  margin-left: -10px;
 }
 
-.user-page__back:hover {
-  color: var(--fg-accent-color, #4b8266);
-}
-
-.user-page__skeletons {
+.skeletons {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.user-page__tabs {
-  display: inline-flex;
-  align-self: flex-start;
-  background: var(--bg-secondary-color, #e8e2d9);
-  border: 1px solid var(--border-secondary-color, #d9d1c7);
-  border-radius: 10px;
-  padding: 4px;
-  gap: 4px;
-}
-
-.user-page__tab {
-  display: inline-flex;
+.tabs-row {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--fg-secondary-color, #8e867b);
-  font-size: 13.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
 }
 
-.user-page__tab:hover {
-  color: var(--fg-primary-color, #4a443c);
-}
-
-.user-page__tab--active {
-  background: var(--bg-primary-color, #f3efe9);
-  color: var(--fg-primary-color, #4a443c);
-  box-shadow: 0 1px 2px rgba(74, 68, 60, 0.08);
-}
-
-.user-page__tab--active .user-page__tab-icon {
-  color: var(--fg-accent-color, #4b8266);
-}
-
-.user-page__tab-icon {
-  font-size: 17px;
-}
-
-.user-page__panel {
+.panel {
   min-width: 0;
 }
 
-.user-page__settings {
+.settings {
   max-width: 680px;
 }
 </style>

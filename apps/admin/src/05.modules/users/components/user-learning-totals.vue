@@ -59,13 +59,13 @@ const items = computed(() => [
 <template>
   <KitPanel title="Контент и обучение" icon="mdi:school-outline">
     <div class="totals">
-      <div v-for="item in items" :key="item.key" class="totals__item">
-        <Icon :icon="item.icon" class="totals__icon" />
-        <div class="totals__texts">
-          <div class="totals__value">
+      <div v-for="item in items" :key="item.key" class="item">
+        <Icon :icon="item.icon" class="icon" />
+        <div class="texts">
+          <div class="value">
             {{ item.value.toLocaleString('ru-RU') }}
           </div>
-          <div class="totals__label">
+          <div class="label">
             {{ item.label }}<template v-if="item.hint">
               · {{ item.hint }}
             </template>
@@ -83,7 +83,7 @@ const items = computed(() => [
   gap: 10px;
 }
 
-.totals__item {
+.item {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -93,24 +93,24 @@ const items = computed(() => [
   border: 1px solid var(--border-secondary-color, #d9d1c7);
 }
 
-.totals__icon {
+.icon {
   font-size: 22px;
   color: var(--fg-accent-color, #4b8266);
   flex-shrink: 0;
 }
 
-.totals__texts {
+.texts {
   min-width: 0;
 }
 
-.totals__value {
+.value {
   font-size: 17px;
   font-weight: 700;
   line-height: 1.2;
   color: var(--fg-primary-color, #4a443c);
 }
 
-.totals__label {
+.label {
   font-size: 12px;
   color: var(--fg-secondary-color, #8e867b);
   white-space: nowrap;

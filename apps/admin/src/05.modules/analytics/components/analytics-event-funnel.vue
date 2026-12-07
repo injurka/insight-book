@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import type { ChipItem } from '@injurka/insight-book-ui-kit'
 import type { CustomFunnelStepResult, ProductEventCatalogItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { KitBtn, KitPanel, KitSelect, KitSkeleton } from '@injurka/insight-book-ui-kit'
+import { KitBtn, KitChipGroup, KitPanel, KitSelect, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { formatTransitionMinutes } from '~/03.domain/user'
@@ -42,6 +43,27 @@ const customMode = ref(false)
 const stepEvents = ref<string[]>([...PRESETS[0].steps])
 const results = ref<CustomFunnelStepResult[]>([])
 const loading = ref(false)
+
+const presetChips: ChipItem<string>[] = [
+  ...PRESETS.map(p => ({ value: p.key, label: p.label })),
+  { value: 'custom', label: 'Настроить шаги', icon: 'mdi:tune-variant' },
+]
+
+const selectedChip = computed<string>({
+  get: () => (customMode.value ? 'custom' : activePreset.value),
+  set: (key) => {
+    if (key === 'custom') {
+      enableCustomMode()
+
+      return
+    }
+
+    const preset = PRESETS.find(p => p.key === key)
+
+    if (preset)
+      choosePreset(preset)
+  },
+})
 
 const selectOptions = computed(() =>
   props.catalog.map(item => ({
@@ -108,54 +130,42 @@ onMounted(() => loadFunnel())
       Строгий порядок действий во времени ({{ periodDays }} дн.)
     </template>
 
-    <div class="ef-toolbar">
-      <div class="ef-presets">
-        <button
-          v-for="preset in PRESETS"
-          :key="preset.key"
-          type="button"
-          class="ef-pill"
-          :class="{ 'ef-pill--active': activePreset === preset.key && !customMode }"
-          @click="choosePreset(preset)"
-        >
-          {{ preset.label }}
-        </button>
-        <button
-          type="button"
-          class="ef-pill"
-          :class="{ 'ef-pill--active': customMode }"
-          @click="enableCustomMode"
-        >
-          <Icon icon="mdi:tune-variant" />
-          Настроить шаги
-        </button>
-      </div>
+    <div class="toolbar">
+      <KitChipGroup
+        v-model="selectedChip"
+        :items="presetChips"
+        surface="inset"
+        aria-label="Пресеты воронки"
+      />
     </div>
 
-    <div v-if="customMode" class="ef-builder">
-      <div v-for="(ev, idx) in stepEvents" :key="idx" class="ef-builder__step">
-        <span class="ef-builder__num">{{ idx + 1 }}</span>
-        <div class="ef-builder__select">
+    <div v-if="customMode" class="builder">
+      <div v-for="(ev, idx) in stepEvents" :key="idx" class="builder-step">
+        <span class="builder-num">{{ idx + 1 }}</span>
+        <div class="builder-select">
           <KitSelect
             :model-value="ev"
             :options="selectOptions"
             @update:model-value="val => updateStep(idx, val)"
           />
         </div>
-        <button
+        <KitBtn
           v-if="stepEvents.length > 2"
-          type="button"
-          class="ef-builder__remove"
+          variant="ghost-danger"
+          size="sm"
+          icon
           title="Удалить шаг"
+          aria-label="Удалить шаг"
           @click="removeStep(idx)"
         >
           <Icon icon="mdi:close" />
-        </button>
+        </KitBtn>
       </div>
 
       <KitBtn
         v-if="stepEvents.length < 5"
         variant="outline"
+        size="sm"
         @click="addStep"
       >
         <Icon icon="mdi:plus" />
@@ -163,40 +173,45 @@ onMounted(() => loadFunnel())
       </KitBtn>
     </div>
 
-    <div v-if="loading" class="ef-skeletons">
-      <KitSkeleton v-for="i in stepEvents.length" :key="i" height="44px" />
+    <div v-if="loading" class="skeletons">
+      <KitSkeleton
+        v-for="i in stepEvents.length"
+        :key="i"
+        height="44px"
+        border-radius="6px"
+      />
     </div>
 
-    <div v-else-if="results.length" class="ef-steps">
-      <div v-for="step in results" :key="`${step.stepIndex}-${step.event}`" class="ef-step">
-        <div class="ef-step__head">
-          <div class="ef-step__left">
-            <span class="ef-step__badge">{{ step.stepIndex }}</span>
-            <span class="ef-step__label">{{ step.label }}</span>
-            <span class="ef-step__code">{{ step.event }}</span>
+    <div v-else-if="results.length" class="steps">
+      <div v-for="step in results" :key="`${step.stepIndex}-${step.event}`" class="step">
+        <div class="step-head">
+          <div class="step-left">
+            <span class="step-badge">{{ step.stepIndex }}</span>
+            <span class="step-label">{{ step.label }}</span>
+            <span class="step-code">{{ step.event }}</span>
           </div>
 
-          <div class="ef-step__right">
+          <div class="step-right">
             <span
               v-if="step.medianMinutesFromPrev !== null"
-              class="ef-step__time"
+              class="step-time"
               title="Медианное время от предыдущего шага"
             >
               <Icon icon="mdi:timer-sand" />
               {{ formatTransitionMinutes(step.medianMinutesFromPrev) }}
             </span>
-            <span v-if="step.stepIndex > 1" class="ef-step__conv" title="Конверсия с предыдущего шага">
+            <span v-if="step.stepIndex > 1" class="step-conv" title="Конверсия с предыдущего шага">
               <Icon icon="mdi:arrow-right-thin" />
               {{ step.conversionFromPrev }}%
             </span>
-            <span class="ef-step__users">{{ step.usersCount }} чел.</span>
-            <span class="ef-step__pct">{{ step.percentOfFirst }}%</span>
+            <span class="step-users">{{ step.usersCount }} чел.</span>
+            <span class="step-pct">{{ step.percentOfFirst }}%</span>
           </div>
         </div>
 
-        <div class="ef-step__track">
+        <div class="track">
           <div
-            class="ef-step__fill"
+            class="fill"
             :style="{ width: `${Math.max(step.percentOfFirst, step.usersCount > 0 ? 3 : 0)}%` }"
           />
         </div>
@@ -206,51 +221,11 @@ onMounted(() => loadFunnel())
 </template>
 
 <style scoped>
-.ef-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+.toolbar {
   margin-bottom: 14px;
 }
 
-.ef-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.ef-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border-secondary-color, #d9d1c7);
-  background: var(--bg-primary-color, #f3efe9);
-  color: var(--fg-secondary-color, #8e867b);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s,
-    border-color 0.15s;
-}
-
-.ef-pill:hover {
-  color: var(--fg-primary-color, #4a443c);
-}
-
-.ef-pill--active {
-  background: var(--fg-accent-color, #4b8266);
-  border-color: var(--fg-accent-color, #4b8266);
-  color: #f3efe9;
-  font-weight: 600;
-}
-
-.ef-builder {
+.builder {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -262,13 +237,13 @@ onMounted(() => loadFunnel())
   border: 1px solid var(--border-secondary-color, #d9d1c7);
 }
 
-.ef-builder__step {
+.builder-step {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.ef-builder__num {
+.builder-num {
   width: 22px;
   height: 22px;
   border-radius: 50%;
@@ -282,47 +257,29 @@ onMounted(() => loadFunnel())
   flex-shrink: 0;
 }
 
-.ef-builder__select {
+.builder-select {
   width: 230px;
 }
 
-.ef-builder__remove {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  color: var(--fg-secondary-color, #8e867b);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.ef-builder__remove:hover {
-  background: var(--bg-error-color, #f5e3e3);
-  color: var(--fg-error-color, #c46d6d);
-}
-
-.ef-skeletons {
+.skeletons {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.ef-steps {
+.steps {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.ef-step {
+.step {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.ef-step__head {
+.step-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -330,14 +287,14 @@ onMounted(() => loadFunnel())
   flex-wrap: wrap;
 }
 
-.ef-step__left {
+.step-left {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
-.ef-step__badge {
+.step-badge {
   width: 22px;
   height: 22px;
   border-radius: 6px;
@@ -352,13 +309,13 @@ onMounted(() => loadFunnel())
   flex-shrink: 0;
 }
 
-.ef-step__label {
+.step-label {
   font-size: 13.5px;
   font-weight: 600;
   color: var(--fg-primary-color, #4a443c);
 }
 
-.ef-step__code {
+.step-code {
   font-size: 11px;
   font-family: monospace;
   color: var(--fg-secondary-color, #8e867b);
@@ -367,13 +324,13 @@ onMounted(() => loadFunnel())
   border-radius: 4px;
 }
 
-.ef-step__right {
+.step-right {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.ef-step__time {
+.step-time {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -385,7 +342,7 @@ onMounted(() => loadFunnel())
   font-weight: 500;
 }
 
-.ef-step__conv {
+.step-conv {
   display: inline-flex;
   align-items: center;
   font-size: 11.5px;
@@ -397,7 +354,7 @@ onMounted(() => loadFunnel())
   border-radius: 999px;
 }
 
-.ef-step__users {
+.step-users {
   font-size: 14px;
   font-weight: 700;
   color: var(--fg-primary-color, #4a443c);
@@ -405,7 +362,7 @@ onMounted(() => loadFunnel())
   text-align: right;
 }
 
-.ef-step__pct {
+.step-pct {
   font-size: 12px;
   font-weight: 600;
   color: var(--fg-accent-color, #4b8266);
@@ -413,7 +370,7 @@ onMounted(() => loadFunnel())
   text-align: right;
 }
 
-.ef-step__track {
+.track {
   height: 9px;
   border-radius: 999px;
   background: var(--bg-primary-color, #f3efe9);
@@ -421,7 +378,7 @@ onMounted(() => loadFunnel())
   overflow: hidden;
 }
 
-.ef-step__fill {
+.fill {
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, #4b8266 0%, #6ea588 100%);

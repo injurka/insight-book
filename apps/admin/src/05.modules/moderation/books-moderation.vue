@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import type { PendingBook } from '~/03.domain/book'
 import { Icon } from '@iconify/vue'
-import { KitBtn, KitError, KitSkeleton } from '@injurka/insight-book-ui-kit'
+import {
+  KitAlert,
+  KitBadge,
+  KitBtn,
+  KitEmpty,
+  KitError,
+  KitPageHeader,
+  KitSkeleton,
+  KitTable,
+} from '@injurka/insight-book-ui-kit'
 import { onMounted, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 
@@ -43,18 +52,23 @@ onMounted(() => load())
 </script>
 
 <template>
-  <div>
-    <h1 class="moderation__title">
-      <Icon icon="mdi:book-open-variant" class="moderation__title-icon" />
-      <span>Книги на модерацию</span>
-    </h1>
+  <div class="moderation">
+    <KitPageHeader
+      title="Книги на модерацию"
+      icon="mdi:book-open-variant"
+      :count="loading ? undefined : books.length"
+    />
 
     <KitError v-if="error" :message="error" />
-    <div v-if="actionMsg" class="moderation__success">
-      {{ actionMsg }}
-    </div>
+    <KitAlert
+      v-if="actionMsg"
+      variant="success"
+      :message="actionMsg"
+      closable
+      @close="actionMsg = ''"
+    />
 
-    <table v-if="loading || books.length" class="moderation__table">
+    <KitTable v-if="loading || books.length" aria-label="Книги на модерации" :busy="loading">
       <thead>
         <tr>
           <th>ID</th>
@@ -63,35 +77,23 @@ onMounted(() => load())
           <th>Язык</th>
           <th>Загрузил</th>
           <th>Дата</th>
-          <th style="width: 100px; text-align: right;">
+          <th class="th-actions">
             Действия
           </th>
         </tr>
       </thead>
       <tbody v-if="loading">
         <tr v-for="i in 5" :key="i">
+          <td><KitSkeleton width="30px" height="16px" /></td>
+          <td><KitSkeleton width="160px" height="16px" /></td>
+          <td><KitSkeleton width="120px" height="16px" /></td>
+          <td><KitSkeleton width="35px" height="16px" /></td>
+          <td><KitSkeleton width="90px" height="16px" /></td>
+          <td><KitSkeleton width="75px" height="16px" /></td>
           <td>
-            <KitSkeleton width="30px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="160px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="120px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="35px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="90px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="75px" height="16px" />
-          </td>
-          <td>
-            <div class="moderation__actions">
-              <KitSkeleton width="24px" height="24px" border-radius="4px" />
-              <KitSkeleton width="24px" height="24px" border-radius="4px" />
+            <div class="actions">
+              <KitSkeleton width="30px" height="30px" border-radius="6px" />
+              <KitSkeleton width="30px" height="30px" border-radius="6px" />
             </div>
           </td>
         </tr>
@@ -99,33 +101,41 @@ onMounted(() => load())
       <tbody v-else>
         <tr v-for="book in books" :key="book.id">
           <td>{{ book.id }}</td>
-          <td class="moderation__bold">
+          <td class="bold">
             {{ book.title }}
           </td>
-          <td class="moderation__muted">
+          <td class="muted">
             {{ book.author || '—' }}
           </td>
-          <td>{{ book.language }}</td>
-          <td class="moderation__muted">
+          <td>
+            <KitBadge variant="default" size="sm">
+              {{ book.language.toUpperCase() }}
+            </KitBadge>
+          </td>
+          <td class="muted">
             {{ book.user?.username || '—' }}
           </td>
-          <td class="moderation__muted moderation__small">
+          <td class="muted small">
             {{ new Date(book.createdAt).toLocaleDateString('ru-RU') }}
           </td>
           <td>
-            <div class="moderation__actions">
+            <div class="actions">
               <KitBtn
                 variant="ghost-success"
-                style="padding: 4px 6px; font-size: 12px"
+                size="sm"
+                icon
                 title="Одобрить"
+                aria-label="Одобрить"
                 @click="handleAction(book.id, 'approved')"
               >
                 <Icon icon="mdi:thumb-up" />
               </KitBtn>
               <KitBtn
                 variant="ghost-danger"
-                style="padding: 4px 6px; font-size: 12px"
+                size="sm"
+                icon
                 title="Отклонить"
+                aria-label="Отклонить"
                 @click="handleAction(book.id, 'rejected')"
               >
                 <Icon icon="mdi:thumb-down" />
@@ -134,78 +144,44 @@ onMounted(() => load())
           </td>
         </tr>
       </tbody>
-    </table>
+    </KitTable>
 
-    <div v-if="!loading && !books.length && !error" class="moderation__empty">
-      Нет книг на модерации
-    </div>
+    <KitEmpty
+      v-if="!loading && !books.length && !error"
+      icon="mdi:book-open-variant"
+      title="Нет книг на модерации"
+    />
   </div>
 </template>
 
 <style scoped>
-.moderation__title {
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--fg-primary-color, #4a443c);
-  margin-bottom: 24px;
+.moderation {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 18px;
 }
-.moderation__title-icon {
-  color: var(--fg-accent-color, #4b8266);
-  font-size: 28px;
+
+.th-actions {
+  width: 100px;
+  text-align: right;
 }
-.moderation__success {
-  color: var(--fg-success-color, #4b8266);
-  font-size: 14px;
-  margin-top: 8px;
-  margin-bottom: 12px;
-}
-.moderation__table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.moderation__table th {
-  text-align: left;
-  padding: 10px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fg-secondary-color, #8e867b);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  border-bottom: 1px solid var(--border-primary-color, #c7c0b6);
-}
-.moderation__table td {
-  padding: 10px 12px;
-  font-size: 14px;
-  border-bottom: 1px solid var(--border-secondary-color, #d9d1c7);
-  vertical-align: middle;
-}
-.moderation__table tr:hover td {
-  background: var(--bg-overlay-primary-color, rgba(142, 134, 123, 0.1));
-}
-.moderation__bold {
+
+.bold {
   font-weight: 500;
 }
-.moderation__muted {
+
+.muted {
   color: var(--fg-secondary-color, #8e867b);
 }
-.moderation__small {
+
+.small {
   font-size: 13px;
 }
-.moderation__actions {
+
+.actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
-}
-.moderation__empty {
-  color: var(--fg-secondary-color, #8e867b);
-  text-align: center;
-  padding: 40px;
-}
-.moderation__skeleton {
-  padding: 0;
+  gap: 4px;
 }
 </style>

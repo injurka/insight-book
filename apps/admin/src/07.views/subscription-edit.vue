@@ -33,7 +33,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-if="loading" class="subscription-edit__loading">
+  <div v-if="loading" class="loading">
     <KitSkeleton type="form-item" :count="5" />
   </div>
 
@@ -43,7 +43,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.subscription-edit__loading {
+.loading {
   max-width: 500px;
 }
 </style>

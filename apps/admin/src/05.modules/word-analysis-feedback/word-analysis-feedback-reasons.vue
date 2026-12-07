@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { WordAnalysisFeedbackQueue } from '@injurka/insight-book-contracts'
-import { computed, useId } from 'vue'
+import { KitEmpty, KitPanel } from '@injurka/insight-book-ui-kit'
+import { computed } from 'vue'
 
 interface Props {
   reasons: WordAnalysisFeedbackQueue['overview']['reasons']
@@ -9,7 +10,6 @@ interface Props {
 }
 
 const props = defineProps<Props>()
-const heading = useId()
 const number = new Intl.NumberFormat('ru-RU')
 const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 })
 const rows = computed(() => {
@@ -25,62 +25,60 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <section class="reasons" :class="{ 'reasons--compact': compact }" :aria-labelledby="heading">
-    <h3 :id="heading">
+  <div v-if="compact" class="reasons-compact">
+    <h3 class="compact-title">
       Причины дизлайков
     </h3>
-    <p v-if="!downvotes">
-      Дизлайков пока нет.
-    </p>
-    <ul v-else>
+    <ul v-if="downvotes" class="reasons-list">
+      <li v-for="{ label, count } in rows" :key="label" class="reason">
+        <span>{{ label }}</span>
+        <span class="count">{{ number.format(count) }}</span>
+      </li>
+    </ul>
+  </div>
+
+  <KitPanel v-else title="Причины дизлайков" icon="mdi:comment-alert-outline">
+    <KitEmpty
+      v-if="!downvotes"
+      compact
+      icon="mdi:thumb-up-outline"
+      title="Дизлайков пока нет"
+    />
+    <ul v-else class="reasons-list">
       <li v-for="{ label, count } in rows" :key="label" class="reason">
         <span>{{ label }}</span>
         <span class="count">
           {{ number.format(count) }}
-          <span v-if="!compact" class="share">{{ percent.format(count / downvotes) }}</span>
+          <span class="share">{{ percent.format(count / downvotes) }}</span>
         </span>
-        <div v-if="!compact" class="track" aria-hidden="true">
+        <div class="track" aria-hidden="true">
           <span :style="{ width: `${100 * count / downvotes}%` }" />
         </div>
       </li>
     </ul>
-  </section>
+  </KitPanel>
 </template>
 
 <style scoped>
-.reasons {
-  margin-top: 12px;
-  padding: 14px;
-  border: 1px solid var(--border-secondary-color);
-  border-radius: 12px;
-  background: var(--bg-primary-color);
+.reasons-compact {
+  padding: 12px 14px;
+  border: 1px solid var(--border-secondary-color, #d9d1c7);
+  border-radius: 8px;
+  background: var(--bg-primary-color, #f3efe9);
 }
 
-.reasons--compact {
-  margin: 0;
+.compact-title {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg-primary-color, #4a443c);
 }
 
-h3,
-p,
-ul {
-  margin: 0;
-}
-
-h3 {
-  font-size: 0.9375rem;
-}
-
-p {
-  margin-top: 6px;
-  color: var(--fg-secondary-color);
-  font-size: 0.875rem;
-}
-
-ul {
+.reasons-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 10px 24px;
-  margin-top: 10px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -90,7 +88,8 @@ ul {
   grid-template-columns: 1fr auto;
   align-items: baseline;
   gap: 4px 8px;
-  font-size: 0.8125rem;
+  font-size: 13px;
+  color: var(--fg-primary-color, #4a443c);
 }
 
 .count {
@@ -101,7 +100,7 @@ ul {
 }
 
 .share {
-  color: var(--fg-secondary-color);
+  color: var(--fg-secondary-color, #8e867b);
   font-weight: 400;
 }
 
@@ -110,13 +109,13 @@ ul {
   height: 5px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--bg-secondary-color);
+  background: var(--bg-primary-color, #f3efe9);
 }
 
 .track span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--fg-error-color);
+  background: var(--fg-error-color, #c46d6d);
 }
 </style>

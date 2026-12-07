@@ -2,6 +2,13 @@
 export interface Props {
   variant?:
     | 'default'
+    | 'neutral'
+    | 'accent'
+    | 'success'
+    | 'danger'
+    | 'warning'
+    | 'info'
+    | 'mono'
     | 'admin'
     | 'user'
     | 'pending'
@@ -13,94 +20,135 @@ export interface Props {
     | 'cooling'
     | 'inactive'
     | 'never_activated'
+  size?: 'sm' | 'md'
+  pill?: boolean
 }
 
 withDefaults(defineProps<Props>(), {
   variant: 'default',
+  size: 'md',
+  pill: false,
 })
 </script>
 
 <template>
-  <span class="kit-badge" :class="`kit-badge--${variant}`">
+  <span
+    class="badge"
+    :class="[
+      variant,
+      size,
+      { pill },
+    ]"
+  >
     <slot />
   </span>
 </template>
 
 <style scoped>
-.kit-badge {
+.badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  font-size: 12px;
   font-weight: 600;
   line-height: 1.4;
-  padding: 2px 10px;
-  border-radius: 4px;
+  border-radius: 5px;
   letter-spacing: 0.2px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.kit-badge--default {
-  background-color: #dfd7cc;
-  color: #3d3730;
+.sm {
+  font-size: 11px;
+  padding: 1px 7px;
 }
 
-.kit-badge--user {
-  background-color: #dfd7cc;
-  color: #3d3730;
-  border: 1px solid #c7c0b6;
+.md {
+  font-size: 12px;
+  padding: 2px 9px;
 }
 
-.kit-badge--admin {
-  background-color: #4b8266;
-  color: #f3efe9;
+.pill {
+  border-radius: 999px;
 }
 
-.kit-badge--free {
-  background-color: #dcd5c9;
-  color: #3d3730;
+.badge :deep(svg) {
+  font-size: 1.1em;
+  flex-shrink: 0;
 }
 
-.kit-badge--pro {
-  background-color: #4b8266;
-  color: #ffffff;
+.default,
+.neutral,
+.free {
+  background-color: var(--bg-tertiary-color, #d9d1c7);
+  color: var(--fg-primary-color, #4a443c);
 }
 
-.kit-badge--pending {
-  background-color: #fcf4dd;
-  color: #7a5e0b;
+.mono {
+  font-family: monospace;
+  background-color: var(--bg-tertiary-color, #d9d1c7);
+  color: var(--fg-primary-color, #4a443c);
 }
 
-.kit-badge--approved {
-  background-color: #e4eee6;
-  color: #2d5641;
+.accent {
+  background-color: var(--bg-accent-color, #e3eae6);
+  color: var(--fg-accent-color, #4b8266);
 }
 
-.kit-badge--rejected {
-  background-color: #f5e3e3;
-  color: #8f3535;
+.user {
+  background-color: var(--bg-tertiary-color, #d9d1c7);
+  color: var(--fg-primary-color, #4a443c);
+  border: 1px solid var(--border-primary-color, #c7c0b6);
 }
 
-.kit-badge--active {
+.admin,
+.pro {
+  background-color: var(--fg-accent-color, #4b8266);
+  color: var(--fg-inverted-color, #f3efe9);
+}
+
+.pending,
+.warning {
+  background-color: var(--bg-warning-color, #fcf4dd);
+  color: var(--fg-warning-color, #b38f2b);
+}
+
+.approved,
+.success {
+  background-color: var(--bg-success-color, #e4eee6);
+  color: var(--fg-success-color, #4b8266);
+}
+
+.rejected,
+.danger {
+  background-color: var(--bg-error-color, #f5e3e3);
+  color: var(--fg-error-color, #c46d6d);
+}
+
+.info {
+  background-color: var(--bg-info-color, #e0e7ee);
+  color: var(--fg-info-color, #617a94);
+}
+
+.active {
   background-color: var(--bg-success-color, #e4eee6);
   color: #2d5641;
   border: 1px solid var(--border-success-color, #7dae94);
 }
 
-.kit-badge--cooling {
+.cooling {
   background-color: var(--bg-warning-color, #fcf4dd);
   color: #7a5e0b;
   border: 1px solid var(--border-warning-color, #dac288);
 }
 
-.kit-badge--inactive {
+.inactive {
   background-color: var(--bg-error-color, #f5e3e3);
   color: #8f3535;
   border: 1px solid var(--border-error-color, #d49898);
 }
 
-.kit-badge--never_activated {
+.never_activated {
   background-color: var(--bg-info-color, #e0e7ee);
   color: #3f556b;
   border: 1px solid var(--border-info-color, #95a9bd);

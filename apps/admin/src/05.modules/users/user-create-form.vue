@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import type { SubscriptionTier } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { KitBtn, KitError, KitFormGroup, KitInput, KitSelect } from '@injurka/insight-book-ui-kit'
+import {
+  KitAlert,
+  KitBtn,
+  KitCollapsible,
+  KitError,
+  KitFormGroup,
+  KitInput,
+  KitPageHeader,
+  KitPanel,
+  KitSelect,
+} from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
@@ -71,159 +81,121 @@ onMounted(() => loadTiers())
 </script>
 
 <template>
-  <div>
-    <h1 class="user-create-form__title">
-      <Icon icon="mdi:plus" class="user-create-form__title-icon" />
-      <span>Создать пользователя</span>
-    </h1>
-    <form class="user-create-form__card" @submit.prevent="handleSubmit">
-      <KitFormGroup>
-        <template #label>
-          Имя пользователя *
-        </template>
-        <KitInput v-model="form.username" placeholder="username" autocomplete="username" />
-      </KitFormGroup>
+  <div class="create-page">
+    <KitPageHeader
+      title="Создать пользователя"
+      icon="mdi:account-plus-outline"
+      back-label="Пользователи"
+      @back="router.push({ name: 'users' })"
+    />
 
-      <KitFormGroup>
-        <template #label>
-          Пароль *
-        </template>
-        <KitInput
-          v-model="form.password"
-          type="password"
-          placeholder="Минимум 6 символов"
-          autocomplete="new-password"
-        />
-      </KitFormGroup>
-
-      <KitFormGroup>
-        <template #label>
-          Email
-        </template>
-        <KitInput
-          v-model="form.email"
-          type="email"
-          placeholder="user@example.com"
-          autocomplete="email"
-        />
-      </KitFormGroup>
-
-      <KitFormGroup>
-        <template #label>
-          Роль
-        </template>
-        <KitSelect v-model="form.role" :options="roleOptions" />
-      </KitFormGroup>
-
-      <KitFormGroup>
-        <template #label>
-          Подписка
-        </template>
-        <KitSelect v-model="form.subscriptionTier" :options="tierOptions" />
-      </KitFormGroup>
-
-      <div class="user-create-form__limits-section">
-        <button
-          type="button"
-          class="user-create-form__limits-toggle"
-          @click="showCustomLimits = !showCustomLimits"
-        >
-          <Icon :icon="showCustomLimits ? 'mdi:chevron-down' : 'mdi:chevron-right'" />
-          <span>Настроить кастомные лимиты</span>
-          <span class="user-create-form__limits-hint">
-            ({{ formatTokens(form.tokenLimit) }} токенов, {{ form.bookLimit }} книг)
-          </span>
-        </button>
-
-        <div v-if="showCustomLimits" class="user-create-form__limits-fields">
+    <div class="body">
+      <KitPanel title="Данные аккаунта" icon="mdi:account-outline">
+        <form @submit.prevent="handleSubmit">
           <KitFormGroup>
             <template #label>
-              Кастомный лимит токенов
+              Имя пользователя *
             </template>
-            <KitInput v-model.number="form.tokenLimit" type="number" />
+            <KitInput v-model="form.username" placeholder="username" autocomplete="username" />
           </KitFormGroup>
+
           <KitFormGroup>
             <template #label>
-              Кастомный лимит книг
+              Пароль *
             </template>
-            <KitInput v-model.number="form.bookLimit" type="number" />
+            <KitInput
+              v-model="form.password"
+              type="password"
+              placeholder="Минимум 6 символов"
+              autocomplete="new-password"
+            />
           </KitFormGroup>
-        </div>
-      </div>
 
-      <KitBtn type="submit" variant="success" :disabled="loading">
-        <Icon v-if="!loading" icon="mdi:check" />
-        <span>{{ loading ? 'Создание...' : 'Создать' }}</span>
-      </KitBtn>
-      <KitError v-if="error" :message="error" />
-      <div v-if="success" class="user-create-form__success">
-        Пользователь создан! Перенаправление...
-      </div>
-    </form>
+          <KitFormGroup>
+            <template #label>
+              Email
+            </template>
+            <KitInput
+              v-model="form.email"
+              type="email"
+              placeholder="user@example.com"
+              autocomplete="email"
+            />
+          </KitFormGroup>
+
+          <div class="row">
+            <KitFormGroup>
+              <template #label>
+                Роль
+              </template>
+              <KitSelect v-model="form.role" :options="roleOptions" />
+            </KitFormGroup>
+
+            <KitFormGroup>
+              <template #label>
+                Подписка
+              </template>
+              <KitSelect v-model="form.subscriptionTier" :options="tierOptions" />
+            </KitFormGroup>
+          </div>
+
+          <KitCollapsible
+            v-model="showCustomLimits"
+            title="Настроить кастомные лимиты"
+            :hint="`${formatTokens(form.tokenLimit)} токенов · ${form.bookLimit} книг`"
+          >
+            <div class="row">
+              <KitFormGroup>
+                <template #label>
+                  Кастомный лимит токенов
+                </template>
+                <KitInput v-model.number="form.tokenLimit" type="number" />
+              </KitFormGroup>
+              <KitFormGroup>
+                <template #label>
+                  Кастомный лимит книг
+                </template>
+                <KitInput v-model.number="form.bookLimit" type="number" />
+              </KitFormGroup>
+            </div>
+          </KitCollapsible>
+
+          <KitError v-if="error" :message="error" class="alert" />
+          <KitAlert
+            v-if="success"
+            variant="success"
+            message="Пользователь создан! Перенаправление..."
+            class="alert"
+          />
+
+          <KitBtn type="submit" variant="success" :loading="loading">
+            <Icon v-if="!loading" icon="mdi:check" />
+            <span>{{ loading ? 'Создание...' : 'Создать' }}</span>
+          </KitBtn>
+        </form>
+      </KitPanel>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.user-create-form__title {
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--fg-primary-color, #4a443c);
-  margin-bottom: 24px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.user-create-form__title-icon {
-  color: var(--fg-accent-color, #4b8266);
-  font-size: 28px;
-}
-.user-create-form__card {
-  background: var(--bg-secondary-color, #e8e2d9);
-  border: 1px solid var(--border-secondary-color, #d9d1c7);
-  border-radius: 8px;
-  padding: 24px;
-  max-width: 500px;
-}
-.user-create-form__limits-section {
-  margin-bottom: 20px;
-  border: 1px solid var(--border-secondary-color, #d9d1c7);
-  border-radius: 6px;
-  background: var(--bg-primary-color, rgba(255, 255, 255, 0.4));
-  overflow: hidden;
-}
-.user-create-form__limits-toggle {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--fg-primary-color, #4a443c);
-  text-align: left;
-}
-.user-create-form__limits-toggle:hover {
-  background: var(--bg-hover-color, rgba(0, 0, 0, 0.04));
-}
-.user-create-form__limits-hint {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--fg-secondary-color, #8e867b);
-  font-weight: normal;
-}
-.user-create-form__limits-fields {
-  padding: 14px;
-  border-top: 1px solid var(--border-secondary-color, #d9d1c7);
+.create-page {
   display: flex;
   flex-direction: column;
+  gap: 20px;
+}
+
+.body {
+  max-width: 560px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.user-create-form__success {
-  color: var(--fg-success-color, #4b8266);
-  font-size: 14px;
-  margin-top: 12px;
+
+.alert {
+  margin-bottom: 14px;
 }
 </style>

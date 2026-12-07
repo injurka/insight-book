@@ -15,11 +15,10 @@ import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
-import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { useLibraryStore } from '~/05.modules/library'
 import { useReaderStore } from '~/05.modules/reader'
-import WordAnalysisRating from './word-analysis-rating.vue'
+import WordPopoverActionsMenu from './word-popover-actions-menu.vue'
 
 interface Props {
   hideDictionaryActions?: boolean
@@ -43,6 +42,7 @@ const {
 const toast = useToast()
 const { t } = useI18n()
 const reasonHost = useTemplateRef<HTMLElement>('reasonHost')
+const actionsMenu = useTemplateRef<InstanceType<typeof WordPopoverActionsMenu>>('actionsMenu')
 
 const parentDialogZIndex = inject<Ref<number> | undefined>('kit-dialog-z-index', undefined)
 const AiExamplesModal = lazyComponent(() => import('../modal/ai-examples-modal.vue'))
@@ -130,15 +130,6 @@ function getPosClass(pos: string) {
     return 'pos-pronoun'
 
   return 'pos-default'
-}
-function handleDetailedWithAi(toggle: () => void) {
-  if (networkStore.effectiveOffline) {
-    toast.warn(t('network.needOnline'))
-
-    return
-  }
-
-  toggle()
 }
 async function openSaveDialog() {
   if (shouldHideDictActions.value || isOpeningWordDialog.value)
@@ -242,15 +233,22 @@ function openFreeQuestion() {
 function closePopover(event?: MouseEvent) {
   const target = event?.target as HTMLElement | null
 
-  if (target?.closest('.kit-dialog') || target?.closest('.word-popover'))
+  if (target?.closest('.kit-dialog') || target?.closest('.word-popover') || target?.closest('.dropdown-menu'))
     return
 
   analysisStore.closePopover()
 }
 function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && analysisStore.wordPopover) {
-    analysisStore.closePopover()
+  if (e.key !== 'Escape' || !analysisStore.wordPopover)
+    return
+
+  if (actionsMenu.value?.closeOverlay()) {
+    e.preventDefault()
+
+    return
   }
+
+  analysisStore.closePopover()
 }
 
 provide('kit-dialog-z-index', popoverZIndex)
@@ -358,57 +356,14 @@ onUnmounted(() => {
                 :icon="isWordAudioPlaying ? 'mdi:stop' : 'mdi:volume-high'"
                 size="xs"
                 variant="text"
+                :aria-label="t('analysis.voice')"
                 :loading="isWordAudioLoading"
                 :class="{ 'pulse-animation': isWordAudioPlaying }"
                 @click.stop="playWordTTS"
               />
             </KitTooltip>
 
-            <KitDropdown placement="top" width="250px">
-              <template #activator="{ props: { isOpen, toggle } }">
-                <KitTooltip :text="t('analysis.detailedWithAi')" placement="bottom">
-                  <KitBtn
-                    icon="mdi:text-box-search-outline"
-                    size="xs"
-                    variant="text"
-                    :class="{ 'is-active-ai': isOpen }"
-                    @click.stop="handleDetailedWithAi(toggle)"
-                  />
-                </KitTooltip>
-              </template>
-
-              <div class="dropdown-menu-list">
-                <button class="dropdown-item" @click.stop="fetchAiExamples">
-                  <Icon icon="mdi:text-box-search-outline" /> {{ t('analysis.aiContextAndExamples') }}
-                </button>
-                <button class="dropdown-item" @click.stop="openFreeQuestion">
-                  <Icon icon="mdi:robot-outline" /> {{ t('dictionary.aiFreeQuestion') }}
-                </button>
-              </div>
-            </KitDropdown>
-
-            <KitTooltip v-if="authStore.user?.role === 'admin'" :text="t('analysis.regenerateWordAnalysis')" placement="bottom">
-              <KitBtn
-                icon="mdi:refresh"
-                size="xs"
-                variant="text"
-                :aria-label="t('analysis.regenerateWordAnalysis')"
-                :disabled="analysisStore.wordPopover.isLoading"
-                :loading="isRegeneratingWordAnalysis"
-                @click.stop="regenerateWordAnalysis"
-              />
-            </KitTooltip>
-
-            <WordAnalysisRating
-              v-if="authStore.user && !networkStore.effectiveOffline && analysisStore.wordPopover.aiData?.translation.trim() && analysisStore.wordPopover.analysisLanguages"
-              :key="JSON.stringify([authStore.user.id, analysisStore.wordPopover.word, analysisStore.wordPopover.analysisLanguages])"
-              :word="analysisStore.wordPopover.word"
-              :analysis="analysisStore.wordPopover.aiData"
-              :reason-host="reasonHost"
-              v-bind="analysisStore.wordPopover.analysisLanguages"
-            />
-
-            <KitTooltip v-if="!shouldHideDictActions && authStore.user && !networkStore.effectiveOffline" :text="dictionaryActionLabel" placement="bottom-end">
+            <KitTooltip v-if="!shouldHideDictActions && authStore.user && !networkStore.effectiveOffline" :text="dictionaryActionLabel" placement="bottom">
               <KitBtn
                 :icon="analysisStore.wordPopover.isSaved ? 'mdi:star' : 'mdi:star-outline'"
                 size="xs"
@@ -419,6 +374,18 @@ onUnmounted(() => {
                 @click.stop="openSaveDialog"
               />
             </KitTooltip>
+
+            <WordPopoverActionsMenu
+              ref="actionsMenu"
+              :popover="analysisStore.wordPopover"
+              :language="currentLanguage"
+              :reason-host="reasonHost"
+              :is-regenerating="isRegeneratingWordAnalysis"
+              @ai-examples="fetchAiExamples"
+              @free-question="openFreeQuestion"
+              @regenerate="regenerateWordAnalysis"
+              @close-popover="analysisStore.closePopover()"
+            />
           </div>
         </div>
         <div ref="reasonHost" />
@@ -594,6 +561,7 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   padding: 8px 12px;
   background-color: var(--bg-secondary-color);
   border-top: 1px solid var(--border-secondary-color);
@@ -633,17 +601,12 @@ onUnmounted(() => {
 
 .popover-actions {
   display: flex;
+  align-items: center;
   flex-shrink: 0;
   gap: 4px;
 
   :deep(.kit-btn-icon) {
     font-size: 1.2rem;
-  }
-
-  .is-active-ai {
-    :deep(.kit-btn-icon) {
-      color: var(--fg-accent-color) !important;
-    }
   }
 
   .is-saved-star {
@@ -701,49 +664,5 @@ onUnmounted(() => {
 .content-fade-leave-to {
   opacity: 0;
   transform: translateY(-4px);
-}
-
-.dropdown-menu-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border: none;
-  background: transparent;
-  color: var(--fg-primary-color);
-  font-size: 0.95rem;
-  font-family: inherit;
-  cursor: pointer;
-  border-radius: 6px;
-  transition:
-    background-color 0.2s,
-    color 0.2s;
-  text-align: left;
-  width: 100%;
-
-  &:hover:not(:disabled) {
-    background-color: var(--bg-hover-color);
-    color: var(--fg-accent-color);
-  }
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  svg {
-    font-size: 1.25rem;
-    color: var(--fg-secondary-color);
-  }
-
-  &:hover:not(:disabled) svg {
-    color: var(--fg-accent-color);
-  }
 }
 </style>

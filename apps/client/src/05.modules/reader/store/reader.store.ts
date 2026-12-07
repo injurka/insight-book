@@ -8,6 +8,7 @@ import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
 import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
 import { registerReaderAnalysisContext } from '~/01.shared/store/analysis/analysis-context'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { useNetworkStore } from '~/01.shared/store/network.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useToastStore } from '~/01.shared/store/toast.store'
 import { useLibraryStore } from '~/05.modules/library'
@@ -35,6 +36,7 @@ export const useReaderStore = defineStore('reader', () => {
   const tocOpen = ref(false)
 
   const targetPageNum = ref<number | null>(null)
+  const pendingAutoTranslatePageNum = ref<number | null>(null)
 
   const unregisterSessionCleanup = registerSessionCleanup(() => {
     currentPage.value = null
@@ -42,6 +44,7 @@ export const useReaderStore = defineStore('reader', () => {
     currentToc.value = []
     tocOpen.value = false
     targetPageNum.value = null
+    pendingAutoTranslatePageNum.value = null
   })
   onScopeDispose(unregisterSessionCleanup)
 
@@ -95,6 +98,7 @@ export const useReaderStore = defineStore('reader', () => {
       currentPage.value = null
       currentPageDictionary.value = {}
       targetPageNum.value = null
+      pendingAutoTranslatePageNum.value = null
       const highlightsStore = useHighlightsStore()
       highlightsStore.clear()
       tocBookId.value = null
@@ -103,6 +107,9 @@ export const useReaderStore = defineStore('reader', () => {
 
   watch(() => useGlobalSettingsStore().parallelViewMode, (mode) => {
     trackEvent('parallel_view_toggled', { mode })
+
+    if (mode !== 'none' && currentBook.value && currentPage.value)
+      void useAnalysisStore().hydratePageLocalTranslations(currentBook.value, currentPage.value)
   })
 
   watch(() => useGlobalSettingsStore().autoAnalyzePage, (isActive) => {
@@ -119,8 +126,16 @@ export const useReaderStore = defineStore('reader', () => {
         }, true)
       }
     }
-    else if (analysisStore.isAutoPageAnalysisActive) {
-      analysisStore.cancelPageAnalysis()
+    else {
+      if (autoAnalysisTimer) {
+        clearTimeout(autoAnalysisTimer)
+        autoAnalysisTimer = null
+      }
+
+      pendingAutoTranslatePageNum.value = null
+
+      if (analysisStore.isAutoPageAnalysisActive)
+        analysisStore.cancelPageAnalysis()
     }
   })
 
@@ -186,36 +201,52 @@ export const useReaderStore = defineStore('reader', () => {
     scheduleReadingProgress(bookId, pageNum)
   }
 
+  function shouldMarkPendingAutoTranslate(settingsStore: ReturnType<typeof useGlobalSettingsStore>, book: Book | null, pageNum: number | undefined): pageNum is number {
+    return settingsStore.autoAnalyzeSentences
+      && !!book
+      && book.language !== settingsStore.appLanguage
+      && pageNum != null
+      && !useNetworkStore().effectiveOffline
+  }
+
   function triggerAutoAnalysis(settingsStore: ReturnType<typeof useGlobalSettingsStore>, analysisStore: ReturnType<typeof useAnalysisStore>) {
     if (autoAnalysisTimer) {
       clearTimeout(autoAnalysisTimer)
       autoAnalysisTimer = null
     }
 
-    if (settingsStore.autoAnalyzePage && !analysisStore.isManualPageAnalysisActive) {
-      const scheduledBookId = currentBook.value?.id
-      const scheduledPageNum = currentPage.value?.pageNum
+    pendingAutoTranslatePageNum.value = null
 
-      autoAnalysisTimer = setTimeout(() => {
-        autoAnalysisTimer = null
+    if (!settingsStore.autoAnalyzePage || analysisStore.isManualPageAnalysisActive)
+      return
 
-        if (
-          !settingsStore.autoAnalyzePage
-          || analysisStore.isManualPageAnalysisActive
-          || currentBook.value?.id !== scheduledBookId
-          || currentPage.value?.pageNum !== scheduledPageNum
-        ) {
-          return
-        }
+    const scheduledBook = currentBook.value
+    const scheduledBookId = scheduledBook?.id
+    const scheduledPageNum = currentPage.value?.pageNum
 
-        analysisStore.analyzeWholePage({
-          sentences: settingsStore.autoAnalyzeSentences,
-          words: settingsStore.autoAnalyzeWords,
-          ttsSentences: settingsStore.autoAnalyzeTtsSentences,
-          ttsWords: settingsStore.autoAnalyzeTtsWords,
-        }, true)
-      }, 1000)
-    }
+    if (shouldMarkPendingAutoTranslate(settingsStore, scheduledBook, scheduledPageNum))
+      pendingAutoTranslatePageNum.value = scheduledPageNum
+
+    autoAnalysisTimer = setTimeout(() => {
+      autoAnalysisTimer = null
+      pendingAutoTranslatePageNum.value = null
+
+      if (
+        !settingsStore.autoAnalyzePage
+        || analysisStore.isManualPageAnalysisActive
+        || currentBook.value?.id !== scheduledBookId
+        || currentPage.value?.pageNum !== scheduledPageNum
+      ) {
+        return
+      }
+
+      analysisStore.analyzeWholePage({
+        sentences: settingsStore.autoAnalyzeSentences,
+        words: settingsStore.autoAnalyzeWords,
+        ttsSentences: settingsStore.autoAnalyzeTtsSentences,
+        ttsWords: settingsStore.autoAnalyzeTtsWords,
+      }, true)
+    }, 1000)
   }
 
   let activeMangaBlobUrl: string | null = null
@@ -265,6 +296,7 @@ export const useReaderStore = defineStore('reader', () => {
       autoAnalysisTimer = null
     }
 
+    pendingAutoTranslatePageNum.value = null
     analysisStore.cancelPageAnalysis()
     analysisStore.closePopover()
     analysisStore.closeSelectionTooltip()
@@ -307,8 +339,12 @@ export const useReaderStore = defineStore('reader', () => {
     // after the page content is already visible.
     void dictionaryPromise
 
-    if (currentBook.value)
+    if (currentBook.value) {
+      if (useGlobalSettingsStore().parallelViewMode !== 'none')
+        await analysisStore.hydratePageLocalTranslations(currentBook.value, page, pageController.signal)
+
       void analysisStore.prewarmPageAnalysis(currentBook.value, page)
+    }
 
     return page
   }
@@ -380,6 +416,11 @@ export const useReaderStore = defineStore('reader', () => {
   }
 
   onScopeDispose(() => {
+    if (autoAnalysisTimer)
+      clearTimeout(autoAnalysisTimer)
+
+    pendingAutoTranslatePageNum.value = null
+
     if (progressTimer)
       clearTimeout(progressTimer)
 
@@ -451,6 +492,7 @@ export const useReaderStore = defineStore('reader', () => {
     isParallelView,
     tocOpen,
     targetPageNum,
+    pendingAutoTranslatePageNum,
     displayPageNum,
     fetchToc,
     fetchPage,

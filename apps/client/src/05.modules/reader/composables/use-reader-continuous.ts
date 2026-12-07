@@ -3,6 +3,7 @@ import type { PagePayload } from '~/01.shared/types/models'
 import { nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { useNetworkStore } from '~/01.shared/store/network.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useReaderStore } from '../store/reader.store'
 
@@ -79,6 +80,7 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
   const readerStore = useReaderStore()
   const analysisStore = useAnalysisStore()
   const settingsStore = useGlobalSettingsStore()
+  const networkStore = useNetworkStore()
   const router = useRouter()
   const route = useRoute()
 
@@ -103,6 +105,8 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
       autoAnalysisTimer = null
     }
 
+    readerStore.pendingAutoTranslatePageNum = null
+
     if (!settingsStore.autoAnalyzePage || analysisStore.isManualPageAnalysisActive)
       return
 
@@ -111,8 +115,12 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
     if (!book || book.language === settingsStore.appLanguage)
       return
 
+    if (settingsStore.autoAnalyzeSentences && !networkStore.effectiveOffline)
+      readerStore.pendingAutoTranslatePageNum = page.pageNum
+
     autoAnalysisTimer = setTimeout(() => {
       autoAnalysisTimer = null
+      readerStore.pendingAutoTranslatePageNum = null
 
       if (
         !settingsStore.autoAnalyzePage
@@ -429,8 +437,19 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
     if (autoAnalysisTimer) {
       clearTimeout(autoAnalysisTimer)
       autoAnalysisTimer = null
+      readerStore.pendingAutoTranslatePageNum = null
     }
   }
+
+  watch(() => settingsStore.parallelViewMode, (mode) => {
+    if (mode === 'none' || !readerStore.currentBook)
+      return
+
+    const book = readerStore.currentBook
+
+    for (const page of continuousPages.value)
+      void analysisStore.hydratePageLocalTranslations(book, page)
+  })
 
   watch(continuousPages, async () => {
     await nextTick()

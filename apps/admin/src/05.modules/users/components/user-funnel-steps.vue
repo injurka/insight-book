@@ -24,13 +24,13 @@ const completedCount = computed(() => props.steps.filter(s => s.completed).lengt
         v-for="step in steps"
         :key="step.key"
         class="step"
-        :class="{ 'step--done': step.completed }"
+        :class="{ done: step.completed }"
       >
         <Icon
           :icon="step.completed ? 'mdi:check-circle' : 'mdi:circle-outline'"
-          class="step__icon"
+          class="icon"
         />
-        <span class="step__label">{{ step.label }}</span>
+        <span>{{ step.label }}</span>
       </li>
     </ol>
   </KitPanel>
@@ -59,14 +59,14 @@ const completedCount = computed(() => props.steps.filter(s => s.completed).lengt
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.step--done {
+.step.done {
   background: var(--bg-success-color, #e4eee6);
   border-color: var(--border-success-color, #7dae94);
   color: #2d5641;
   font-weight: 600;
 }
 
-.step__icon {
+.icon {
   font-size: 17px;
   flex-shrink: 0;
 }

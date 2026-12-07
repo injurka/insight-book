@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import { KitBtn, KitFormGroup, KitInput } from '@injurka/insight-book-ui-kit'
+import { KitBtn, KitError, KitFormGroup, KitInput } from '@injurka/insight-book-ui-kit'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '~/01.shared/store/auth.store'
@@ -34,11 +34,11 @@ async function handleSubmit() {
 
 <template>
   <form class="login-form" @submit.prevent="handleSubmit">
-    <h1 class="login-form__title">
-      <Icon icon="mdi:bookshelf" class="login-form__icon" />
+    <h1 class="title">
+      <Icon icon="mdi:bookshelf" class="icon" />
       <span>InsightBook Admin</span>
     </h1>
-    <p class="login-form__subtitle">
+    <p class="subtitle">
       Вход для администраторов
     </p>
 
@@ -67,16 +67,15 @@ async function handleSubmit() {
     <KitBtn
       type="submit"
       variant="primary"
-      :disabled="loading"
-      style="width:100%; padding:12px"
+      size="lg"
+      block
+      :loading="loading"
     >
       <Icon v-if="!loading" icon="mdi:login" />
       <span>{{ loading ? 'Вход...' : 'Войти' }}</span>
     </KitBtn>
 
-    <div v-if="error" class="login-form__error">
-      {{ error }}
-    </div>
+    <KitError v-if="error" :message="error" class="error" />
   </form>
 </template>
 
@@ -89,7 +88,7 @@ async function handleSubmit() {
   width: 400px;
   max-width: 90vw;
 }
-.login-form__title {
+.title {
   font-size: 24px;
   font-weight: 700;
   text-align: center;
@@ -100,20 +99,17 @@ async function handleSubmit() {
   justify-content: center;
   gap: 10px;
 }
-.login-form__icon {
+.icon {
   font-size: 32px;
   color: var(--fg-accent-color, #4b8266);
 }
-.login-form__subtitle {
+.subtitle {
   text-align: center;
   color: var(--fg-secondary-color, #8e867b);
   font-size: 14px;
   margin: 0 0 24px;
 }
-.login-form__error {
-  color: var(--fg-error-color, #c46d6d);
-  font-size: 14px;
-  margin-top: 12px;
-  text-align: center;
+.error {
+  margin-top: 14px;
 }
 </style>

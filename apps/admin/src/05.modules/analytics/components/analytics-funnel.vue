@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { FunnelStepMetric } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { KitPanel } from '@injurka/insight-book-ui-kit'
 
 interface Props {
   steps: FunnelStepMetric[]
@@ -13,133 +14,85 @@ withDefaults(defineProps<Props>(), {
 </script>
 
 <template>
-  <section class="funnel-card" :class="{ 'funnel-card--compact': compact }">
-    <div class="funnel-card__header">
-      <div class="funnel-card__title-wrap">
-        <Icon icon="mdi:filter-variant" class="funnel-card__title-icon" />
-        <div>
-          <h2 class="funnel-card__title">
-            Воронка активации
-          </h2>
-          <p v-if="!compact" class="funnel-card__subtitle">
-            Путь пользователя от регистрации до регулярного возвращения
-          </p>
-        </div>
-      </div>
+  <KitPanel
+    title="Воронка активации"
+    :subtitle="compact ? undefined : 'Путь пользователя от регистрации до регулярного возвращения'"
+    icon="mdi:filter-variant"
+    :class="{ compact }"
+  >
+    <template v-if="$slots['header-action']" #actions>
       <slot name="header-action" />
-    </div>
+    </template>
 
-    <div class="funnel-list">
+    <div class="list">
       <div
         v-for="(step, idx) in steps"
         :key="step.key"
-        class="funnel-step"
+        class="step"
         :title="step.description"
       >
-        <div class="funnel-step__meta">
-          <div class="funnel-step__left">
-            <span class="funnel-step__index">{{ idx + 1 }}</span>
-            <div class="funnel-step__texts">
-              <span class="funnel-step__label">{{ step.label }}</span>
-              <span v-if="!compact" class="funnel-step__desc">{{ step.description }}</span>
+        <div class="step-meta">
+          <div class="step-left">
+            <span class="step-index">{{ idx + 1 }}</span>
+            <div class="step-texts">
+              <span class="step-label">{{ step.label }}</span>
+              <span v-if="!compact" class="step-desc">{{ step.description }}</span>
             </div>
           </div>
 
-          <div class="funnel-step__right">
-            <span v-if="idx > 0" class="funnel-step__conv" title="Конверсия с предыдущего шага">
-              <Icon icon="mdi:arrow-right-thin" class="funnel-step__conv-icon" />
+          <div class="step-right">
+            <span v-if="idx > 0" class="step-conv" title="Конверсия с предыдущего шага">
+              <Icon icon="mdi:arrow-right-thin" class="conv-icon" />
               {{ step.conversionFromPrev }}%
             </span>
-            <span class="funnel-step__count">{{ step.count }}</span>
-            <span class="funnel-step__pct">{{ step.percentOfTotal }}%</span>
+            <span class="step-count">{{ step.count }}</span>
+            <span class="step-pct">{{ step.percentOfTotal }}%</span>
           </div>
         </div>
 
-        <div class="funnel-step__track">
+        <div class="track">
           <div
-            class="funnel-step__fill"
+            class="fill"
             :style="{ width: `${Math.max(step.percentOfTotal, step.count > 0 ? 3 : 0)}%` }"
           />
         </div>
       </div>
     </div>
-  </section>
+  </KitPanel>
 </template>
 
 <style scoped>
-.funnel-card {
-  background: var(--bg-secondary-color, #e8e2d9);
-  border: 1px solid var(--border-secondary-color, #d9d1c7);
-  border-radius: 10px;
-  padding: 20px 22px;
-}
-
-.funnel-card__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.funnel-card__title-wrap {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.funnel-card__title-icon {
-  font-size: 22px;
-  color: var(--fg-accent-color, #4b8266);
-  margin-top: 1px;
-  flex-shrink: 0;
-}
-
-.funnel-card__title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--fg-primary-color, #4a443c);
-  margin: 0;
-  line-height: 1.3;
-}
-
-.funnel-card__subtitle {
-  font-size: 12px;
-  color: var(--fg-secondary-color, #8e867b);
-  margin: 3px 0 0;
-}
-
-.funnel-list {
+.list {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-.funnel-card--compact .funnel-list {
+.compact .list {
   gap: 10px;
 }
 
-.funnel-step {
+.step {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.funnel-step__meta {
+.step-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.funnel-step__left {
+.step-left {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.funnel-step__index {
+.step-index {
   width: 22px;
   height: 22px;
   border-radius: 6px;
@@ -154,20 +107,20 @@ withDefaults(defineProps<Props>(), {
   flex-shrink: 0;
 }
 
-.funnel-step__texts {
+.step-texts {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.funnel-step__label {
+.step-label {
   font-size: 14px;
   font-weight: 600;
   color: var(--fg-primary-color, #4a443c);
   line-height: 1.25;
 }
 
-.funnel-step__desc {
+.step-desc {
   font-size: 12px;
   color: var(--fg-secondary-color, #8e867b);
   white-space: nowrap;
@@ -175,14 +128,14 @@ withDefaults(defineProps<Props>(), {
   text-overflow: ellipsis;
 }
 
-.funnel-step__right {
+.step-right {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
 }
 
-.funnel-step__conv {
+.step-conv {
   display: inline-flex;
   align-items: center;
   gap: 1px;
@@ -195,11 +148,11 @@ withDefaults(defineProps<Props>(), {
   padding: 2px 8px 2px 5px;
 }
 
-.funnel-step__conv-icon {
+.conv-icon {
   font-size: 14px;
 }
 
-.funnel-step__count {
+.step-count {
   font-size: 15px;
   font-weight: 700;
   color: var(--fg-primary-color, #4a443c);
@@ -207,7 +160,7 @@ withDefaults(defineProps<Props>(), {
   text-align: right;
 }
 
-.funnel-step__pct {
+.step-pct {
   font-size: 12px;
   font-weight: 600;
   color: var(--fg-accent-color, #4b8266);
@@ -215,7 +168,7 @@ withDefaults(defineProps<Props>(), {
   text-align: right;
 }
 
-.funnel-step__track {
+.track {
   height: 10px;
   border-radius: 999px;
   background: var(--bg-primary-color, #f3efe9);
@@ -223,7 +176,7 @@ withDefaults(defineProps<Props>(), {
   overflow: hidden;
 }
 
-.funnel-step__fill {
+.fill {
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, #4b8266 0%, #6ea588 100%);

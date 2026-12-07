@@ -323,6 +323,12 @@ describe('useReaderContent - applyTranslations (right pane, split mode)', () => 
     expect(isPageTranslating.value).toBe(true)
     analysis.taskQueue[1].status = 'error'
     expect(isPageTranslating.value).toBe(false)
+
+    const reader = useReaderStore()
+    reader.pendingAutoTranslatePageNum = 1
+    expect(isPageTranslating.value).toBe(true)
+    reader.pendingAutoTranslatePageNum = 2
+    expect(isPageTranslating.value).toBe(false)
   })
 
   it('returns empty content when not in parallel (split) view', () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AdminEventsOverview } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { KitBtn, KitPanel } from '@injurka/insight-book-ui-kit'
+import { KitBtn, KitEmpty, KitPanel } from '@injurka/insight-book-ui-kit'
 import { computed, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { EVENT_CATEGORY_META } from '~/03.domain/user'
@@ -44,45 +44,50 @@ async function handleCleanup() {
 </script>
 
 <template>
-  <div class="eb-layout">
+  <div class="layout">
     <KitPanel title="Категории событий" icon="mdi:shape-outline">
       <template #meta>
         {{ overview.totalPeriodEvents.toLocaleString('ru-RU') }} соб. · {{ overview.activeEventUsersPeriod }} юз. за {{ overview.periodDays }} дн.
       </template>
 
-      <div class="eb-categories">
+      <div class="categories">
         <div
           v-for="cat in overview.byCategory"
           :key="cat.category"
-          class="eb-cat"
+          class="category"
         >
-          <div class="eb-cat__top">
+          <div class="category-top">
             <span
-              class="eb-cat__icon"
+              class="category-icon"
               :style="{ backgroundColor: EVENT_CATEGORY_META[cat.category].bgColor, color: EVENT_CATEGORY_META[cat.category].color }"
             >
               <Icon :icon="EVENT_CATEGORY_META[cat.category].icon" />
             </span>
-            <span class="eb-cat__label">{{ cat.label }}</span>
+            <span class="category-label">{{ cat.label }}</span>
           </div>
-          <div class="eb-cat__nums">
-            <span class="eb-cat__count">{{ cat.totalCount.toLocaleString('ru-RU') }}</span>
-            <span class="eb-cat__users">{{ cat.uniqueUsers }} юз.</span>
+          <div class="category-nums">
+            <span class="category-count">{{ cat.totalCount.toLocaleString('ru-RU') }}</span>
+            <span class="category-users">{{ cat.uniqueUsers }} юз.</span>
           </div>
         </div>
       </div>
 
-      <div class="eb-storage">
-        <div class="eb-storage__info">
-          <Icon icon="mdi:database-clock-outline" class="eb-storage__icon" />
+      <div class="storage">
+        <div class="storage-info">
+          <Icon icon="mdi:database-clock-outline" class="storage-icon" />
           <span>
             В таблице <code>user_events</code>: <strong>{{ overview.totalStoredEvents.toLocaleString('ru-RU') }}</strong> записей · автоочистка старше {{ overview.retentionDays }} дн.
           </span>
         </div>
-        <div class="eb-storage__actions">
-          <span v-if="cleanupMessage" class="eb-storage__msg">{{ cleanupMessage }}</span>
-          <KitBtn variant="outline" :disabled="cleaning" @click="handleCleanup">
-            <Icon icon="mdi:broom" />
+        <div class="storage-actions">
+          <span v-if="cleanupMessage" class="storage-msg">{{ cleanupMessage }}</span>
+          <KitBtn
+            variant="outline"
+            size="sm"
+            :loading="cleaning"
+            @click="handleCleanup"
+          >
+            <Icon v-if="!cleaning" icon="mdi:broom" />
             <span>{{ cleaning ? 'Очистка...' : 'Очистить старые' }}</span>
           </KitBtn>
         </div>
@@ -94,29 +99,29 @@ async function handleCleanup() {
         Кликните по строке для фильтрации ленты
       </template>
 
-      <ul v-if="overview.topEvents.length" class="eb-list">
+      <ul v-if="overview.topEvents.length" class="list">
         <li
           v-for="item in overview.topEvents"
           :key="item.event"
-          class="eb-row"
+          class="row"
           @click="emit('selectEvent', item.event)"
         >
-          <div class="eb-row__top">
-            <span class="eb-row__title">
+          <div class="row-top">
+            <span class="row-title">
               <Icon
                 :icon="EVENT_CATEGORY_META[item.category].icon"
                 :style="{ color: EVENT_CATEGORY_META[item.category].color }"
               />
               <span>{{ item.label }}</span>
-              <code class="eb-row__code">{{ item.event }}</code>
+              <code class="row-code">{{ item.event }}</code>
             </span>
-            <span class="eb-row__stats">
+            <span class="row-stats">
               <strong>{{ item.totalCount.toLocaleString('ru-RU') }}</strong> раз · {{ item.uniqueUsers }} юз. ({{ item.percentOfUsers }}%)
             </span>
           </div>
-          <div class="eb-row__bar">
+          <div class="bar">
             <div
-              class="eb-row__bar-fill"
+              class="bar-fill"
               :style="{
                 width: `${Math.max(3, Math.round((item.totalCount / maxCount) * 100))}%`,
                 backgroundColor: EVENT_CATEGORY_META[item.category].color,
@@ -125,27 +130,31 @@ async function handleCleanup() {
           </div>
         </li>
       </ul>
-      <p v-else class="eb-empty">
-        Событий за выбранный период пока не зафиксировано — они начнут поступать батчами по мере действий пользователей
-      </p>
+      <KitEmpty
+        v-else
+        compact
+        icon="mdi:lightning-bolt-outline"
+        title="Событий за выбранный период пока не зафиксировано"
+        description="Они начнут поступать батчами по мере действий пользователей"
+      />
     </KitPanel>
   </div>
 </template>
 
 <style scoped>
-.eb-layout {
+.layout {
   display: flex;
   flex-direction: column;
   gap: 18px;
 }
 
-.eb-categories {
+.categories {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   gap: 12px;
 }
 
-.eb-cat {
+.category {
   background: var(--bg-primary-color, #f3efe9);
   border: 1px solid var(--border-secondary-color, #d9d1c7);
   border-radius: 8px;
@@ -155,13 +164,13 @@ async function handleCleanup() {
   gap: 8px;
 }
 
-.eb-cat__top {
+.category-top {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.eb-cat__icon {
+.category-icon {
   width: 28px;
   height: 28px;
   border-radius: 7px;
@@ -172,31 +181,31 @@ async function handleCleanup() {
   flex-shrink: 0;
 }
 
-.eb-cat__label {
+.category-label {
   font-size: 13px;
   font-weight: 600;
   color: var(--fg-primary-color, #4a443c);
 }
 
-.eb-cat__nums {
+.category-nums {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
 }
 
-.eb-cat__count {
+.category-count {
   font-size: 22px;
   font-weight: 700;
   color: var(--fg-primary-color, #4a443c);
 }
 
-.eb-cat__users {
+.category-users {
   font-size: 12px;
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.eb-storage {
+.storage {
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid var(--border-secondary-color, #d9d1c7);
@@ -207,7 +216,7 @@ async function handleCleanup() {
   flex-wrap: wrap;
 }
 
-.eb-storage__info {
+.storage-info {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -215,35 +224,35 @@ async function handleCleanup() {
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.eb-storage__info strong {
+.storage-info strong {
   color: var(--fg-primary-color, #4a443c);
 }
 
-.eb-storage__info code {
+.storage-info code {
   font-size: 11.5px;
   background: var(--bg-primary-color, #f3efe9);
   padding: 1px 5px;
   border-radius: 4px;
 }
 
-.eb-storage__icon {
+.storage-icon {
   font-size: 17px;
   color: var(--fg-accent-color, #4b8266);
 }
 
-.eb-storage__actions {
+.storage-actions {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
-.eb-storage__msg {
+.storage-msg {
   font-size: 12px;
   font-weight: 600;
   color: var(--fg-accent-color, #4b8266);
 }
 
-.eb-list {
+.list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -252,7 +261,7 @@ async function handleCleanup() {
   gap: 10px;
 }
 
-.eb-row {
+.row {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -262,11 +271,11 @@ async function handleCleanup() {
   transition: background 0.15s;
 }
 
-.eb-row:hover {
+.row:hover {
   background: var(--bg-overlay-primary-color, rgba(142, 134, 123, 0.12));
 }
 
-.eb-row__top {
+.row-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -274,7 +283,7 @@ async function handleCleanup() {
   flex-wrap: wrap;
 }
 
-.eb-row__title {
+.row-title {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -283,7 +292,7 @@ async function handleCleanup() {
   color: var(--fg-primary-color, #4a443c);
 }
 
-.eb-row__code {
+.row-code {
   font-size: 11px;
   font-weight: 400;
   color: var(--fg-secondary-color, #8e867b);
@@ -292,32 +301,25 @@ async function handleCleanup() {
   border-radius: 4px;
 }
 
-.eb-row__stats {
+.row-stats {
   font-size: 12.5px;
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.eb-row__stats strong {
+.row-stats strong {
   color: var(--fg-primary-color, #4a443c);
 }
 
-.eb-row__bar {
+.bar {
   height: 6px;
   border-radius: 999px;
   background: var(--bg-primary-color, #f3efe9);
   overflow: hidden;
 }
 
-.eb-row__bar-fill {
+.bar-fill {
   height: 100%;
   border-radius: 999px;
   transition: width 0.3s ease;
-}
-
-.eb-empty {
-  margin: 0;
-  padding: 16px 0;
-  font-size: 13px;
-  color: var(--fg-secondary-color, #8e867b);
 }
 </style>

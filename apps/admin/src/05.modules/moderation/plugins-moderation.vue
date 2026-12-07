@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import type { PendingPlugin } from '~/03.domain/plugin'
 import { Icon } from '@iconify/vue'
-import { KitBtn, KitError, KitSkeleton } from '@injurka/insight-book-ui-kit'
+import {
+  KitAlert,
+  KitBadge,
+  KitBtn,
+  KitEmpty,
+  KitError,
+  KitPageHeader,
+  KitSkeleton,
+  KitTable,
+} from '@injurka/insight-book-ui-kit'
 import { onMounted, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 
@@ -60,25 +69,32 @@ onMounted(() => load())
 </script>
 
 <template>
-  <div>
-    <div class="moderation__header">
-      <h1 class="moderation__title">
-        <Icon icon="mdi:puzzle" class="moderation__title-icon" />
-        <span>Плагины на модерацию</span>
-      </h1>
-
-      <RouterLink to="/plugins" class="moderation__catalog-link">
-        <Icon icon="mdi:puzzle-outline" />
-        <span>Каталог плагинов</span>
-      </RouterLink>
-    </div>
+  <div class="moderation">
+    <KitPageHeader
+      title="Плагины на модерацию"
+      icon="mdi:puzzle"
+      :count="loading ? undefined : plugins.length"
+    >
+      <template #actions>
+        <RouterLink to="/plugins" class="nav-link">
+          <KitBtn variant="subtle" size="sm">
+            <Icon icon="mdi:puzzle-outline" />
+            <span>Каталог плагинов</span>
+          </KitBtn>
+        </RouterLink>
+      </template>
+    </KitPageHeader>
 
     <KitError v-if="error" :message="error" />
-    <div v-if="actionMsg" class="moderation__success">
-      {{ actionMsg }}
-    </div>
+    <KitAlert
+      v-if="actionMsg"
+      variant="success"
+      :message="actionMsg"
+      closable
+      @close="actionMsg = ''"
+    />
 
-    <table v-if="loading || plugins.length" class="moderation__table">
+    <KitTable v-if="loading || plugins.length" aria-label="Плагины на модерации" :busy="loading">
       <thead>
         <tr>
           <th>ID</th>
@@ -87,90 +103,91 @@ onMounted(() => load())
           <th>Автор</th>
           <th>Описание</th>
           <th>Дата</th>
-          <th style="width: 140px; text-align: right;">
+          <th class="th-actions">
             Действия
           </th>
         </tr>
       </thead>
       <tbody v-if="loading">
         <tr v-for="i in 5" :key="i">
+          <td><KitSkeleton width="80px" height="16px" /></td>
+          <td><KitSkeleton width="140px" height="16px" /></td>
+          <td><KitSkeleton width="45px" height="16px" /></td>
+          <td><KitSkeleton width="90px" height="16px" /></td>
+          <td><KitSkeleton width="160px" height="16px" /></td>
+          <td><KitSkeleton width="75px" height="16px" /></td>
           <td>
-            <KitSkeleton width="80px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="140px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="45px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="90px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="160px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="75px" height="16px" />
-          </td>
-          <td>
-            <div class="moderation__actions">
-              <KitSkeleton width="24px" height="24px" border-radius="4px" />
-              <KitSkeleton width="24px" height="24px" border-radius="4px" />
-              <KitSkeleton width="24px" height="24px" border-radius="4px" />
+            <div class="actions">
+              <KitSkeleton width="30px" height="30px" border-radius="6px" />
+              <KitSkeleton width="30px" height="30px" border-radius="6px" />
+              <KitSkeleton width="30px" height="30px" border-radius="6px" />
             </div>
           </td>
         </tr>
       </tbody>
       <tbody v-else>
         <tr v-for="p in plugins" :key="`${p.id}:${p.version}`">
-          <td class="moderation__mono">
+          <td class="mono">
             {{ p.id }}
           </td>
-          <td class="moderation__bold">
+          <td class="bold">
             {{ p.name }}
           </td>
-          <td>{{ p.version }}</td>
-          <td class="moderation__muted">
+          <td>
+            <KitBadge variant="mono" size="sm">
+              v{{ p.version }}
+            </KitBadge>
+          </td>
+          <td class="muted">
             {{ p.author || '—' }}
           </td>
-          <td class="moderation__muted moderation__desc">
+          <td class="muted desc">
             {{ p.description || '—' }}
           </td>
-          <td class="moderation__muted moderation__small">
+          <td class="muted small">
             {{ new Date(p.createdAt).toLocaleDateString('ru-RU') }}
           </td>
           <td>
-            <div class="moderation__actions">
-              <a
+            <div class="actions">
+              <KitBtn
                 v-if="p.sourceUrl"
+                variant="ghost"
+                size="sm"
+                icon
                 :href="p.sourceUrl"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="moderation__link-btn"
                 title="Исходный код плагина"
+                aria-label="Исходный код плагина"
               >
                 <Icon icon="mdi:code-tags" />
-              </a>
+              </KitBtn>
               <KitBtn
                 variant="ghost"
-                style="padding: 4px 6px; font-size: 12px"
+                size="sm"
+                icon
                 title="Скачать плагин (zip)"
+                aria-label="Скачать плагин (zip)"
                 @click="handleDownload(p)"
               >
                 <Icon icon="mdi:download" />
               </KitBtn>
               <KitBtn
                 variant="ghost-success"
-                style="padding: 4px 6px; font-size: 12px"
+                size="sm"
+                icon
                 title="Одобрить"
+                aria-label="Одобрить"
                 @click="handleAction(p.id, p.version, 'approved')"
               >
                 <Icon icon="mdi:thumb-up" />
               </KitBtn>
               <KitBtn
                 variant="ghost-danger"
-                style="padding: 4px 6px; font-size: 12px"
+                size="sm"
+                icon
                 title="Отклонить"
+                aria-label="Отклонить"
                 @click="handleAction(p.id, p.version, 'rejected')"
               >
                 <Icon icon="mdi:thumb-down" />
@@ -179,147 +196,67 @@ onMounted(() => load())
           </td>
         </tr>
       </tbody>
-    </table>
+    </KitTable>
 
-    <div v-if="!loading && !plugins.length && !error" class="moderation__empty">
-      <p>Нет плагинов на модерации</p>
-      <RouterLink to="/plugins" class="moderation__empty-link">
-        Перейти в каталог плагинов
+    <KitEmpty
+      v-if="!loading && !plugins.length && !error"
+      icon="mdi:puzzle-outline"
+      title="Нет плагинов на модерации"
+    >
+      <RouterLink to="/plugins" class="nav-link">
+        <KitBtn variant="outline" size="sm">
+          Перейти в каталог плагинов
+        </KitBtn>
       </RouterLink>
-    </div>
+    </KitEmpty>
   </div>
 </template>
 
 <style scoped>
-.moderation__header {
+.moderation {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 24px;
+  flex-direction: column;
+  gap: 18px;
 }
 
-.moderation__title {
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--fg-primary-color, #4a443c);
-  margin-bottom: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.moderation__title-icon {
-  color: var(--fg-accent-color, #4b8266);
-  font-size: 28px;
-}
-.moderation__catalog-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--fg-accent-color, #4b8266);
-  background: var(--bg-secondary-color, #e8e2d9);
-  border: 1px solid var(--border-secondary-color, #d9d1c7);
-  padding: 6px 12px;
-  border-radius: 6px;
-  text-decoration: none;
-  transition:
-    background-color 0.15s,
-    border-color 0.15s;
-}
-.moderation__catalog-link:hover {
-  background: var(--bg-tertiary-color, #d9d1c7);
-  border-color: var(--border-primary-color, #c7c0b6);
-}
-.moderation__empty-link {
-  display: inline-block;
-  margin-top: 12px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--fg-accent-color, #4b8266);
+.nav-link {
   text-decoration: none;
 }
-.moderation__empty-link:hover {
-  text-decoration: underline;
+
+.th-actions {
+  width: 150px;
+  text-align: right;
 }
-.moderation__success {
-  color: var(--fg-success-color, #4b8266);
-  font-size: 14px;
-  margin-top: 8px;
-  margin-bottom: 12px;
-}
-.moderation__table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.moderation__table th {
-  text-align: left;
-  padding: 10px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fg-secondary-color, #8e867b);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  border-bottom: 1px solid var(--border-primary-color, #c7c0b6);
-}
-.moderation__table td {
-  padding: 10px 12px;
-  font-size: 14px;
-  border-bottom: 1px solid var(--border-secondary-color, #d9d1c7);
-  vertical-align: middle;
-}
-.moderation__table tr:hover td {
-  background: var(--bg-overlay-primary-color, rgba(142, 134, 123, 0.1));
-}
-.moderation__bold {
+
+.bold {
   font-weight: 500;
 }
-.moderation__muted {
+
+.muted {
   color: var(--fg-secondary-color, #8e867b);
 }
-.moderation__small {
+
+.small {
   font-size: 13px;
 }
-.moderation__mono {
+
+.mono {
   font-family: monospace;
   font-size: 13px;
 }
-.moderation__desc {
+
+.desc {
   font-size: 13px;
   max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.moderation__actions {
+
+.actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
-}
-.moderation__link-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px 6px;
-  font-size: 16px;
-  color: var(--fg-secondary-color, #8e867b);
-  border-radius: 4px;
-  text-decoration: none;
-  transition:
-    color 0.15s,
-    background-color 0.15s;
-}
-.moderation__link-btn:hover {
-  color: var(--fg-accent-color, #4b8266);
-  background: var(--bg-overlay-primary-color, rgba(142, 134, 123, 0.1));
-}
-.moderation__empty {
-  color: var(--fg-secondary-color, #8e867b);
-  text-align: center;
-  padding: 40px;
-}
-.moderation__skeleton {
-  padding: 0;
+  gap: 4px;
 }
 </style>

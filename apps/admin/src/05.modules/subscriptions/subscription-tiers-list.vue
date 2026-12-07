@@ -1,11 +1,21 @@
 <script setup lang="ts">
 import type { SubscriptionTier } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { KitBadge, KitBtn, KitError, KitSkeleton } from '@injurka/insight-book-ui-kit'
+import {
+  KitBadge,
+  KitBtn,
+  KitEmpty,
+  KitError,
+  KitPageHeader,
+  KitSkeleton,
+  KitTable,
+} from '@injurka/insight-book-ui-kit'
 import { onMounted, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
+import { useConfirm } from '~/01.shared/composables/use-confirm'
 
 const { admin } = useRepos()
+const { confirm } = useConfirm()
 
 const tiers = ref<SubscriptionTier[]>([])
 const loading = ref(true)
@@ -25,7 +35,14 @@ async function load() {
 }
 
 async function handleDelete(tier: SubscriptionTier) {
-  if (!confirm(`Удалить тариф "${tier.nameRu || tier.id}"?`))
+  const accepted = await confirm({
+    title: 'Удаление тарифа',
+    message: `Удалить тариф «${tier.nameRu || tier.id}»?`,
+    confirmLabel: 'Удалить',
+    variant: 'danger',
+  })
+
+  if (!accepted)
     return
 
   try {
@@ -45,23 +62,25 @@ onMounted(() => load())
 </script>
 
 <template>
-  <div>
-    <div class="subscription-tiers-list__header">
-      <h1 class="subscription-tiers-list__title">
-        <Icon icon="mdi:card-account-details" class="subscription-tiers-list__title-icon" />
-        <span>Подписки</span>
-      </h1>
-      <RouterLink to="/subscriptions/create" class="subscription-tiers-list__create-link">
-        <KitBtn variant="primary">
-          <Icon icon="mdi:plus" />
-          <span>Создать тариф</span>
-        </KitBtn>
-      </RouterLink>
-    </div>
+  <div class="subscription-tiers-list">
+    <KitPageHeader
+      title="Подписки"
+      icon="mdi:card-account-details"
+      :count="loading ? undefined : tiers.length"
+    >
+      <template #actions>
+        <RouterLink to="/subscriptions/create" class="create-link">
+          <KitBtn variant="primary">
+            <Icon icon="mdi:plus" />
+            <span>Создать тариф</span>
+          </KitBtn>
+        </RouterLink>
+      </template>
+    </KitPageHeader>
 
     <KitError v-if="error" :message="error" />
 
-    <table v-if="loading || tiers.length" class="subscription-tiers-list__table">
+    <KitTable v-if="loading || tiers.length" aria-label="Тарифы подписок" :busy="loading">
       <thead>
         <tr>
           <th>#</th>
@@ -69,74 +88,68 @@ onMounted(() => load())
           <th>Цена</th>
           <th>Лимиты (день)</th>
           <th>Популярный</th>
-          <th style="width: 100px; text-align: right;">
+          <th class="th-actions">
             Действия
           </th>
         </tr>
       </thead>
       <tbody v-if="loading">
-        <tr v-for="i in 4" :key="i" class="subscription-tiers-list__skeleton-row">
+        <tr v-for="i in 4" :key="i">
+          <td><KitSkeleton width="24px" height="16px" /></td>
+          <td><KitSkeleton width="200px" height="16px" /></td>
+          <td><KitSkeleton width="60px" height="16px" /></td>
+          <td><KitSkeleton width="160px" height="16px" /></td>
+          <td><KitSkeleton width="56px" height="20px" border-radius="6px" /></td>
           <td>
-            <KitSkeleton width="24px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="200px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="60px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="160px" height="16px" />
-          </td>
-          <td>
-            <KitSkeleton width="40px" height="20px" border-radius="10px" />
-          </td>
-          <td>
-            <div class="subscription-tiers-list__actions">
-              <KitSkeleton width="24px" height="24px" border-radius="4px" />
-              <KitSkeleton width="24px" height="24px" border-radius="4px" />
+            <div class="actions">
+              <KitSkeleton width="30px" height="30px" border-radius="6px" />
+              <KitSkeleton width="30px" height="30px" border-radius="6px" />
             </div>
           </td>
         </tr>
       </tbody>
       <tbody v-else>
         <tr v-for="tier in tiers" :key="tier.id">
-          <td class="subscription-tiers-list__muted">
+          <td class="muted">
             {{ tier.sortOrder }}
           </td>
           <td>
-            <RouterLink :to="`/subscriptions/${tier.id}`" class="subscription-tiers-list__name-link">
-              <span class="subscription-tiers-list__badge">{{ tier.badgeRu || tier.id }}</span>
+            <RouterLink :to="`/subscriptions/${tier.id}`" class="name-link">
+              <span class="tier-badge">{{ tier.badgeRu || tier.id }}</span>
               {{ tier.nameRu || tier.nameEn || tier.id }}
             </RouterLink>
           </td>
           <td>
             {{ tier.price === 0 ? 'Бесплатно' : `${tier.price} ₽/мес` }}
           </td>
-          <td class="subscription-tiers-list__muted subscription-tiers-list__small">
+          <td class="muted small">
             {{ formatTokens(tier.dailyTokenLimit) }} токенов, {{ formatTokens(tier.dailyBookLimit) }} книг
           </td>
           <td>
             <KitBadge v-if="tier.isPopular" variant="pro">
               Popular
             </KitBadge>
-            <span v-else class="subscription-tiers-list__muted">—</span>
+            <span v-else class="muted">—</span>
           </td>
           <td>
-            <div class="subscription-tiers-list__actions">
-              <RouterLink :to="`/subscriptions/${tier.id}`" class="subscription-tiers-list__action-link">
+            <div class="actions">
+              <RouterLink :to="`/subscriptions/${tier.id}`" class="action-link">
                 <KitBtn
                   variant="ghost"
-                  style="padding: 4px 6px; font-size: 12px"
+                  size="sm"
+                  icon
                   title="Редактировать"
+                  aria-label="Редактировать"
                 >
                   <Icon icon="mdi:pencil" />
                 </KitBtn>
               </RouterLink>
               <KitBtn
                 variant="ghost-danger"
-                style="padding: 4px 6px; font-size: 12px"
+                size="sm"
+                icon
                 title="Удалить"
+                aria-label="Удалить"
                 @click="handleDelete(tier)"
               >
                 <Icon icon="mdi:delete" />
@@ -145,60 +158,33 @@ onMounted(() => load())
           </td>
         </tr>
       </tbody>
-    </table>
+    </KitTable>
 
-    <div v-if="!loading && !tiers.length && !error" class="subscription-tiers-list__empty">
-      Тарифы не найдены
-    </div>
+    <KitEmpty
+      v-if="!loading && !tiers.length && !error"
+      icon="mdi:card-account-details"
+      title="Тарифы не найдены"
+    />
   </div>
 </template>
 
 <style scoped>
-.subscription-tiers-list__header {
+.subscription-tiers-list {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 24px;
+  flex-direction: column;
+  gap: 18px;
 }
-.subscription-tiers-list__title {
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--fg-primary-color, #4a443c);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.subscription-tiers-list__title-icon {
-  color: var(--fg-accent-color, #4b8266);
-  font-size: 28px;
-}
-.subscription-tiers-list__create-link {
+
+.create-link {
   text-decoration: none;
 }
-.subscription-tiers-list__table {
-  width: 100%;
-  border-collapse: collapse;
+
+.th-actions {
+  width: 100px;
+  text-align: right;
 }
-.subscription-tiers-list__table th {
-  text-align: left;
-  padding: 10px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fg-secondary-color, #8e867b);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  border-bottom: 1px solid var(--border-primary-color, #c7c0b6);
-}
-.subscription-tiers-list__table td {
-  padding: 10px 12px;
-  font-size: 14px;
-  border-bottom: 1px solid var(--border-secondary-color, #d9d1c7);
-  vertical-align: middle;
-}
-.subscription-tiers-list__table tr:hover td {
-  background: var(--bg-overlay-primary-color, rgba(142, 134, 123, 0.1));
-}
-.subscription-tiers-list__name-link {
+
+.name-link {
   color: var(--fg-accent-color, #4b8266);
   text-decoration: none;
   font-weight: 500;
@@ -206,28 +192,32 @@ onMounted(() => load())
   align-items: center;
   gap: 8px;
 }
-.subscription-tiers-list__badge {
+
+.name-link:hover {
+  text-decoration: underline;
+}
+
+.tier-badge {
   font-size: 13px;
 }
-.subscription-tiers-list__muted {
+
+.muted {
   color: var(--fg-secondary-color, #8e867b);
 }
-.subscription-tiers-list__small {
+
+.small {
   font-size: 13px;
 }
-.subscription-tiers-list__actions {
+
+.actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: 4px;
 }
-.subscription-tiers-list__action-link {
+
+.action-link {
   text-decoration: none;
   display: inline-flex;
-}
-.subscription-tiers-list__empty {
-  color: var(--fg-secondary-color, #8e867b);
-  text-align: center;
-  padding: 40px;
 }
 </style>

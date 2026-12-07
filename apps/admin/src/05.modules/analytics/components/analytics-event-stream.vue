@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import type { ChipItem } from '@injurka/insight-book-ui-kit'
 import type { ProductEventCatalogItem, ProductEventCategory, ProductEventFeedItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { KitPagination, KitPanel, KitSelect, KitSkeleton } from '@injurka/insight-book-ui-kit'
+import { KitChipGroup, KitEmpty, KitPagination, KitPanel, KitSelect, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { EVENT_CATEGORY_META, formatEventMetaTags, formatRelativeTime } from '~/03.domain/user'
@@ -25,7 +26,7 @@ const limit = 25
 const category = ref<CategoryFilter>('all')
 const eventFilter = ref<string>(props.selectedEventFilter || 'all')
 const loading = ref(true)
-const categoryPills: Array<{ value: CategoryFilter, label: string }> = [
+const categoryPills: ChipItem<CategoryFilter>[] = [
   { value: 'all', label: 'Все' },
   { value: 'reader', label: 'Читалка' },
   { value: 'ai', label: 'AI' },
@@ -34,6 +35,7 @@ const categoryPills: Array<{ value: CategoryFilter, label: string }> = [
   { value: 'auth', label: 'Аккаунт' },
 ]
 
+const activeCategoryChip = computed<CategoryFilter | null>(() => (eventFilter.value === 'all' ? category.value : null))
 const eventOptions = computed(() => [
   { value: 'all', label: 'Все события' },
   ...props.catalog.map(c => ({ value: c.name, label: c.label })),
@@ -95,37 +97,38 @@ onMounted(() => load())
       Всего по фильтру: {{ total.toLocaleString('ru-RU') }}
     </template>
 
-    <div class="es-filters">
-      <div class="es-pills">
-        <button
-          v-for="pill in categoryPills"
-          :key="pill.value"
-          type="button"
-          class="es-pill"
-          :class="{ 'es-pill--active': category === pill.value && eventFilter === 'all' }"
-          @click="selectCategory(pill.value)"
-        >
-          {{ pill.label }}
-        </button>
-      </div>
+    <div class="filters">
+      <KitChipGroup
+        :model-value="activeCategoryChip"
+        :items="categoryPills"
+        surface="inset"
+        aria-label="Категория событий"
+        @update:model-value="selectCategory"
+      />
 
-      <div class="es-event-select">
+      <div class="event-select">
         <KitSelect
           :model-value="eventFilter"
           :options="eventOptions"
+          aria-label="Фильтр по событию"
           @update:model-value="onEventChange"
         />
       </div>
     </div>
 
-    <div v-if="loading" class="es-skeletons">
-      <KitSkeleton v-for="i in 6" :key="i" height="42px" />
+    <div v-if="loading" class="skeletons">
+      <KitSkeleton
+        v-for="i in 6"
+        :key="i"
+        height="42px"
+        border-radius="6px"
+      />
     </div>
 
-    <ul v-else-if="items.length" class="es-feed">
-      <li v-for="item in items" :key="item.id" class="es-item">
+    <ul v-else-if="items.length" class="feed">
+      <li v-for="item in items" :key="item.id" class="item">
         <span
-          class="es-item__icon"
+          class="item-icon"
           :style="{
             backgroundColor: EVENT_CATEGORY_META[item.category].bgColor,
             color: EVENT_CATEGORY_META[item.category].color,
@@ -134,35 +137,38 @@ onMounted(() => load())
           <Icon :icon="EVENT_CATEGORY_META[item.category].icon" />
         </span>
 
-        <div class="es-item__body">
-          <div class="es-item__main">
-            <RouterLink :to="`/users/${item.userId}?tab=events`" class="es-item__user">
+        <div class="item-body">
+          <div class="item-main">
+            <RouterLink :to="`/users/${item.userId}?tab=events`" class="user-link">
               {{ item.username }}
             </RouterLink>
-            <span class="es-item__label">{{ item.label }}</span>
-            <code class="es-item__code">{{ item.event }}</code>
+            <span class="label">{{ item.label }}</span>
+            <code class="code">{{ item.event }}</code>
           </div>
 
-          <div v-if="formatEventMetaTags(item.meta).length" class="es-item__tags">
+          <div v-if="formatEventMetaTags(item.meta).length" class="tags">
             <span
               v-for="(tag, idx) in formatEventMetaTags(item.meta)"
               :key="idx"
-              class="es-item__tag"
+              class="tag"
             >
               {{ tag }}
             </span>
           </div>
         </div>
 
-        <span class="es-item__time" :title="item.createdAt">
+        <span class="time" :title="item.createdAt">
           {{ formatRelativeTime(item.createdAt) }}
         </span>
       </li>
     </ul>
 
-    <p v-else class="es-empty">
-      События по выбранному фильтру не найдены
-    </p>
+    <KitEmpty
+      v-else
+      compact
+      icon="mdi:timeline-text-outline"
+      title="События по выбранному фильтру не найдены"
+    />
 
     <KitPagination
       v-if="totalPages > 1"
@@ -174,7 +180,7 @@ onMounted(() => load())
 </template>
 
 <style scoped>
-.es-filters {
+.filters {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -183,48 +189,17 @@ onMounted(() => load())
   margin-bottom: 14px;
 }
 
-.es-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.es-pill {
-  border: 1px solid var(--border-secondary-color, #d9d1c7);
-  background: var(--bg-primary-color, #f3efe9);
-  color: var(--fg-secondary-color, #8e867b);
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 5px 11px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
-}
-
-.es-pill:hover {
-  color: var(--fg-primary-color, #4a443c);
-}
-
-.es-pill--active {
-  background: var(--fg-accent-color, #4b8266);
-  border-color: var(--fg-accent-color, #4b8266);
-  color: #f3efe9;
-  font-weight: 600;
-}
-
-.es-event-select {
+.event-select {
   width: 250px;
 }
 
-.es-skeletons {
+.skeletons {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.es-feed {
+.feed {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -232,7 +207,7 @@ onMounted(() => load())
   flex-direction: column;
 }
 
-.es-item {
+.item {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -240,11 +215,11 @@ onMounted(() => load())
   border-bottom: 1px solid var(--border-secondary-color, #d9d1c7);
 }
 
-.es-item:last-child {
+.item:last-child {
   border-bottom: none;
 }
 
-.es-item__icon {
+.item-icon {
   width: 32px;
   height: 32px;
   border-radius: 8px;
@@ -255,7 +230,7 @@ onMounted(() => load())
   flex-shrink: 0;
 }
 
-.es-item__body {
+.item-body {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -263,31 +238,31 @@ onMounted(() => load())
   gap: 4px;
 }
 
-.es-item__main {
+.item-main {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 7px;
 }
 
-.es-item__user {
+.user-link {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--fg-accent-color, #4b8266);
   text-decoration: none;
 }
 
-.es-item__user:hover {
+.user-link:hover {
   text-decoration: underline;
 }
 
-.es-item__label {
+.label {
   font-size: 13.5px;
   font-weight: 500;
   color: var(--fg-primary-color, #4a443c);
 }
 
-.es-item__code {
+.code {
   font-size: 11px;
   color: var(--fg-secondary-color, #8e867b);
   background: var(--bg-primary-color, #f3efe9);
@@ -295,13 +270,13 @@ onMounted(() => load())
   border-radius: 4px;
 }
 
-.es-item__tags {
+.tags {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
 }
 
-.es-item__tag {
+.tag {
   font-size: 11.5px;
   color: var(--fg-secondary-color, #8e867b);
   background: var(--bg-primary-color, #f3efe9);
@@ -310,18 +285,10 @@ onMounted(() => load())
   border-radius: 999px;
 }
 
-.es-item__time {
+.time {
   font-size: 12px;
   color: var(--fg-secondary-color, #8e867b);
   white-space: nowrap;
   flex-shrink: 0;
-}
-
-.es-empty {
-  margin: 0;
-  padding: 24px 0;
-  text-align: center;
-  font-size: 13px;
-  color: var(--fg-secondary-color, #8e867b);
 }
 </style>

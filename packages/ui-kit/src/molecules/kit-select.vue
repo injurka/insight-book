@@ -12,12 +12,16 @@ export interface Props {
   options: SelectOption[]
   placeholder?: string
   disabled?: boolean
+  size?: 'sm' | 'md'
+  ariaLabel?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
   modelValue: '',
   placeholder: '',
   disabled: false,
+  size: 'md',
+  ariaLabel: undefined,
 })
 
 const emit = defineEmits<{
@@ -25,35 +29,91 @@ const emit = defineEmits<{
 }>()
 
 const rootEl = useTemplateRef<HTMLDivElement>('rootEl')
+const triggerEl = useTemplateRef<HTMLButtonElement>('triggerEl')
 const isOpen = ref(false)
+const activeIndex = ref(-1)
+
+const selectedIndex = computed(() => {
+  const current = String(props.modelValue ?? '')
+
+  return props.options.findIndex(opt => String(opt.value) === current)
+})
 
 const selectedLabel = computed(() => {
-  const current = String(props.modelValue ?? '')
-  const matched = props.options.find(opt => String(opt.value) === current)
+  const matched = selectedIndex.value >= 0 ? props.options[selectedIndex.value] : undefined
 
   return matched ? matched.label : props.placeholder
 })
 
-const hasSelection = computed(() => {
-  const current = String(props.modelValue ?? '')
+const hasSelection = computed(() => selectedIndex.value >= 0)
 
-  return props.options.some(opt => String(opt.value) === current)
-})
-
-function toggleOpen() {
+function open() {
   if (props.disabled)
     return
 
-  isOpen.value = !isOpen.value
+  isOpen.value = true
+  activeIndex.value = selectedIndex.value >= 0 ? selectedIndex.value : 0
+}
+
+function toggleOpen() {
+  if (isOpen.value)
+    close()
+  else
+    open()
 }
 
 function close() {
   isOpen.value = false
+  activeIndex.value = -1
 }
 
 function selectOption(option: SelectOption) {
   emit('update:modelValue', String(option.value))
   close()
+  triggerEl.value?.focus()
+}
+
+function moveActive(delta: number) {
+  if (!isOpen.value) {
+    open()
+
+    return
+  }
+
+  activeIndex.value = (activeIndex.value + delta + props.options.length) % props.options.length
+}
+
+function selectActive(event: KeyboardEvent) {
+  const option = props.options[activeIndex.value]
+
+  if (!isOpen.value || !option)
+    return
+
+  event.preventDefault()
+  selectOption(option)
+}
+
+function handleTriggerKeydown(event: KeyboardEvent) {
+  if (props.disabled)
+    return
+
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    moveActive(event.key === 'ArrowDown' ? 1 : -1)
+
+    return
+  }
+
+  if (event.key === 'Enter' || event.key === ' ') {
+    selectActive(event)
+
+    return
+  }
+
+  if (event.key === 'Escape' && isOpen.value) {
+    event.preventDefault()
+    close()
+  }
 }
 
 function handleDocumentClick(event: MouseEvent) {
@@ -66,91 +126,98 @@ function handleDocumentClick(event: MouseEvent) {
     close()
 }
 
-function handleKeydown(event: KeyboardEvent) {
+function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && isOpen.value)
     close()
 }
 
 onMounted(() => {
   document.addEventListener('click', handleDocumentClick)
-  document.addEventListener('keydown', handleKeydown)
+  document.addEventListener('keydown', handleDocumentKeydown)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleDocumentClick)
-  document.removeEventListener('keydown', handleKeydown)
+  document.removeEventListener('keydown', handleDocumentKeydown)
 })
 </script>
 
 <template>
   <div
     ref="rootEl"
-    class="kit-select"
-    :class="{ 'kit-select--open': isOpen, 'kit-select--disabled': disabled }"
+    class="select"
+    :class="[size, { 'is-open': isOpen, 'is-disabled': disabled }]"
   >
     <button
+      ref="triggerEl"
       type="button"
-      class="kit-select__trigger"
+      class="trigger"
       :disabled="disabled"
       :aria-expanded="isOpen"
+      :aria-label="ariaLabel"
       aria-haspopup="listbox"
       @click="toggleOpen"
+      @keydown="handleTriggerKeydown"
     >
-      <span
-        class="kit-select__value"
-        :class="{ 'kit-select__value--placeholder': !hasSelection }"
-      >
+      <span class="value" :class="{ placeholder: !hasSelection }">
         {{ selectedLabel || placeholder }}
       </span>
       <Icon
         icon="mdi:chevron-down"
-        class="kit-select__chevron"
-        :class="{ 'kit-select__chevron--open': isOpen }"
+        class="chevron"
+        :class="{ rotated: isOpen }"
       />
     </button>
 
-    <div
-      v-if="isOpen"
-      class="kit-select__menu"
-      role="listbox"
-    >
-      <button
-        v-for="option in options"
-        :key="String(option.value)"
-        type="button"
-        role="option"
-        class="kit-select__option"
-        :class="{ 'kit-select__option--active': String(option.value) === String(modelValue ?? '') }"
-        :aria-selected="String(option.value) === String(modelValue ?? '')"
-        @click="selectOption(option)"
+    <Transition name="fade">
+      <div
+        v-if="isOpen"
+        class="menu"
+        role="listbox"
       >
-        <span class="kit-select__option-label">{{ option.label }}</span>
-        <Icon
-          v-if="String(option.value) === String(modelValue ?? '')"
-          icon="mdi:check"
-          class="kit-select__check"
-        />
-      </button>
-    </div>
+        <button
+          v-for="(option, index) in options"
+          :key="String(option.value)"
+          type="button"
+          role="option"
+          class="option"
+          :class="{
+            active: String(option.value) === String(modelValue ?? ''),
+            focused: index === activeIndex,
+          }"
+          :aria-selected="String(option.value) === String(modelValue ?? '')"
+          @mouseenter="activeIndex = index"
+          @click="selectOption(option)"
+        >
+          <span class="option-label">{{ option.label }}</span>
+          <Icon
+            v-if="String(option.value) === String(modelValue ?? '')"
+            icon="mdi:check"
+            class="check"
+          />
+        </button>
+      </div>
+    </Transition>
   </div>
 </template>
 
 <style scoped>
-.kit-select {
+.select {
   position: relative;
   width: 100%;
+  min-width: 0;
 }
 
-.kit-select__trigger {
+.trigger {
   width: 100%;
-  min-height: 40px;
+  min-height: 38px;
   padding: 0 10px 0 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   border: 1px solid var(--border-secondary-color, #d9d1c7);
-  border-radius: 6px;
+  border-radius: 7px;
   background-color: var(--bg-primary-color, #f3efe9);
   color: var(--fg-primary-color, #4a443c);
   font-family: inherit;
@@ -162,47 +229,55 @@ onBeforeUnmount(() => {
     box-shadow 0.15s ease;
 }
 
-.kit-select__trigger:focus-visible,
-.kit-select--open .kit-select__trigger {
+.sm .trigger {
+  min-height: 32px;
+  padding: 0 8px 0 10px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+
+.trigger:focus-visible,
+.is-open .trigger {
   outline: none;
   border-color: var(--border-focus-color, #4b8266);
   box-shadow: 0 0 0 2px var(--bg-accent-overlay-color, rgba(75, 130, 102, 0.2));
 }
 
-.kit-select__trigger:disabled {
+.trigger:disabled {
   background-color: var(--bg-disabled-color, #e8e2d9);
   color: var(--fg-disabled-color, #8e867b);
   cursor: not-allowed;
 }
 
-.kit-select__value {
+.value {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   line-height: 1.4;
 }
 
-.kit-select__value--placeholder {
+.placeholder {
   color: var(--fg-tertiary-color, #a79c8e);
 }
 
-.kit-select__chevron {
+.chevron {
   font-size: 18px;
   color: var(--fg-secondary-color, #8e867b);
   flex-shrink: 0;
   transition: transform 0.15s ease;
 }
 
-.kit-select__chevron--open {
+.rotated {
   transform: rotate(180deg);
 }
 
-.kit-select__menu {
+.menu {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
   right: 0;
-  z-index: 40;
+  min-width: 100%;
+  z-index: 50;
   max-height: 280px;
   overflow-y: auto;
   padding: 4px;
@@ -217,7 +292,7 @@ onBeforeUnmount(() => {
   gap: 2px;
 }
 
-.kit-select__option {
+.option {
   width: 100%;
   min-height: 34px;
   padding: 6px 10px;
@@ -237,24 +312,43 @@ onBeforeUnmount(() => {
   transition: background-color 0.12s ease;
 }
 
-.kit-select__option:hover {
+.sm .option {
+  min-height: 30px;
+  font-size: 13px;
+}
+
+.option:hover,
+.focused {
   background-color: var(--bg-secondary-color, #e8e2d9);
 }
 
-.kit-select__option--active {
+.active {
   background-color: var(--bg-accent-color, #e3eae6);
   color: var(--fg-accent-color, #4b8266);
   font-weight: 600;
 }
 
-.kit-select__option-label {
+.option-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.kit-select__check {
+.check {
   font-size: 16px;
   flex-shrink: 0;
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 </style>

@@ -1,18 +1,18 @@
 <template>
-  <div class="kit-form-group">
-    <label v-if="$slots.label" class="kit-form-group__label"><slot name="label" /></label>
-    <div class="kit-form-group__content">
+  <div class="form-group">
+    <label v-if="$slots.label" class="label"><slot name="label" /></label>
+    <div class="content">
       <slot />
     </div>
   </div>
 </template>
 
 <style scoped>
-.kit-form-group {
+.form-group {
   margin-bottom: 16px;
 }
 
-.kit-form-group__label {
+.label {
   display: block;
   font-size: 13px;
   font-weight: 500;

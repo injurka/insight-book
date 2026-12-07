@@ -6,6 +6,7 @@ import { useAnalysisStore } from './analysis.store'
 const mocks = vi.hoisted(() => ({
   analysisRepo: {
     getLocalAnalysis: vi.fn(),
+    getLocalAnalyses: vi.fn(),
     checkCache: vi.fn(),
     analyzeBatch: vi.fn(),
     refreshSentenceAnalysis: vi.fn(),
@@ -52,6 +53,7 @@ describe('analysisStore page queue', () => {
     localStorage.clear()
     localStorage.setItem('global-app-language', 'ru')
     mocks.analysisRepo.getLocalAnalysis.mockResolvedValue(null)
+    mocks.analysisRepo.getLocalAnalyses.mockResolvedValue(new Map())
     mocks.analysisRepo.checkCache.mockResolvedValue({ results: [] })
   })
 
@@ -179,5 +181,42 @@ describe('analysisStore page queue', () => {
     expect(store.sidebarSentence).toBe('Second sentence.')
     expect(store.sidebarAnalysis).toEqual(next)
     expect(store.isAnalyzing).toBe(false)
+  })
+
+  it('hydrates locally cached sentence translations for a page without duplicating existing entries', async () => {
+    const store = useAnalysisStore()
+    store.analysisHistory = [{
+      sentence: 'First sentence.',
+      analysis: { transcription: '', translation: 'Уже в памяти', grammarRules: [], vocabulary: [] },
+      timestamp: 1,
+    }]
+    mocks.analysisRepo.getLocalAnalyses.mockResolvedValueOnce(new Map([
+      ['Second sentence.', { transcription: '', translation: 'Из кэша', grammarRules: [], vocabulary: [] }],
+    ]))
+
+    await store.hydratePageLocalTranslations(mocks.readerStore.currentBook as never, mocks.readerStore.currentPage as never)
+
+    expect(mocks.analysisRepo.getLocalAnalyses).toHaveBeenCalledWith(['Second sentence.'], 'en')
+    expect(store.analysisHistory).toHaveLength(2)
+    expect(store.analysisHistory[0]).toMatchObject({
+      sentence: 'Second sentence.',
+      analysis: { translation: 'Из кэша' },
+    })
+  })
+
+  it('ignores late local hydration results when aborted', async () => {
+    const store = useAnalysisStore()
+    const controller = new AbortController()
+    let resolveLookup!: (result: Map<string, { translation: string }>) => void
+    mocks.analysisRepo.getLocalAnalyses.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveLookup = resolve
+    }))
+
+    const hydration = store.hydratePageLocalTranslations(mocks.readerStore.currentBook as never, mocks.readerStore.currentPage as never, controller.signal)
+    controller.abort()
+    resolveLookup(new Map([['First sentence.', { translation: 'Поздно' }]]))
+    await hydration
+
+    expect(store.analysisHistory).toHaveLength(0)
   })
 })

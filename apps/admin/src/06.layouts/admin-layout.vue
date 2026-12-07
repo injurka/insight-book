@@ -34,56 +34,52 @@ async function handleLogout() {
 </script>
 
 <template>
-  <div class="admin-layout">
-    <aside
-      class="admin-layout__sidebar"
-      :class="{ 'admin-layout__sidebar--collapsed': isCollapsed }"
-    >
-      <div class="admin-layout__header" :class="{ 'admin-layout__header--collapsed': isCollapsed }">
-        <div class="admin-layout__title-group">
-          <Icon icon="mdi:bookshelf" class="admin-layout__header-icon" />
-          <div v-if="!isCollapsed" class="admin-layout__title-meta">
-            <h1 class="admin-layout__title">
+  <div class="layout">
+    <aside class="sidebar" :class="{ collapsed: isCollapsed }">
+      <div class="sidebar-header" :class="{ collapsed: isCollapsed }">
+        <div class="brand">
+          <Icon icon="mdi:bookshelf" class="brand-icon" />
+          <div v-if="!isCollapsed" class="brand-meta">
+            <h1 class="brand-title">
               InsightBook Admin
             </h1>
-            <span v-if="auth.user" class="admin-layout__user-badge">
+            <span v-if="auth.user" class="user-badge">
               {{ auth.user.username }} (admin)
             </span>
           </div>
         </div>
-        <button
-          type="button"
-          class="admin-layout__toggle-btn"
+        <KitBtn
+          variant="secondary"
+          size="sm"
+          icon
+          class="toggle-btn"
           :title="isCollapsed ? 'Развернуть меню' : 'Свернуть меню'"
           :aria-label="isCollapsed ? 'Развернуть меню' : 'Свернуть меню'"
           @click.stop="toggleCollapse"
         >
-          <Icon
-            width="16"
-            height="16"
-            :icon="isCollapsed ? 'mdi:chevron-right' : 'mdi:chevron-left'"
-          />
-        </button>
+          <Icon :icon="isCollapsed ? 'mdi:chevron-right' : 'mdi:chevron-left'" />
+        </KitBtn>
       </div>
 
-      <nav class="admin-layout__nav">
+      <nav class="nav">
         <RouterLink
           v-for="link in navLinks"
           :key="link.to"
           :to="link.to"
-          class="admin-layout__link"
-          :class="{ 'admin-layout__link--collapsed': isCollapsed }"
+          class="nav-link"
+          :class="{ collapsed: isCollapsed }"
           :title="isCollapsed ? link.label : undefined"
         >
-          <Icon :icon="link.icon" class="admin-layout__link-icon" />
-          <span v-if="!isCollapsed" class="admin-layout__link-text">{{ link.label }}</span>
+          <Icon :icon="link.icon" class="nav-icon" />
+          <span v-if="!isCollapsed">{{ link.label }}</span>
         </RouterLink>
       </nav>
 
-      <div class="admin-layout__footer" :class="{ 'admin-layout__footer--collapsed': isCollapsed }">
+      <div class="sidebar-footer" :class="{ collapsed: isCollapsed }">
         <KitBtn
           variant="ghost-danger"
-          style="width: 100%"
+          :block="!isCollapsed"
+          :icon="isCollapsed"
           :title="isCollapsed ? 'Выйти' : undefined"
           @click="handleLogout"
         >
@@ -93,21 +89,21 @@ async function handleLogout() {
       </div>
     </aside>
 
-    <main class="admin-layout__content">
+    <main class="content">
       <slot />
     </main>
   </div>
 </template>
 
 <style scoped>
-.admin-layout {
+.layout {
   display: flex;
   min-height: 100vh;
   width: 100%;
   background-color: var(--bg-primary-color, #f3efe9);
 }
 
-.admin-layout__sidebar {
+.sidebar {
   width: 260px;
   min-width: 260px;
   background: var(--bg-secondary-color, #e8e2d9);
@@ -125,12 +121,12 @@ async function handleLogout() {
   overflow: hidden;
 }
 
-.admin-layout__sidebar--collapsed {
+.sidebar.collapsed {
   width: 72px;
   min-width: 72px;
 }
 
-.admin-layout__header {
+.sidebar-header {
   padding: 0 16px 16px;
   border-bottom: 1px solid var(--border-secondary-color, #d9d1c7);
   margin-bottom: 8px;
@@ -140,32 +136,32 @@ async function handleLogout() {
   gap: 8px;
 }
 
-.admin-layout__header--collapsed {
+.sidebar-header.collapsed {
   padding: 0 12px 16px;
   justify-content: center;
   flex-direction: column;
   gap: 12px;
 }
 
-.admin-layout__title-group {
+.brand {
   display: flex;
   align-items: center;
   gap: 10px;
   overflow: hidden;
 }
 
-.admin-layout__header-icon {
+.brand-icon {
   color: var(--fg-accent-color, #4b8266);
   font-size: 26px;
   flex-shrink: 0;
 }
 
-.admin-layout__title-meta {
+.brand-meta {
   overflow: hidden;
   white-space: nowrap;
 }
 
-.admin-layout__title {
+.brand-title {
   font-size: 16px;
   font-weight: 700;
   color: var(--fg-primary-color, #4a443c);
@@ -173,37 +169,18 @@ async function handleLogout() {
   line-height: 1.2;
 }
 
-.admin-layout__user-badge {
+.user-badge {
   font-size: 11px;
   color: var(--fg-secondary-color, #8e867b);
   display: block;
   margin-top: 2px;
 }
 
-.admin-layout__toggle-btn {
-  appearance: none;
-  border: none;
-  cursor: pointer;
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--fg-secondary-color, #8e867b);
-  background-color: var(--bg-tertiary-color, #d9d1c7);
+.toggle-btn {
   border-radius: 50%;
-  flex-shrink: 0;
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease;
 }
 
-.admin-layout__toggle-btn:hover {
-  color: var(--fg-accent-color, #4b8266);
-  background-color: var(--bg-hover-color, #d9d1c7);
-}
-
-.admin-layout__nav {
+.nav {
   flex: 1;
   padding: 8px 0;
   display: flex;
@@ -211,7 +188,7 @@ async function handleLogout() {
   gap: 4px;
 }
 
-.admin-layout__link {
+.nav-link {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -229,51 +206,40 @@ async function handleLogout() {
   overflow: hidden;
 }
 
-.admin-layout__link--collapsed {
+.nav-link.collapsed {
   justify-content: center;
   padding: 10px 0;
   margin: 0 12px;
 }
 
-.admin-layout__link-icon {
+.nav-icon {
   font-size: 22px;
   color: var(--fg-secondary-color, #8e867b);
   flex-shrink: 0;
 }
 
-.admin-layout__link:hover,
-.admin-layout__link.router-link-active {
+.nav-link:hover,
+.nav-link.router-link-active {
   background: var(--bg-hover-color, #d9d1c7);
   color: var(--fg-primary-color, #4a443c);
 }
 
-.admin-layout__link:hover .admin-layout__link-icon,
-.admin-layout__link.router-link-active .admin-layout__link-icon {
+.nav-link:hover .nav-icon,
+.nav-link.router-link-active .nav-icon {
   color: var(--fg-accent-color, #4b8266);
 }
 
-.admin-layout__footer {
+.sidebar-footer {
   padding: 0 16px;
   display: flex;
   justify-content: center;
 }
 
-.admin-layout__footer--collapsed {
+.sidebar-footer.collapsed {
   padding: 0 12px;
 }
 
-.admin-layout__footer--collapsed :deep(.kit-btn) {
-  width: 40px !important;
-  height: 40px !important;
-  min-width: 40px !important;
-  padding: 0 !important;
-  border-radius: 8px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-}
-
-.admin-layout__content {
+.content {
   flex: 1;
   min-width: 0;
   padding: 32px;

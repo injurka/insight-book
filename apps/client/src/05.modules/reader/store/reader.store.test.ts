@@ -1,6 +1,6 @@
 import type { PagePayload } from '~/01.shared/types/models'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useReaderStore } from './reader.store'
@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => {
   }
 
   const libraryStore = {
-    currentBookInfo: null as { id: number, currentPage: number } | null,
+    currentBookInfo: null as { id: number, currentPage: number, language?: string } | null,
     books: [] as Array<{ id: number }>,
     updateBookInfo: vi.fn(),
     fetchBooks: vi.fn(),
@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => {
     closePopover: vi.fn(),
     closeSelectionTooltip: vi.fn(),
     analyzeWholePage: vi.fn(),
+    hydratePageLocalTranslations: vi.fn().mockResolvedValue(undefined),
     prewarmPageAnalysis: vi.fn(),
     isManualPageAnalysisActive: false,
     isAutoPageAnalysisActive: false,
@@ -116,18 +117,24 @@ describe('readerStore - loadPage', () => {
     vi.clearAllMocks()
     localStorage.clear()
 
-    mocks.libraryStore.currentBookInfo = { id: 1, currentPage: 1 }
+    mocks.libraryStore.currentBookInfo = { id: 1, currentPage: 1, language: 'zh' }
     mocks.libraryStore.books = []
     mocks.analysisStore.isManualPageAnalysisActive = false
     mocks.analysisStore.isAutoPageAnalysisActive = false
     mocks.analysisStore.sidebarOpen = true
     mocks.analysisStore.analysisHistory = []
+    mocks.analysisStore.hydratePageLocalTranslations.mockResolvedValue(undefined)
     mocks.highlightsStore.fetchHighlights.mockResolvedValue(undefined)
 
     mocks.bookRepo.getPage.mockResolvedValue(makePage())
     mocks.bookRepo.getPageDict.mockResolvedValue({ word: { translation: 'слово' } })
     mocks.bookRepo.getToc.mockResolvedValue([])
     mocks.bookRepo.getLocalImage.mockResolvedValue(null)
+  })
+
+  afterEach(() => {
+    useReaderStore().$dispose()
+    useGlobalSettingsStore().$dispose()
   })
 
   it('sets isPageLoading to true while loading and false after completion', async () => {
@@ -395,5 +402,66 @@ describe('readerStore - loadPage', () => {
 
     expect(store.currentPage).toEqual(previousPage)
     expect(mocks.libraryStore.currentBookInfo?.currentPage).toBe(1)
+  })
+
+  it('awaits local translation hydration before finishing page load when parallel view is enabled', async () => {
+    const settingsStore = useGlobalSettingsStore()
+    settingsStore.parallelViewMode = 'interleaved'
+
+    let resolveHydration!: () => void
+    mocks.analysisStore.hydratePageLocalTranslations.mockReturnValueOnce(new Promise<void>((resolve) => {
+      resolveHydration = resolve
+    }))
+
+    const store = useReaderStore()
+    const loadPromise = store.loadPage(1, 3)
+
+    await vi.waitFor(() => expect(mocks.analysisStore.hydratePageLocalTranslations).toHaveBeenCalledTimes(1))
+    expect(store.isPageLoading).toBe(true)
+    expect(store.currentPage).toBeNull()
+
+    resolveHydration()
+    await loadPromise
+
+    expect(store.isPageLoading).toBe(false)
+    expect(store.currentPage?.pageNum).toBe(3)
+    expect(mocks.analysisStore.hydratePageLocalTranslations).toHaveBeenCalledWith(mocks.libraryStore.currentBookInfo, expect.objectContaining({ bookId: 1, pageNum: 3 }), expect.any(AbortSignal))
+  })
+
+  it('skips local translation hydration on load when parallel view is off and hydrates when toggled on', async () => {
+    const settingsStore = useGlobalSettingsStore()
+    settingsStore.parallelViewMode = 'none'
+
+    const store = useReaderStore()
+    await store.loadPage(1, 3)
+
+    expect(mocks.analysisStore.hydratePageLocalTranslations).not.toHaveBeenCalled()
+
+    settingsStore.parallelViewMode = 'split'
+    await vi.waitFor(() => expect(mocks.analysisStore.hydratePageLocalTranslations).toHaveBeenCalledTimes(1))
+    expect(mocks.analysisStore.hydratePageLocalTranslations).toHaveBeenCalledWith(mocks.libraryStore.currentBookInfo, expect.objectContaining({ bookId: 1, pageNum: 3 }))
+  })
+
+  it('tracks pendingAutoTranslatePageNum during the auto-analysis debounce window', async () => {
+    vi.useFakeTimers()
+
+    try {
+      const settingsStore = useGlobalSettingsStore()
+      settingsStore.appLanguage = 'ru'
+      settingsStore.autoAnalyzePage = true
+      settingsStore.autoAnalyzeSentences = true
+
+      const store = useReaderStore()
+      await store.loadPage(1, 3)
+
+      expect(store.pendingAutoTranslatePageNum).toBe(3)
+
+      await vi.advanceTimersByTimeAsync(1000)
+
+      expect(store.pendingAutoTranslatePageNum).toBeNull()
+    }
+    finally {
+      vi.useRealTimers()
+    }
   })
 })

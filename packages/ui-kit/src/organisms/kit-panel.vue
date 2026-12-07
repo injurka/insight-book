@@ -3,33 +3,50 @@ import { Icon } from '@iconify/vue'
 
 export interface Props {
   title: string
+  subtitle?: string
   icon?: string
+  iconColor?: string
 }
 
 defineProps<Props>()
 </script>
 
 <template>
-  <section class="kit-panel">
-    <header class="kit-panel__head">
-      <div class="kit-panel__title-group">
-        <Icon v-if="icon" :icon="icon" class="kit-panel__icon" />
-        <h2 class="kit-panel__title">
-          {{ title }}
-        </h2>
+  <section class="panel">
+    <header class="head">
+      <div class="title-group">
+        <Icon
+          v-if="icon"
+          :icon="icon"
+          class="icon"
+          :style="iconColor ? { color: iconColor } : undefined"
+        />
+        <div class="headings">
+          <h2 class="title">
+            {{ title }}
+          </h2>
+          <p v-if="subtitle" class="subtitle">
+            {{ subtitle }}
+          </p>
+        </div>
       </div>
-      <div v-if="$slots.meta" class="kit-panel__meta">
-        <slot name="meta" />
+      <div v-if="$slots.meta || $slots.actions" class="right">
+        <div v-if="$slots.meta" class="meta">
+          <slot name="meta" />
+        </div>
+        <div v-if="$slots.actions" class="actions">
+          <slot name="actions" />
+        </div>
       </div>
     </header>
-    <div class="kit-panel__body">
+    <div class="body">
       <slot />
     </div>
   </section>
 </template>
 
 <style scoped>
-.kit-panel {
+.panel {
   background: var(--bg-secondary-color, #e8e2d9);
   border: 1px solid var(--border-secondary-color, #d9d1c7);
   border-radius: 10px;
@@ -40,40 +57,66 @@ defineProps<Props>()
   min-width: 0;
 }
 
-.kit-panel__head {
+.head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
-.kit-panel__title-group {
+.title-group {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 9px;
   min-width: 0;
 }
 
-.kit-panel__icon {
+.icon {
   font-size: 20px;
   color: var(--fg-accent-color, #4b8266);
+  margin-top: 1px;
   flex-shrink: 0;
 }
 
-.kit-panel__title {
-  font-size: 15px;
+.headings {
+  min-width: 0;
+}
+
+.title {
+  font-size: 15.5px;
   font-weight: 600;
+  line-height: 1.3;
   color: var(--fg-primary-color, #4a443c);
   margin: 0;
 }
 
-.kit-panel__meta {
+.subtitle {
   font-size: 12px;
+  line-height: 1.35;
   color: var(--fg-secondary-color, #8e867b);
+  margin: 3px 0 0;
+}
+
+.right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   flex-shrink: 0;
 }
 
-.kit-panel__body {
+.meta {
+  font-size: 12px;
+  color: var(--fg-secondary-color, #8e867b);
+}
+
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.body {
   min-width: 0;
 }
 </style>

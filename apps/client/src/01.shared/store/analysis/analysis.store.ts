@@ -926,6 +926,68 @@ export const useAnalysisStore = defineStore('analysis', () => {
     }
   }
 
+  function getUnhydratedPageSentences(page: PagePayload): string[] {
+    const { sentences } = extractPageTexts(page, {
+      sentences: true,
+      words: false,
+      ttsSentences: false,
+      ttsWords: false,
+    })
+
+    if (sentences.length === 0)
+      return []
+
+    const existing = new Set(analysisHistory.value.map(item => item.sentence))
+
+    return sentences.filter(sentence => !existing.has(sentence))
+  }
+
+  function mergeHydratedAnalyses(localMap: Map<string, LlmAnalysis>) {
+    const existing = new Set(analysisHistory.value.map(item => item.sentence))
+    const now = Date.now()
+    const additions: AnalysisHistoryItem[] = []
+
+    for (const [sentence, analysis] of localMap) {
+      if (!existing.has(sentence))
+        additions.push({ sentence, analysis, timestamp: now })
+    }
+
+    if (additions.length > 0)
+      analysisHistory.value = [...additions, ...analysisHistory.value]
+  }
+
+  function isHydrationStale(targetLanguage: string, signal?: AbortSignal): boolean {
+    return Boolean(signal?.aborted) || useGlobalSettingsStore().appLanguage !== targetLanguage
+  }
+
+  /**
+   * Быстрая локальная гидратация переводов предложений страницы из L1 RAM / IndexedDB
+   * в `analysisHistory` до рендера, чтобы параллельный режим сразу показывал
+   * уже сохранённые переводы без скачков верстки и задержки автоанализа.
+   */
+  async function hydratePageLocalTranslations(book: Book, page: PagePayload, signal?: AbortSignal) {
+    const targetLanguage = useGlobalSettingsStore().appLanguage
+
+    if (book.language === targetLanguage || isHydrationStale(targetLanguage, signal))
+      return
+
+    const missingSentences = getUnhydratedPageSentences(page)
+
+    if (missingSentences.length === 0)
+      return
+
+    try {
+      const localMap = await repos.analysis.getLocalAnalyses(missingSentences, book.language)
+
+      if (localMap.size > 0 && !isHydrationStale(targetLanguage, signal))
+        mergeHydratedAnalyses(localMap)
+    }
+    catch (e) {
+      if ((e as Error).name !== 'AbortError')
+        console.warn('[Analysis] Local page translations hydration failed:', e)
+    }
+  }
+
   /**
    * Преворм кеша слов страницы: спрашиваем у сервера готовые анализы
    * (только хиты, без LLM-запросов) и прогреваем локальный кэш
@@ -1444,6 +1506,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
     closeSentenceAnalysis,
     refreshSentenceAnalysis,
     analyzeWholePage,
+    hydratePageLocalTranslations,
     prewarmPageAnalysis,
     openAddEditWordModal,
     saveWordToDict,

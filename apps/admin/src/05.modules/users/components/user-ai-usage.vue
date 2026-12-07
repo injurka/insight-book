@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { AdminUserDetailedAnalytics } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { KitPanel } from '@injurka/insight-book-ui-kit'
+import { KitBtn, KitEmpty, KitPanel } from '@injurka/insight-book-ui-kit'
 import { computed, ref } from 'vue'
-import { formatCost, formatTokens } from '~/03.domain/user'
+import { formatCost, formatTokens, getLlmActionLabel } from '~/03.domain/user'
 
 interface Props {
   llm: AdminUserDetailedAnalytics['llm']
@@ -32,29 +32,37 @@ function share(inputTokens: number, outputTokens: number): number {
 
     <ul v-if="llm.byAction.length" class="rows">
       <li v-for="item in rows" :key="item.action" class="row">
-        <div class="row__top">
-          <span class="row__action" :title="item.action">{{ item.action }}</span>
-          <span class="row__tokens">{{ formatTokens(item.inputTokens + item.outputTokens) }}</span>
-          <span class="row__cost">{{ formatCost(item.cost) }}</span>
+        <div class="row-top">
+          <div class="action-group" :title="getLlmActionLabel(item.action) ? `${getLlmActionLabel(item.action)} (${item.action})` : item.action">
+            <span class="action-label">{{ getLlmActionLabel(item.action) ?? item.action }}</span>
+            <code v-if="getLlmActionLabel(item.action)" class="action-code">{{ item.action }}</code>
+          </div>
+          <span class="tokens">{{ formatTokens(item.inputTokens + item.outputTokens) }}</span>
+          <span class="row-cost">{{ formatCost(item.cost) }}</span>
         </div>
-        <div class="row__bar">
-          <div class="row__bar-fill" :style="{ width: `${share(item.inputTokens, item.outputTokens)}%` }" />
+        <div class="bar">
+          <div class="bar-fill" :style="{ width: `${share(item.inputTokens, item.outputTokens)}%` }" />
         </div>
       </li>
     </ul>
-    <p v-else class="empty">
-      AI-запросов пока не было
-    </p>
+    <KitEmpty
+      v-else
+      compact
+      icon="mdi:sparkles"
+      title="AI-запросов пока не было"
+    />
 
-    <button
+    <KitBtn
       v-if="hiddenCount > 0"
-      type="button"
+      variant="outline"
+      size="sm"
+      block
       class="toggle"
       @click="expanded = !expanded"
     >
       <Icon :icon="expanded ? 'mdi:chevron-up' : 'mdi:chevron-down'" />
-      {{ expanded ? 'Свернуть' : `Показать все (ещё ${hiddenCount})` }}
-    </button>
+      <span>{{ expanded ? 'Свернуть' : `Показать все (ещё ${hiddenCount})` }}</span>
+    </KitBtn>
   </KitPanel>
 </template>
 
@@ -80,7 +88,7 @@ function share(inputTokens: number, outputTokens: number): number {
   gap: 4px;
 }
 
-.row__top {
+.row-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 64px;
   align-items: baseline;
@@ -88,7 +96,14 @@ function share(inputTokens: number, outputTokens: number): number {
   font-size: 12.5px;
 }
 
-.row__action {
+.action-group {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.action-label {
   font-weight: 500;
   color: var(--fg-primary-color, #4a443c);
   overflow: hidden;
@@ -96,24 +111,33 @@ function share(inputTokens: number, outputTokens: number): number {
   white-space: nowrap;
 }
 
-.row__tokens {
+.action-code {
+  font-size: 10.5px;
+  color: var(--fg-secondary-color, #8e867b);
+  background: var(--bg-primary-color, #f3efe9);
+  padding: 1px 5px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.tokens {
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.row__cost {
+.row-cost {
   text-align: right;
   font-weight: 600;
   color: var(--fg-accent-color, #4b8266);
 }
 
-.row__bar {
+.bar {
   height: 4px;
   border-radius: 999px;
   background: var(--bg-primary-color, #f3efe9);
   overflow: hidden;
 }
 
-.row__bar-fill {
+.bar-fill {
   height: 100%;
   border-radius: 999px;
   background: var(--fg-highlight-color, #c2a14d);
@@ -121,33 +145,5 @@ function share(inputTokens: number, outputTokens: number): number {
 
 .toggle {
   margin-top: 12px;
-  width: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 7px;
-  border: 1px dashed var(--border-primary-color, #c7c0b6);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--fg-secondary-color, #8e867b);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
-}
-
-.toggle:hover {
-  background: var(--bg-hover-color, #d9d1c7);
-  color: var(--fg-primary-color, #4a443c);
-}
-
-.empty {
-  margin: 0;
-  padding: 12px 0;
-  font-size: 13px;
-  color: var(--fg-secondary-color, #8e867b);
 }
 </style>

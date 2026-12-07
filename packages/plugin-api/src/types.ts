@@ -7,7 +7,20 @@ export type UIPosition
     | 'settings:custom-tab'
     | 'srs-card:toolbar-actions'
     | 'srs-card:below-toolbar'
+    | 'word-popover:actions'
     | (string & {})
+
+export interface WordPopoverActionProps {
+  word: string
+  transcription: string
+  translation: string
+  pos: string
+  language: string
+  contextSentence?: string
+  isSaved: boolean
+  closeMenu: () => void
+  closePopover: () => void
+}
 
 export interface PluginUIWidget {
   id: string

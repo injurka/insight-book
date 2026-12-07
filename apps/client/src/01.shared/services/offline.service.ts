@@ -106,6 +106,52 @@ function setL1Analysis(key: string, analysis: LlmAnalysis): void {
   l1AnalysisCache.set(key, analysis)
 }
 
+function groupTextsByNormalized(texts: string[]): Map<string, string[]> {
+  const textsByNorm = new Map<string, string[]>()
+
+  for (const text of texts) {
+    const normalizedText = text.trim().toLowerCase()
+
+    if (!normalizedText)
+      continue
+
+    const list = textsByNorm.get(normalizedText)
+
+    if (list)
+      list.push(text)
+    else
+      textsByNorm.set(normalizedText, [text])
+  }
+
+  return textsByNorm
+}
+
+function resolveL1AnalysisHits(
+  textsByNorm: Map<string, string[]>,
+  scope: string,
+  normalizedSrc: string,
+  targetLang: string,
+  result: Map<string, LlmAnalysis>,
+): string[] {
+  const missingNorms: string[] = []
+
+  for (const [normalizedText, originalTexts] of textsByNorm) {
+    const l1Hit = getL1Analysis(buildL1AnalysisKey(
+      scope,
+      normalizedSrc,
+      targetLang,
+      normalizedText,
+    ))
+
+    if (l1Hit)
+      originalTexts.forEach(text => result.set(text, l1Hit))
+    else
+      missingNorms.push(normalizedText)
+  }
+
+  return missingNorms
+}
+
 async function trimScopeIfOverQuota(scope: string): Promise<void> {
   const limit = offlineHandlers.maxCacheBytes ?? DEFAULT_MAX_CACHE_BYTES
 
@@ -847,6 +893,64 @@ export const offlineService = {
     void offlineDb.analyses.update([scope, normalizedSrc, targetLang, normalizedText], { accessedAt: Date.now() }).catch(() => {})
 
     return row.analysis
+  },
+
+  async getAnalyses(texts: string[], srcLang?: string): Promise<Map<string, LlmAnalysis>> {
+    const result = new Map<string, LlmAnalysis>()
+    const scope = texts.length > 0 ? getCacheScope() : null
+
+    if (!scope)
+      return result
+
+    const targetLang = getAppLanguage()
+    const normalizedSrc = (srcLang || 'any').toLowerCase().trim()
+    const textsByNorm = groupTextsByNormalized(texts)
+    const missingNorms = resolveL1AnalysisHits(
+      textsByNorm,
+      scope,
+      normalizedSrc,
+      targetLang,
+      result,
+    )
+
+    if (missingNorms.length === 0)
+      return result
+
+    const keys: Array<[string, string, string, string]> = missingNorms.map(normalizedText => [
+      scope,
+      normalizedSrc,
+      targetLang,
+      normalizedText,
+    ])
+    const rows = await safeRead(() => offlineDb.analyses.bulkGet(keys))
+
+    if (!rows)
+      return result
+
+    const now = Date.now()
+    const accessedUpdates: Array<{ key: [string, string, string, string], changes: { accessedAt: number } }> = []
+
+    rows.forEach((row, index) => {
+      if (!row)
+        return
+
+      const normalizedText = missingNorms[index]
+      const l1Key = buildL1AnalysisKey(
+        scope,
+        normalizedSrc,
+        targetLang,
+        normalizedText,
+      )
+
+      setL1Analysis(l1Key, row.analysis)
+      textsByNorm.get(normalizedText)?.forEach(text => result.set(text, row.analysis))
+      accessedUpdates.push({ key: keys[index], changes: { accessedAt: now } })
+    })
+
+    if (accessedUpdates.length > 0)
+      void offlineDb.analyses.bulkUpdate(accessedUpdates).catch(() => {})
+
+    return result
   },
 
   async saveTts(hashKey: string, audioBase64: string, metadata?: TtsCacheMetadata) {

@@ -23,6 +23,7 @@ const apiMocks = vi.hoisted(() => ({
 const offlineMocks = vi.hoisted(() => ({
   getCacheScope: vi.fn(),
   getAnalysis: vi.fn(),
+  getAnalyses: vi.fn(),
   saveAnalysis: vi.fn(),
   getTtsBlob: vi.fn(),
   getTtsMetadata: vi.fn(),
@@ -294,5 +295,26 @@ describe('analysis repository', () => {
 
     await repo.saveLocalTts('tts-key', 'QUJD', ttsMetadata)
     expect(offlineMocks.saveTts).toHaveBeenCalledWith('tts-key', 'QUJD', ttsMetadata)
+  })
+
+  it('validates bulk local analyses via ACL and skips corrupted entries', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const repo = new DefaultAnalysisRepository()
+    offlineMocks.getAnalyses.mockResolvedValueOnce(new Map<string, unknown>([
+      ['Valid.', { translation: 'валидно' }],
+      ['Corrupted.', null],
+    ]))
+
+    const result = await repo.getLocalAnalyses(['Valid.', 'Corrupted.'], 'en')
+
+    expect(offlineMocks.getAnalyses).toHaveBeenCalledWith(['Valid.', 'Corrupted.'], 'en')
+    expect(result.size).toBe(1)
+    expect(result.get('Valid.')).toEqual({
+      transcription: '',
+      translation: 'валидно',
+      grammarRules: [],
+      vocabulary: [],
+    })
+    errorSpy.mockRestore()
   })
 })

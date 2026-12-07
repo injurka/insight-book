@@ -51,7 +51,11 @@ onMounted(() => heading.value?.focus({ preventScroll: true }))
 
 <style scoped>
 .reasons {
-  padding: 0 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border-primary-color);
   background: var(--bg-secondary-color);
 }
 
@@ -60,12 +64,11 @@ onMounted(() => heading.value?.focus({ preventScroll: true }))
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0 8px;
 }
 
 .reason-header {
   justify-content: space-between;
-  box-shadow: inset 0 1px var(--border-secondary-color);
+  gap: 8px;
 }
 
 .reason-header p {
@@ -73,6 +76,7 @@ onMounted(() => heading.value?.focus({ preventScroll: true }))
   color: var(--fg-primary-color);
   font-size: 0.75rem;
   font-weight: 600;
+  line-height: 1.25;
 }
 
 .reason-header p:focus {
@@ -80,16 +84,23 @@ onMounted(() => heading.value?.focus({ preventScroll: true }))
 }
 
 .reason-options {
-  gap: 5px;
+  gap: 6px;
 }
 
 button {
-  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid transparent;
   cursor: pointer;
   font: inherit;
   font-size: 0.75rem;
-  line-height: 1.25;
+  line-height: 1.2;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.12s ease;
 }
 
 button:focus-visible {
@@ -99,7 +110,8 @@ button:focus-visible {
 
 .dismiss {
   margin-inline-start: auto;
-  padding: 0 4px;
+  min-height: 24px;
+  padding: 2px 6px;
   border-radius: 6px;
   background: transparent;
   color: var(--fg-secondary-color);
@@ -107,18 +119,25 @@ button:focus-visible {
 
 .reason-chip {
   max-width: 100%;
-  padding: 5px 10px;
+  min-height: 26px;
+  padding: 4px 10px;
   border-color: var(--border-primary-color);
   border-radius: 999px;
   background: var(--bg-tertiary-color);
   color: var(--fg-primary-color);
-  text-align: start;
+  font-weight: 500;
+  text-align: center;
   overflow-wrap: anywhere;
+}
+
+.reason-chip:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .reason-chip[aria-pressed='true'] {
   border-color: var(--fg-accent-color);
   background: var(--bg-accent-overlay-color);
+  color: var(--fg-accent-color);
 }
 
 .reason-chip:disabled {
@@ -128,6 +147,7 @@ button:focus-visible {
 
 @media (hover: hover) {
   .dismiss:hover {
+    background: var(--bg-hover-color);
     color: var(--fg-primary-color);
   }
 

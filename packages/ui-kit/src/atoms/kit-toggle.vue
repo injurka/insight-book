@@ -27,19 +27,19 @@ function toggle() {
   <button
     type="button"
     role="switch"
-    class="kit-toggle"
-    :class="{ 'kit-toggle--checked': modelValue }"
+    class="toggle"
+    :class="{ checked: modelValue }"
     :aria-checked="modelValue"
     :aria-label="label"
     :disabled="disabled"
     @click="toggle"
   >
-    <span class="kit-toggle__thumb" />
+    <span class="thumb" />
   </button>
 </template>
 
 <style scoped>
-.kit-toggle {
+.toggle {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -56,22 +56,22 @@ function toggle() {
     border-color 0.18s ease;
 }
 
-.kit-toggle:focus-visible {
+.toggle:focus-visible {
   outline: 2px solid var(--border-focus-color, #4b8266);
   outline-offset: 2px;
 }
 
-.kit-toggle:disabled {
+.toggle:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-.kit-toggle--checked {
+.checked {
   background-color: var(--fg-accent-color, #4b8266);
   border-color: var(--fg-accent-color, #4b8266);
 }
 
-.kit-toggle__thumb {
+.thumb {
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -81,7 +81,7 @@ function toggle() {
   transition: transform 0.18s ease;
 }
 
-.kit-toggle--checked .kit-toggle__thumb {
+.checked .thumb {
   transform: translateX(18px);
 }
 </style>

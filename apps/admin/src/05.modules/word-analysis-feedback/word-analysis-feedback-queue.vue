@@ -1,12 +1,26 @@
 <script setup lang="ts">
 import type { WordAnalysisFeedbackQuery, WordAnalysisFeedbackQueue } from '@injurka/insight-book-contracts'
-import { KitBtn, KitError, KitPagination } from '@injurka/insight-book-ui-kit'
+import type { TabItem } from '@injurka/insight-book-ui-kit'
+import { Icon } from '@iconify/vue'
+import {
+  KitBadge,
+  KitBtn,
+  KitEmpty,
+  KitError,
+  KitPageHeader,
+  KitPagination,
+  KitPanel,
+  KitSkeleton,
+  KitTabs,
+} from '@injurka/insight-book-ui-kit'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import WordAnalysisFeedbackControls from './word-analysis-feedback-controls.vue'
 import WordAnalysisFeedbackDetail from './word-analysis-feedback-detail.vue'
 import WordAnalysisFeedbackOverview from './word-analysis-feedback-overview.vue'
 import WordAnalysisFeedbackTable from './word-analysis-feedback-table.vue'
+
+type FeedbackScope = NonNullable<WordAnalysisFeedbackQuery['scope']>
 
 const { admin } = useRepos()
 
@@ -20,8 +34,25 @@ const error = ref('')
 let request: AbortController | undefined
 const formatNumber = new Intl.NumberFormat('ru-RU')
 
+const scopeTabs: TabItem<FeedbackScope>[] = [
+  { value: 'current', label: 'Текущие версии', icon: 'mdi:check-decagram-outline' },
+  { value: 'history', label: 'История', icon: 'mdi:history' },
+]
+
+const activeScope = computed<FeedbackScope>({
+  get: () => criteria.value.scope ?? 'current',
+  set: scope => updateCriteria({ ...criteria.value, scope }),
+})
 const selectedKey = computed(() => selected.value ? `${selected.value.cacheKey}:${selected.value.revision}` : undefined)
 const totalPages = computed(() => queue.value ? Math.max(1, Math.ceil(queue.value.total / queue.value.limit)) : 1)
+const emptyMessage = computed(() => {
+  if (overview.value?.revisions)
+    return 'По этим условиям ничего не найдено.'
+
+  return criteria.value.scope === 'history'
+    ? 'Пока нет оценок прошлых версий.'
+    : 'У текущих версий пока нет оценок.'
+})
 
 watch([page, criteria], () => {
   queue.value = undefined
@@ -80,56 +111,89 @@ onScopeDispose(() => request?.abort())
 
 <template>
   <section class="queue">
-    <header class="queue-header">
-      <h1>Оценки разборов</h1>
-      <KitBtn variant="ghost" :disabled="loading" @click="load">
-        {{ loading ? 'Обновляем…' : 'Обновить оценки' }}
-      </KitBtn>
-    </header>
+    <KitPageHeader
+      title="Оценки разборов"
+      subtitle="Качество кэшированных AI-разборов слов, причины дизлайков и перегенерация"
+      icon="mdi:thumbs-up-down-outline"
+    >
+      <template #actions>
+        <KitBtn
+          variant="outline"
+          size="sm"
+          :loading="loading"
+          @click="load"
+        >
+          <Icon v-if="!loading" icon="mdi:refresh" />
+          <span>Обновить</span>
+        </KitBtn>
+      </template>
+    </KitPageHeader>
 
-    <div class="scope" role="group" aria-label="Версии разборов">
-      <KitBtn
-        :variant="criteria.scope === 'current' ? 'secondary' : 'ghost'"
-        :aria-pressed="criteria.scope === 'current'"
-        @click="criteria.scope !== 'current' && updateCriteria({ ...criteria, scope: 'current' })"
-      >
-        Текущие версии
-      </KitBtn>
-      <KitBtn
-        :variant="criteria.scope === 'history' ? 'secondary' : 'ghost'"
-        :aria-pressed="criteria.scope === 'history'"
-        @click="criteria.scope !== 'history' && updateCriteria({ ...criteria, scope: 'history' })"
-      >
-        История
-      </KitBtn>
+    <div class="tabs-row">
+      <KitTabs
+        v-model="activeScope"
+        :items="scopeTabs"
+        aria-label="Версии разборов"
+      />
     </div>
 
-    <WordAnalysisFeedbackOverview v-if="overview" :overview="overview" :history="criteria.scope === 'history'" />
+    <WordAnalysisFeedbackOverview
+      v-if="overview"
+      :overview="overview"
+      :history="criteria.scope === 'history'"
+    />
+    <div v-else-if="loading" class="overview-skeleton">
+      <KitSkeleton
+        v-for="i in 4"
+        :key="i"
+        height="104px"
+        border-radius="10px"
+      />
+    </div>
 
     <section class="results" aria-labelledby="feedback-results">
-      <div class="queue-header">
-        <h2 id="feedback-results">
+      <div class="results-head">
+        <h2 id="feedback-results" class="results-title">
           Оценённые версии
         </h2>
-        <span v-if="queue" class="result-count" role="status">Найдено: {{ formatNumber.format(queue.total) }}</span>
+        <KitBadge v-if="queue" variant="neutral" pill>
+          Найдено: {{ formatNumber.format(queue.total) }}
+        </KitBadge>
       </div>
+
       <WordAnalysisFeedbackControls :criteria="criteria" @update="updateCriteria" />
+
       <KitError v-if="error" :message="error" />
-      <p v-if="!queue && loading" class="state" role="status">
-        Загружаем оценки…
-      </p>
-      <p v-else-if="queue && queue.total === 0" class="state" role="status">
-        {{ overview?.revisions ? 'По этим условиям ничего не найдено.' : criteria.scope === 'history' ? 'Пока нет оценок прошлых версий.' : 'У текущих версий пока нет оценок.' }}
-      </p>
-      <section v-if="selected" :key="selectedKey" class="selected-analysis">
-        <header class="queue-header">
-          <h2>{{ selected.word }} · {{ selected.language }} → {{ selected.targetLanguage }}</h2>
-          <KitBtn variant="ghost" @click="selected = undefined">
-            Закрыть разбор
+
+      <KitPanel
+        v-if="selected"
+        :key="selectedKey"
+        :title="`${selected.word} · ${selected.language} → ${selected.targetLanguage}`"
+        icon="mdi:text-box-search-outline"
+      >
+        <template #actions>
+          <KitBtn
+            variant="ghost"
+            size="sm"
+            @click="selected = undefined"
+          >
+            <Icon icon="mdi:close" />
+            <span>Закрыть</span>
           </KitBtn>
-        </header>
+        </template>
         <WordAnalysisFeedbackDetail :report="selected" @refresh="load" />
-      </section>
+      </KitPanel>
+
+      <div v-if="!queue && loading" class="results-skeleton">
+        <KitSkeleton type="table" :count="5" />
+      </div>
+
+      <KitEmpty
+        v-else-if="queue && queue.total === 0"
+        icon="mdi:thumbs-up-down-outline"
+        :title="emptyMessage"
+      />
+
       <WordAnalysisFeedbackTable
         v-if="queue?.data.length"
         :selected="selectedKey"
@@ -138,39 +202,45 @@ onScopeDispose(() => request?.abort())
         :show-last-downvote="criteria.filter === 'reported'"
         @select="selected = $event"
       />
+
       <KitPagination v-if="totalPages > 1" v-model:page="page" :total-pages="totalPages" />
     </section>
   </section>
 </template>
 
 <style scoped>
-.queue,
-.results {
-  display: grid;
-  min-width: 0;
-  gap: 16px;
-}
-
 .queue {
-  gap: 28px;
-}
-
-.scope {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
 }
 
-.selected-analysis {
+.tabs-row {
+  display: flex;
+  align-items: center;
+}
+
+.overview-skeleton {
   display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--border-secondary-color);
-  border-radius: 12px;
-  background: var(--bg-secondary-color);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
 }
 
-.queue-header {
+@media (max-width: 960px) {
+  .overview-skeleton {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.results-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -178,30 +248,14 @@ onScopeDispose(() => request?.abort())
   gap: 8px 12px;
 }
 
-h1,
-h2 {
+.results-title {
   margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--fg-primary-color, #4a443c);
 }
 
-h1 {
-  font-size: clamp(1.45rem, 3vw, 2rem);
-}
-
-h2 {
-  font-size: 1.15rem;
-}
-
-.result-count,
-.state {
-  color: var(--fg-secondary-color);
-  font-size: 0.875rem;
-}
-
-.state {
-  margin: 0;
-  padding: 22px 14px;
-  border: 1px dashed var(--border-secondary-color);
-  border-radius: 12px;
-  text-align: center;
+.results-skeleton {
+  min-width: 0;
 }
 </style>

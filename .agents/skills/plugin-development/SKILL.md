@@ -96,6 +96,7 @@ Route meta выставляется в `addPluginRoutes` (`apps/client/src/00.pl
 - `'settings:custom-tab'` — кастомные вкладки в настройках.
 - `'srs-card:toolbar-actions'` — кнопки в панели управления карточкой словаря.
 - `'srs-card:below-toolbar'` — кастомный контент под панелью управления карточкой словаря.
+- `'word-popover:actions'` — пункты меню «Ещё» в поповере разбора слова (получают `WordPopoverActionProps`; для единого вида меню можно использовать класс `.word-popover-menu-item`, поддерживается опциональная фильтрация по `bookLanguage` и `interfaceLanguages`).
 
 Пример в `activate(ctx)`:
 ```typescript

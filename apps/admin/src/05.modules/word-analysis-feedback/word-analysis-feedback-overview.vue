@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WordAnalysisFeedbackQueue } from '@injurka/insight-book-contracts'
-import { Icon } from '@iconify/vue'
+import { KitStatCard } from '@injurka/insight-book-ui-kit'
 import { computed } from 'vue'
 import WordAnalysisFeedbackReasons from './word-analysis-feedback-reasons.vue'
 
@@ -13,11 +13,6 @@ const props = defineProps<Props>()
 
 const number = new Intl.NumberFormat('ru-RU')
 const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 })
-const metrics = [
-  { key: 'revisions', label: 'Оценённые версии', icon: 'mdi:book-open-page-variant-outline' },
-  { key: 'upvotes', label: 'Лайки', icon: 'mdi:thumb-up-outline' },
-  { key: 'downvotes', label: 'Дизлайки', icon: 'mdi:thumb-down-outline' },
-] as const
 
 const positiveShare = computed(() => {
   const { upvotes, downvotes } = props.overview
@@ -29,108 +24,91 @@ const positiveShare = computed(() => {
 
 <template>
   <section class="overview" aria-labelledby="feedback-overview">
-    <header>
-      <h2 id="feedback-overview">
-        {{ history ? 'Оценки прошлых версий' : 'Актуальные оценки' }}
-      </h2>
-    </header>
+    <h2 id="feedback-overview" class="title">
+      {{ history ? 'Оценки прошлых версий' : 'Актуальные оценки' }}
+    </h2>
 
-    <dl class="metrics">
-      <div
-        v-for="metric in metrics"
-        :key="metric.key"
-        class="metric"
-        :class="metric.key"
+    <div class="metrics">
+      <KitStatCard
+        align="left"
+        icon="mdi:book-open-page-variant-outline"
+        tone="info"
+        label="Оценённые версии"
+        :value="number.format(overview.revisions)"
+      />
+      <KitStatCard
+        align="left"
+        icon="mdi:thumb-up-outline"
+        tone="accent"
+        label="Лайки"
+        :value="number.format(overview.upvotes)"
+      />
+      <KitStatCard
+        align="left"
+        icon="mdi:thumb-down-outline"
+        tone="danger"
+        label="Дизлайки"
+        :value="number.format(overview.downvotes)"
+      />
+      <KitStatCard
+        align="left"
+        icon="mdi:percent-outline"
+        tone="default"
+        label="Доля лайков"
+        :value="positiveShare === null ? '—' : percent.format(positiveShare)"
       >
-        <dt><Icon :icon="metric.icon" aria-hidden="true" /> {{ metric.label }}</dt>
-        <dd>{{ number.format(overview[metric.key]) }}</dd>
-      </div>
-      <div class="metric">
-        <dt>Доля лайков</dt>
-        <dd>
-          {{ positiveShare === null ? '—' : percent.format(positiveShare) }}
-          <div v-if="positiveShare !== null" class="ratio" aria-hidden="true">
-            <span :style="{ width: `${positiveShare * 100}%` }" />
-          </div>
-        </dd>
-      </div>
-    </dl>
+        <div v-if="positiveShare !== null" class="ratio" aria-hidden="true">
+          <span :style="{ width: `${positiveShare * 100}%` }" />
+        </div>
+      </KitStatCard>
+    </div>
+
     <WordAnalysisFeedbackReasons :reasons="overview.reasons" :downvotes="overview.downvotes" />
   </section>
 </template>
 
 <style scoped>
-h2,
-p,
-dl,
-dd {
+.overview {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.title {
   margin: 0;
-}
-
-h2 {
-  font-size: 1.15rem;
-}
-
-p {
-  margin-top: 4px;
-  color: var(--fg-secondary-color);
-  font-size: 0.875rem;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--fg-primary-color, #4a443c);
 }
 
 .metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: 10px;
-  margin-top: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
 }
 
-.metric {
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--border-secondary-color);
-  border-radius: 12px;
-  background: var(--bg-secondary-color);
+@media (max-width: 1020px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-dt {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.875rem;
-  color: var(--fg-secondary-color);
-}
-
-dt svg {
-  flex: none;
-  font-size: 1.1em;
-}
-
-dd {
-  margin-top: 5px;
-  font-size: 1.65rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.upvotes svg {
-  color: var(--fg-accent-color);
-}
-
-.downvotes svg {
-  color: var(--fg-error-color);
+@media (max-width: 560px) {
+  .metrics {
+    grid-template-columns: 1fr;
+  }
 }
 
 .ratio {
-  height: 5px;
+  height: 6px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--fg-error-color);
+  background: var(--fg-error-color, #c46d6d);
 }
 
 .ratio span {
   display: block;
   height: 100%;
-  background: var(--fg-accent-color);
+  background: var(--fg-accent-color, #4b8266);
 }
 </style>

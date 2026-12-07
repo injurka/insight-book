@@ -46,6 +46,7 @@ export interface IAnalysisRepository {
 
   // Local Cache Methods
   getLocalAnalysis: (text: string, language?: string) => Promise<LlmAnalysis | null | undefined>
+  getLocalAnalyses: (texts: string[], language?: string) => Promise<Map<string, LlmAnalysis>>
   saveLocalAnalysis: (text: string, analysis: LlmAnalysis, language?: string) => Promise<void>
   getLocalTts: (cacheKey: string) => Promise<Blob | null | undefined>
   getLocalTtsMetadata: (cacheKey: string) => Promise<TtsCacheMetadata | null>
@@ -255,6 +256,22 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
       return cached
 
     return applyAcl(LlmAnalysisSchema, cached, 'analysis.getLocalAnalysis()')
+  }
+
+  async getLocalAnalyses(texts: string[], language?: string): Promise<Map<string, LlmAnalysis>> {
+    const rawMap = await offlineService.getAnalyses(texts, language)
+    const validated = new Map<string, LlmAnalysis>()
+
+    for (const [text, raw] of rawMap) {
+      try {
+        validated.set(text, applyAcl(LlmAnalysisSchema, raw, 'analysis.getLocalAnalyses()'))
+      }
+      catch {
+        // Skip individual corrupted cache entries without failing page hydration.
+      }
+    }
+
+    return validated
   }
 
   async saveLocalAnalysis(text: string, analysis: LlmAnalysis, language?: string) {

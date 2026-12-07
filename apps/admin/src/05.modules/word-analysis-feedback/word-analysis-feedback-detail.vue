@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { LlmAnalysisDomain, WordAnalysisFeedbackQueue } from '@injurka/insight-book-contracts'
+import { Icon } from '@iconify/vue'
 import { serializeWordAnalysis } from '@injurka/insight-book-contracts'
-import { KitBtn, KitError } from '@injurka/insight-book-ui-kit'
+import { KitAlert, KitBtn, KitError, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import { useRepos } from '~/00.plugins/di'
+import { useConfirm } from '~/01.shared/composables/use-confirm'
 import WordAnalysisFeedbackCard from './word-analysis-feedback-card.vue'
 import WordAnalysisFeedbackReasons from './word-analysis-feedback-reasons.vue'
 
@@ -15,6 +17,7 @@ const props = defineProps<Props>()
 const emit = defineEmits<{ refresh: [] }>()
 
 const { admin } = useRepos()
+const { confirm } = useConfirm()
 
 const snapshot = shallowRef<LlmAnalysisDomain>()
 const updated = shallowRef<LlmAnalysisDomain>()
@@ -30,8 +33,16 @@ async function regenerate() {
 
   const { report } = props
 
-  if (!updated.value && !confirm(`Перегенерировать общий разбор слова «${report.word}»?`))
-    return
+  if (!updated.value) {
+    const accepted = await confirm({
+      title: 'Перегенерация разбора',
+      message: `Перегенерировать общий разбор слова «${report.word}»? Новый вариант заменит текущую версию в общем кэше.`,
+      confirmLabel: 'Перегенерировать',
+    })
+
+    if (!accepted)
+      return
+  }
 
   const revision = updatedRevision.value || report.revision
   error.value = ''
@@ -77,19 +88,20 @@ onMounted(async () => {
       compact
     />
     <KitError v-if="error" :message="error" />
-    <p v-else-if="!snapshot" role="status">
-      Загружаем разбор…
-    </p>
+    <KitSkeleton v-else-if="!snapshot" height="180px" border-radius="10px" />
     <div v-if="snapshot" class="analyses">
       <WordAnalysisFeedbackCard title="Разбор, который оценили" :analysis="snapshot" />
       <WordAnalysisFeedbackCard v-if="updated" title="Результат перегенерации" :analysis="updated" />
     </div>
+    <KitAlert v-if="status" variant="success" :message="status" />
     <div v-if="snapshot && ((report.current && report.downvotes > 0) || updated)" class="detail-footer">
-      <p v-if="status" role="status">
-        {{ status }}
-      </p>
-      <KitBtn class="regenerate" :disabled="pending" @click="regenerate">
-        {{ pending ? 'Перегенерируем…' : updated ? 'Перегенерировать ещё раз' : 'Перегенерировать разбор' }}
+      <KitBtn
+        class="regenerate"
+        :loading="pending"
+        @click="regenerate"
+      >
+        <Icon v-if="!pending" icon="mdi:refresh" />
+        <span>{{ pending ? 'Перегенерируем…' : updated ? 'Перегенерировать ещё раз' : 'Перегенерировать разбор' }}</span>
       </KitBtn>
     </div>
   </div>
@@ -110,16 +122,8 @@ onMounted(async () => {
 .detail-footer {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 12px;
-}
-
-.detail-footer p {
-  margin: 0;
-  color: var(--fg-accent-color);
-}
-
-.regenerate {
-  margin-inline-start: auto;
 }
 </style>

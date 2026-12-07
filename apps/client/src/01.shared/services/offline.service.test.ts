@@ -252,6 +252,41 @@ describe('books, media, analysis, cache stats, and LRU eviction', () => {
     expect(await offlineService.getAnalysis('', 'en')).toBeNull()
   })
 
+  it('loads multiple cached analyses in bulk from L1 RAM and L2 Dexie', async () => {
+    const first: LlmAnalysis = {
+      transcription: '',
+      translation: 'первое',
+      grammarRules: [],
+      vocabulary: [],
+    }
+    const second: LlmAnalysis = {
+      transcription: '',
+      translation: 'второе',
+      grammarRules: [],
+      vocabulary: [],
+    }
+
+    await offlineService.saveAnalysis('First sentence.', first, 'en')
+    await offlineService.saveAnalysis('Second sentence.', second, 'en')
+    offlineService.clearMemoryCache()
+
+    // Warm only the first sentence into L1 so bulk lookup exercises both L1 hit and L2 bulkGet.
+    expect(await offlineService.getAnalysis('First sentence.', 'en')).toEqual(first)
+
+    const result = await offlineService.getAnalyses([
+      'First sentence.',
+      'Second sentence.',
+      'Missing sentence.',
+      '',
+    ], 'en')
+
+    expect(result.size).toBe(2)
+    expect(result.get('First sentence.')).toEqual(first)
+    expect(result.get('Second sentence.')).toEqual(second)
+    expect(result.has('Missing sentence.')).toBe(false)
+    expect((await offlineService.getAnalyses(['First sentence.'], 'de')).size).toBe(0)
+  })
+
   it('separates page dicts from pages, counts versioned TTS & dictionary words accurately, and clears one book', async () => {
     const book = { id: 7, title: 'Dune', totalPages: 20, createdAt: '2026-01-01' } as Book
     const otherBook = { id: 8, title: 'Foundation', totalPages: 15, createdAt: '2026-01-01' } as Book

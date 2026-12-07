@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { Icon } from '@iconify/vue'
+import { computed } from 'vue'
+
 export interface Props {
   variant?:
     | 'primary'
@@ -11,27 +14,71 @@ export interface Props {
     | 'subtle'
     | 'subtle-danger'
     | 'outline'
+  size?: 'sm' | 'md' | 'lg'
+  icon?: boolean
+  block?: boolean
+  loading?: boolean
   disabled?: boolean
   type?: 'button' | 'submit' | 'reset'
+  href?: string
 }
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
   variant: 'primary',
+  size: 'md',
+  icon: false,
+  block: false,
+  loading: false,
   disabled: false,
   type: 'button',
+  href: undefined,
 })
+
+const isDisabled = computed(() => props.disabled || props.loading)
 </script>
 
 <template>
-  <button
+  <a
+    v-if="href"
     class="kit-btn"
-    :class="`kit-btn--${variant}`"
-    :disabled="disabled"
+    :class="[
+      variant,
+      size,
+      {
+        'icon-only': icon,
+        'block': block,
+        'is-disabled': isDisabled,
+      },
+    ]"
+    :href="isDisabled ? undefined : href"
+    :aria-disabled="isDisabled || undefined"
+    v-bind="$attrs"
+  >
+    <span class="inner">
+      <Icon v-if="loading" icon="mdi:loading" class="spinner" />
+      <slot v-if="!icon || !loading" />
+    </span>
+  </a>
+
+  <button
+    v-else
+    class="kit-btn"
+    :class="[
+      variant,
+      size,
+      {
+        'icon-only': icon,
+        'block': block,
+      },
+    ]"
+    :disabled="isDisabled"
+    :aria-busy="loading || undefined"
     :type="type"
     v-bind="$attrs"
   >
-    <span class="kit-btn__inner">
-      <slot />
+    <span class="inner">
+      <Icon v-if="loading" icon="mdi:loading" class="spinner" />
+      <slot v-if="!icon || !loading" />
     </span>
   </button>
 </template>
@@ -40,20 +87,20 @@ withDefaults(defineProps<Props>(), {
 .kit-btn {
   appearance: none;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 7px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: inherit;
-  font-size: 14px;
   font-weight: 500;
   letter-spacing: normal;
   line-height: 1.2;
   min-width: 0;
-  min-height: 32px;
-  padding: 6px 14px;
+  text-decoration: none;
   text-transform: none;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition:
     background-color 0.15s ease-in-out,
     border-color 0.15s ease-in-out,
@@ -62,17 +109,64 @@ withDefaults(defineProps<Props>(), {
   user-select: none;
 }
 
+.sm {
+  min-height: 30px;
+  padding: 5px 10px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+
+.md {
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 14px;
+}
+
+.lg {
+  min-height: 44px;
+  padding: 10px 18px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.icon-only.sm {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font-size: 16px;
+}
+
+.icon-only.md {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  font-size: 18px;
+}
+
+.icon-only.lg {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  font-size: 20px;
+}
+
+.block {
+  width: 100%;
+}
+
 .kit-btn:focus-visible {
   outline: 2px solid var(--border-focus-color, #4b8266);
   outline-offset: 2px;
 }
 
-.kit-btn:disabled {
+.kit-btn:disabled,
+.is-disabled {
   cursor: not-allowed;
   opacity: 0.55;
+  pointer-events: none;
 }
 
-.kit-btn__inner {
+.inner {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -80,85 +174,110 @@ withDefaults(defineProps<Props>(), {
   line-height: 1.2;
 }
 
-.kit-btn__inner :deep(svg) {
+.inner :deep(svg) {
   display: inline-block;
   vertical-align: middle;
   flex-shrink: 0;
-  font-size: 1.1em;
+  font-size: 1.15em;
 }
 
-.kit-btn--primary {
-  background-color: var(--bg-action-hover-color, #5a9c7b);
+.spinner {
+  animation: kit-btn-spin 0.8s linear infinite;
+}
+
+@keyframes kit-btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.primary {
+  background-color: var(--fg-accent-color, #4b8266);
   color: #ffffff;
 }
 
-.kit-btn--secondary {
-  background-color: var(--bg-overlay-secondary-color, #d9d1c7);
+.primary:hover:not(:disabled):not(.is-disabled) {
+  background-color: var(--bg-action-hover-color, #5a9c7b);
+}
+
+.secondary {
+  background-color: var(--bg-tertiary-color, #d9d1c7);
   color: var(--fg-primary-color, #4a443c);
 }
 
-.kit-btn--success {
+.secondary:hover:not(:disabled):not(.is-disabled) {
+  background-color: var(--border-primary-color, #c7c0b6);
+}
+
+.success {
   background-color: var(--fg-success-color, #4b8266);
   color: #ffffff;
 }
 
-.kit-btn--danger {
+.success:hover:not(:disabled):not(.is-disabled) {
+  background-color: var(--bg-action-hover-color, #5a9c7b);
+}
+
+.danger {
   background-color: var(--fg-error-color, #c46d6d);
   color: #ffffff;
 }
 
-.kit-btn--ghost {
+.danger:hover:not(:disabled):not(.is-disabled) {
+  opacity: 0.9;
+}
+
+.ghost {
   background-color: transparent;
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.kit-btn--ghost:hover:not(:disabled) {
+.ghost:hover:not(:disabled):not(.is-disabled) {
   background-color: var(--bg-hover-color, #d9d1c7);
   color: var(--fg-primary-color, #4a443c);
 }
 
-.kit-btn--ghost-danger,
-.kit-btn--subtle-danger {
+.ghost-danger,
+.subtle-danger {
   background-color: transparent;
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.kit-btn--ghost-danger:hover:not(:disabled),
-.kit-btn--subtle-danger:hover:not(:disabled) {
+.ghost-danger:hover:not(:disabled):not(.is-disabled),
+.subtle-danger:hover:not(:disabled):not(.is-disabled) {
   background-color: rgba(196, 109, 109, 0.15);
   color: var(--fg-error-color, #c46d6d);
 }
 
-.kit-btn--ghost-success {
+.ghost-success {
   background-color: transparent;
   color: var(--fg-secondary-color, #8e867b);
 }
 
-.kit-btn--ghost-success:hover:not(:disabled) {
+.ghost-success:hover:not(:disabled):not(.is-disabled) {
   background-color: rgba(75, 130, 102, 0.15);
   color: var(--fg-success-color, #4b8266);
 }
 
-.kit-btn--subtle {
-  background-color: var(--bg-overlay-primary-color, rgba(142, 134, 123, 0.12));
+.subtle {
+  background-color: var(--bg-secondary-color, #e8e2d9);
+  border-color: var(--border-secondary-color, #d9d1c7);
   color: var(--fg-primary-color, #4a443c);
 }
 
-.kit-btn--subtle:hover:not(:disabled) {
-  background-color: var(--bg-hover-color, #d9d1c7);
+.subtle:hover:not(:disabled):not(.is-disabled) {
+  background-color: var(--bg-tertiary-color, #d9d1c7);
+  border-color: var(--border-primary-color, #c7c0b6);
 }
 
-.kit-btn--outline {
-  background-color: transparent;
+.outline {
+  background-color: var(--bg-primary-color, #f3efe9);
   border-color: var(--border-primary-color, #c7c0b6);
   color: var(--fg-primary-color, #4a443c);
 }
 
-.kit-btn--outline:hover:not(:disabled) {
-  background-color: var(--bg-hover-color, rgba(142, 134, 123, 0.1));
-}
-
-.kit-btn:hover:not(:disabled) {
-  opacity: 0.94;
+.outline:hover:not(:disabled):not(.is-disabled) {
+  background-color: var(--bg-secondary-color, #e8e2d9);
+  border-color: var(--fg-secondary-color, #8e867b);
 }
 </style>

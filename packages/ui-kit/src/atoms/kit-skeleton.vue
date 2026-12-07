@@ -6,6 +6,7 @@ export interface Props {
   count?: number
   height?: string | number
   width?: string | number
+  borderRadius?: string | number
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -24,52 +25,55 @@ const customStyle = computed(() => {
   if (props.width !== undefined)
     style.width = typeof props.width === 'number' ? `${props.width}px` : props.width
 
+  if (props.borderRadius !== undefined)
+    style.borderRadius = typeof props.borderRadius === 'number' ? `${props.borderRadius}px` : props.borderRadius
+
   return style
 })
 </script>
 
 <template>
   <div
-    class="kit-skeleton-group"
-    :class="{ 'kit-skeleton-group--card': type === 'card' || type === 'stat-card' }"
+    class="skeleton-group"
+    :class="{ 'is-card': type === 'card' || type === 'stat-card' }"
     aria-busy="true"
   >
     <template v-if="type === 'table-row' || type === 'table'">
-      <div class="kit-skeleton-table">
-        <div class="kit-skeleton-table-header">
+      <div class="skeleton-table">
+        <div class="table-header">
           <div
             v-for="(colWidth, idx) in TABLE_COLUMNS"
             :key="`h-${idx}`"
-            class="kit-skeleton-cell"
+            class="cell"
             :style="{ width: colWidth }"
           >
-            <div class="kit-skeleton-bone kit-skeleton-bone--header" />
+            <div class="bone bone-header" />
           </div>
         </div>
-        <div v-for="i in count" :key="i" class="kit-skeleton-table-row">
+        <div v-for="i in count" :key="i" class="table-row">
           <div
             v-for="(colWidth, idx) in TABLE_COLUMNS"
             :key="`r-${i}-${idx}`"
-            class="kit-skeleton-cell"
+            class="cell"
             :style="{ width: colWidth }"
           >
-            <div class="kit-skeleton-bone kit-skeleton-bone--cell" />
+            <div class="bone bone-cell" />
           </div>
         </div>
       </div>
     </template>
 
     <template v-else-if="type === 'card' || type === 'stat-card'">
-      <div v-for="i in count" :key="i" class="kit-skeleton-card">
-        <div class="kit-skeleton-bone kit-skeleton-card__value" />
-        <div class="kit-skeleton-bone kit-skeleton-card__label" />
+      <div v-for="i in count" :key="i" class="skeleton-card">
+        <div class="bone card-value" />
+        <div class="bone card-label" />
       </div>
     </template>
 
     <template v-else-if="type === 'form-item'">
-      <div v-for="i in count" :key="i" class="kit-skeleton-form-item">
-        <div class="kit-skeleton-bone kit-skeleton-form-label" />
-        <div class="kit-skeleton-bone kit-skeleton-form-input" />
+      <div v-for="i in count" :key="i" class="form-item">
+        <div class="bone form-label" />
+        <div class="bone form-input" />
       </div>
     </template>
 
@@ -77,7 +81,7 @@ const customStyle = computed(() => {
       <div
         v-for="i in count"
         :key="i"
-        class="kit-skeleton-bone kit-skeleton-avatar"
+        class="bone avatar"
         :style="customStyle"
       />
     </template>
@@ -86,7 +90,7 @@ const customStyle = computed(() => {
       <div
         v-for="i in count"
         :key="i"
-        class="kit-skeleton-bone kit-skeleton-text"
+        class="bone text"
         :style="customStyle"
       />
     </template>
@@ -94,7 +98,7 @@ const customStyle = computed(() => {
 </template>
 
 <style scoped>
-@keyframes kit-skeleton-shimmer {
+@keyframes shimmer {
   0% {
     background-position: 200% 0;
   }
@@ -103,17 +107,17 @@ const customStyle = computed(() => {
   }
 }
 
-.kit-skeleton-group {
+.skeleton-group {
   width: 100%;
 }
 
-.kit-skeleton-group--card {
+.is-card {
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
 }
 
-.kit-skeleton-bone {
+.bone {
   background: linear-gradient(
     90deg,
     rgba(74, 68, 60, 0.08) 25%,
@@ -121,30 +125,30 @@ const customStyle = computed(() => {
     rgba(74, 68, 60, 0.08) 75%
   );
   background-size: 200% 100%;
-  animation: kit-skeleton-shimmer 1.5s infinite linear;
+  animation: shimmer 1.5s infinite linear;
   border-radius: 4px;
 }
 
-.kit-skeleton-text {
+.text {
   width: 100%;
   height: 16px;
 }
 
-.kit-skeleton-text + .kit-skeleton-text {
+.text + .text {
   margin-top: 8px;
 }
 
-.kit-skeleton-avatar {
+.avatar {
   width: 40px;
   height: 40px;
   border-radius: 50%;
 }
 
-.kit-skeleton-table {
+.skeleton-table {
   width: 100%;
 }
 
-.kit-skeleton-table-header {
+.table-header {
   display: flex;
   align-items: center;
   padding: 10px 12px;
@@ -152,7 +156,7 @@ const customStyle = computed(() => {
   border-bottom: 1px solid var(--border-primary-color, #c7c0b6);
 }
 
-.kit-skeleton-table-row {
+.table-row {
   display: flex;
   align-items: center;
   padding: 10px 12px;
@@ -160,24 +164,24 @@ const customStyle = computed(() => {
   border-bottom: 1px solid var(--border-secondary-color, #d9d1c7);
 }
 
-.kit-skeleton-cell {
+.cell {
   display: flex;
   align-items: center;
 }
 
-.kit-skeleton-bone--header {
+.bone-header {
   width: 100%;
   height: 12px;
   border-radius: 3px;
 }
 
-.kit-skeleton-bone--cell {
+.bone-cell {
   width: 100%;
   height: 16px;
 }
 
-.kit-skeleton-card {
-  border-radius: 8px;
+.skeleton-card {
+  border-radius: 10px;
   border: 1px solid var(--border-secondary-color, #d9d1c7);
   background: var(--bg-secondary-color, #e8e2d9);
   padding: 20px;
@@ -189,31 +193,31 @@ const customStyle = computed(() => {
   justify-content: center;
 }
 
-.kit-skeleton-card__value {
+.card-value {
   width: 60px;
   height: 38px;
   border-radius: 6px;
 }
 
-.kit-skeleton-card__label {
+.card-label {
   width: 120px;
   height: 16px;
   margin-top: 4px;
 }
 
-.kit-skeleton-form-item {
+.form-item {
   margin-bottom: 20px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.kit-skeleton-form-label {
+.form-label {
   width: 110px;
   height: 14px;
 }
 
-.kit-skeleton-form-input {
+.form-input {
   width: 100%;
   height: 38px;
   border-radius: 6px;

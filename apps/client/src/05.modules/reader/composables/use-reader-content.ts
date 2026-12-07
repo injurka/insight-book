@@ -457,6 +457,9 @@ export function useReaderContent(pageSource?: Ref<PagePayload | null | undefined
     if (sentenceTexts.size === 0)
       return false
 
+    if (currentPage.value && readerStore.pendingAutoTranslatePageNum === currentPage.value.pageNum)
+      return true
+
     return analysisStore.taskQueue.some(task => task.type === 'sentence'
       && sentenceTexts.has(task.text) && task.status !== 'done' && task.status !== 'error')
   })

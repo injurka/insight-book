@@ -18,7 +18,7 @@ defineProps<Props>()
   <div class="activity">
     <UserLearningTotals :totals="analytics.totals" />
 
-    <div class="activity__split activity__split--wide-left">
+    <div class="split wide-left">
       <KitPanel title="Карта активности" icon="mdi:calendar-month-outline">
         <template #meta>
           {{ analytics.activeDaysLast30 }} акт. дн. за 30 дней
@@ -29,7 +29,7 @@ defineProps<Props>()
       <UserFunnelSteps :steps="analytics.funnelSteps" />
     </div>
 
-    <div class="activity__split">
+    <div class="split">
       <UserRecentBooks :books="analytics.recentBooks" />
       <UserAiUsage :llm="analytics.llm" />
     </div>
@@ -45,7 +45,7 @@ defineProps<Props>()
   min-width: 0;
 }
 
-.activity__split {
+.split {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -53,11 +53,11 @@ defineProps<Props>()
 }
 
 @container (min-width: 820px) {
-  .activity__split {
+  .split {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .activity__split--wide-left {
+  .wide-left {
     grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
   }
 }
