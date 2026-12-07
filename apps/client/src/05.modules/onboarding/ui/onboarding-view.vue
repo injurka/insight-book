@@ -74,6 +74,12 @@ function prevStep() {
   }
 }
 function finishOnboarding() {
+  trackEvent('onboarding_completed', { step: currentStep.value + 1 })
+  localStorage.setItem('insight_onboarding_completed', 'true')
+  router.push(AppRoutePaths.Home)
+}
+function skipOnboarding() {
+  trackEvent('onboarding_skipped', { step: currentStep.value + 1 })
   localStorage.setItem('insight_onboarding_completed', 'true')
   router.push(AppRoutePaths.Home)
 }
@@ -115,7 +121,7 @@ function finishOnboarding() {
         </button>
       </div>
 
-      <button class="skip-btn" title="Пропустить" @click="finishOnboarding">
+      <button class="skip-btn" title="Пропустить" @click="skipOnboarding">
         <span>Пропустить</span>
         <Icon icon="mdi:arrow-right" />
       </button>

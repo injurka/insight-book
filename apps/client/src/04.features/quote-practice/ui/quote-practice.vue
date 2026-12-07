@@ -3,6 +3,7 @@ import type { WordToken } from '../model'
 import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useTracking } from '~/01.shared/composables/use-tracking'
 import { useTts } from '~/01.shared/composables/use-tts'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
@@ -21,6 +22,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { trackEvent } = useTracking()
 const tts = useTts()
 
 const allWords = ref<WordToken[]>([])
@@ -73,6 +75,7 @@ function handleCheck() {
   if (isCorrect.value) {
     isSuccess.value = true
     hasError.value = false
+    trackEvent('quote_practice_completed', props.bookLanguage ? { language: props.bookLanguage } : undefined)
 
     if (props.bookLanguage) {
       setTimeout(() => {

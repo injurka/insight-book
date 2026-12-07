@@ -10,48 +10,57 @@ interface Props {
 
 const props = defineProps<Props>()
 
+const learnedPercent = computed(() => {
+  if (props.totals.totalWords <= 0)
+    return 0
+
+  return Math.round((props.totals.learnedWords / props.totals.totalWords) * 100)
+})
+
 const items = computed(() => [
   {
     key: 'books',
     icon: 'mdi:bookshelf',
     label: 'Книг',
     value: props.totals.booksCount,
-    hint: '',
+    sub: '',
   },
   {
     key: 'pages',
     icon: 'mdi:book-open-page-variant-outline',
     label: 'Страниц прочитано',
     value: props.totals.pagesRead,
-    hint: '',
+    sub: '',
   },
   {
     key: 'words',
     icon: 'mdi:book-alphabet',
     label: 'Слов в словаре',
     value: props.totals.totalWords,
-    hint: `выучено ${props.totals.learnedWords}`,
+    sub: props.totals.totalWords > 0
+      ? `выучено ${props.totals.learnedWords.toLocaleString('ru-RU')} (${learnedPercent.value}%)`
+      : '',
   },
   {
     key: 'reviews',
     icon: 'mdi:cards-outline',
     label: 'Повторений',
     value: props.totals.wordsReviewed,
-    hint: '',
+    sub: '',
   },
   {
     key: 'highlights',
     icon: 'mdi:marker',
     label: 'Заметок',
     value: props.totals.highlightsCount,
-    hint: '',
+    sub: '',
   },
   {
-    key: 'plugins',
-    icon: 'mdi:puzzle-outline',
-    label: 'Плагинов',
-    value: props.totals.pluginsCount,
-    hint: `push ${props.totals.pushEnabled ? 'вкл' : 'выкл'}`,
+    key: 'quizzes',
+    icon: 'mdi:head-question-outline',
+    label: 'Квизов пройдено',
+    value: props.totals.quizzesCompleted,
+    sub: '',
   },
 ])
 </script>
@@ -66,9 +75,10 @@ const items = computed(() => [
             {{ item.value.toLocaleString('ru-RU') }}
           </div>
           <div class="label">
-            {{ item.label }}<template v-if="item.hint">
-              · {{ item.hint }}
-            </template>
+            {{ item.label }}
+          </div>
+          <div v-if="item.sub" class="sub">
+            {{ item.sub }}
           </div>
         </div>
       </div>
@@ -79,7 +89,7 @@ const items = computed(() => [
 <style scoped>
 .totals {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 10px;
 }
 
@@ -101,20 +111,28 @@ const items = computed(() => [
 
 .texts {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .value {
   font-size: 17px;
   font-weight: 700;
   line-height: 1.2;
+  font-variant-numeric: tabular-nums;
   color: var(--fg-primary-color, #4a443c);
 }
 
 .label {
   font-size: 12px;
   color: var(--fg-secondary-color, #8e867b);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.3;
+}
+
+.sub {
+  font-size: 11px;
+  color: var(--fg-accent-color, #4b8266);
+  line-height: 1.3;
 }
 </style>

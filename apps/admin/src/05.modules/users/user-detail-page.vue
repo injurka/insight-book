@@ -27,6 +27,7 @@ const user = ref<UserDetail | null>(null)
 const analytics = ref<AdminUserDetailedAnalytics | null>(null)
 const tiers = ref<SubscriptionTier[]>(DEFAULT_SUBSCRIPTION_TIERS)
 const activeTab = ref<UserDetailTab>(parseTabQuery(route.query.tab))
+const selectedEventDate = ref<string | null>(parseDateQuery(route.query.date))
 const loading = ref(true)
 const error = ref('')
 const tabs: TabItem<UserDetailTab>[] = [
@@ -39,6 +40,9 @@ watch(() => props.id, () => load())
 watch(() => route.query.tab, (val) => {
   activeTab.value = parseTabQuery(val)
 })
+watch(() => route.query.date, (val) => {
+  selectedEventDate.value = parseDateQuery(val)
+})
 
 function parseTabQuery(raw: unknown): UserDetailTab {
   if (raw === 'settings' || raw === 'events')
@@ -46,12 +50,31 @@ function parseTabQuery(raw: unknown): UserDetailTab {
 
   return 'activity'
 }
+function parseDateQuery(raw: unknown): string | null {
+  if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw))
+    return raw
+
+  return null
+}
 function selectTab(tab: UserDetailTab) {
   if (activeTab.value === tab)
     return
 
   activeTab.value = tab
+
+  if (tab !== 'events')
+    selectedEventDate.value = null
+
   router.replace({ query: tab === 'activity' ? {} : { tab } })
+}
+function handleSelectHeatmapDate(date: string) {
+  selectedEventDate.value = date
+  activeTab.value = 'events'
+  router.replace({ query: { tab: 'events', date } })
+}
+function handleClearEventDate() {
+  selectedEventDate.value = null
+  router.replace({ query: { tab: 'events' } })
 }
 async function load() {
   loading.value = true
@@ -139,12 +162,20 @@ onMounted(() => load())
       </div>
 
       <div v-if="activeTab === 'activity'" class="panel">
-        <UserActivityPanel v-if="analytics" :analytics="analytics" />
+        <UserActivityPanel
+          v-if="analytics"
+          :analytics="analytics"
+          @select-date="handleSelectHeatmapDate"
+        />
         <KitSkeleton v-else height="260px" border-radius="10px" />
       </div>
 
       <div v-else-if="activeTab === 'events'" class="panel">
-        <UserEventsTimeline :user-id="user.id" />
+        <UserEventsTimeline
+          :user-id="user.id"
+          :selected-date="selectedEventDate"
+          @clear-date="handleClearEventDate"
+        />
       </div>
 
       <div v-else class="settings">

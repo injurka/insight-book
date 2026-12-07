@@ -120,6 +120,8 @@ export class UserEventRepository {
   async listEvents(opts: {
     userId?: number
     events?: string[]
+    sinceIso?: string
+    untilIso?: string
     limit: number
     offset: number
   }): Promise<{ rows: RawEventFeedRow[], total: number }> {
@@ -130,6 +132,12 @@ export class UserEventRepository {
 
     if (opts.events && opts.events.length > 0)
       conditions.push(inArray(schema.userEvents.event, opts.events))
+
+    if (opts.sinceIso)
+      conditions.push(gte(schema.userEvents.createdAt, opts.sinceIso))
+
+    if (opts.untilIso)
+      conditions.push(lt(schema.userEvents.createdAt, opts.untilIso))
 
     const where = conditions.length > 0 ? and(...conditions) : undefined
 
@@ -163,17 +171,39 @@ export class UserEventRepository {
     }
   }
 
-  async getUserTopEvents(userId: number, limit: number = 8): Promise<Array<{ event: string, count: number }>> {
+  async getUserEventCounts(userId: number, opts?: { sinceIso?: string, untilIso?: string }): Promise<Array<{ event: string, count: number }>> {
+    const conditions: SQL[] = [eq(schema.userEvents.userId, userId)]
+
+    if (opts?.sinceIso)
+      conditions.push(gte(schema.userEvents.createdAt, opts.sinceIso))
+
+    if (opts?.untilIso)
+      conditions.push(lt(schema.userEvents.createdAt, opts.untilIso))
+
     return db
       .select({
         event: schema.userEvents.event,
         count: sql<number>`count(*)`.mapWith(Number),
       })
       .from(schema.userEvents)
-      .where(eq(schema.userEvents.userId, userId))
+      .where(and(...conditions))
       .groupBy(schema.userEvents.event)
       .orderBy(desc(sql`count(*)`))
-      .limit(limit)
+  }
+
+  async getBookTitlesByIds(ids: number[]): Promise<Map<number, string>> {
+    if (ids.length === 0)
+      return new Map()
+
+    const rows = await db
+      .select({
+        id: schema.books.id,
+        title: schema.books.title,
+      })
+      .from(schema.books)
+      .where(inArray(schema.books.id, ids))
+
+    return new Map(rows.map(row => [row.id, row.title]))
   }
 }
 

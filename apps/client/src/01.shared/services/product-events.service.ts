@@ -1,34 +1,15 @@
 import type { QueuedProductEvent } from '~/01.shared/types/schemas/activity.schema'
+import { isAllowedProductEvent } from '@injurka/insight-book-contracts'
 
 const STORAGE_KEY = 'insight_product_events_queue'
 const MAX_QUEUE_SIZE = 50
 export const IMMEDIATE_FLUSH_BATCH_SIZE = 15
 
-const CAPTURED_PRODUCT_EVENTS = new Set<string>([
-  'register_success',
-  'login_success',
-  'pwa_installed',
-  'book_uploaded',
-  'custom_manga_created',
-  'public_book_search',
-  'public_book_downloaded',
-  'book_opened',
-  'reading_session_ended',
-  'parallel_view_toggled',
-  'tts_played',
-  'ai_analyze',
-  'ai_word_lookup',
-  'book_full_analysis_started',
-  'word_saved_to_dict',
-  'deck_created',
-  'srs_training_started',
-  'srs_training_finished',
-  'anki_export_downloaded',
-])
-
 const EVENT_COOLDOWN_MS: Record<string, number> = {
   public_book_search: 2_500,
   tts_played: 1_500,
+  limits_page_viewed: 10_000,
+  plugin_opened: 3_000,
 }
 
 const REDACTED_KEYS = new Set(['word', 'query', 'sentence', 'text', 'prompt', 'message', 'email'])
@@ -121,7 +102,7 @@ function sanitizeClientMeta(raw?: Record<string, unknown>): Record<string, strin
 }
 
 export function enqueueProductEvent(eventName: string, eventData?: Record<string, unknown>): boolean {
-  if (!CAPTURED_PRODUCT_EVENTS.has(eventName))
+  if (!isAllowedProductEvent(eventName))
     return false
 
   const now = Date.now()

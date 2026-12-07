@@ -34,8 +34,13 @@ export type {
   UserDetail,
   UserFunnelStepStatus,
   UserHeatmapDay,
+  UserInstalledPlugin,
+  UserLanguageStat,
+  UserLearningProfile,
   UserLifecycleSegment,
   UserLlmActionUsage,
+  UserLlmModelUsage,
+  UserLlmPeriodBreakdown,
   UserRecentBook,
   UserRow,
 } from '@injurka/insight-book-contracts'

@@ -349,9 +349,16 @@ router.afterEach((to, _from, failure) => {
   if (failure)
     return
 
-  const { trackPageview } = useTracking()
+  const { trackPageview, trackEvent } = useTracking()
   const pageviewPath = to.name === AppRouteNames.YandexCallback ? to.path : to.fullPath
   trackPageview(pageviewPath, String(to.name || ''))
+
+  if (to.path.startsWith('/plugin/')) {
+    const pluginId = to.path.split('/')[2]
+
+    if (pluginId)
+      trackEvent?.('plugin_opened', { pluginId })
+  }
 
   if (to.name === AppRouteNames.Home) {
     try {

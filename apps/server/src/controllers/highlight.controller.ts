@@ -1,6 +1,7 @@
 import { CreateHighlightRequestSchema, UpdateHighlightRequestSchema } from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
 import { highlightService } from '../services/highlight.service'
+import { userEventService } from '../services/user-event.service'
 import { authPlugin } from '../utils/auth'
 import { cachePlugin } from '../utils/cache'
 import { handleElysiaError } from '../utils/errors'
@@ -21,7 +22,13 @@ export const highlightRouter = new Elysia({ prefix: '/api/highlights' })
     })),
   })
   .post('/', async ({ body, userId, request }) => {
-    return withIdempotency({ userId, request, method: 'POST', path: '/api/highlights' }, database => highlightService.createHighlight(userId, body, database))
+    const result = await withIdempotency({ userId, request, method: 'POST', path: '/api/highlights' }, database => highlightService.createHighlight(userId, body, database))
+
+    void userEventService.recordServerEvent(userId, 'highlight_created', {
+      bookId: body.bookId,
+    })
+
+    return result
   }, {
     body: CreateHighlightRequestSchema,
   })

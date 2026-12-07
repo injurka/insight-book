@@ -3,6 +3,7 @@ import { ERROR_CODES } from '../constants/error-codes'
 import { db } from '../db'
 import * as schema from '../db/schema'
 import { AppError } from '../utils/errors'
+import { userEventService } from './user-event.service'
 
 export async function checkTokenLimit(userId: number, neededTokens: number = 1): Promise<void> {
   const user = await db.query.users.findFirst({
@@ -12,6 +13,7 @@ export async function checkTokenLimit(userId: number, neededTokens: number = 1):
 
   // 1. Абсолютный исторический лимит пользователя (если он задан)
   if (user && user.tokenLimit !== null && (user.usedTokens + neededTokens) > user.tokenLimit) {
+    void userEventService.recordServerEvent(userId, 'limit_reached', { limitType: 'tokens' })
     throw new AppError(403, ERROR_CODES.LIMITS.TOKEN_LIMIT_EXCEEDED, 'AI token limit exceeded')
   }
 
@@ -46,6 +48,7 @@ export async function checkBookLimit(userId: number): Promise<void> {
       .where(sql`${schema.books.userId} = ${userId} AND datetime(${schema.books.createdAt}) >= datetime(${user.periodStart})`)
 
     if (count >= user.bookLimit) {
+      void userEventService.recordServerEvent(userId, 'limit_reached', { limitType: 'books' })
       throw new AppError(
         403,
         ERROR_CODES.LIMITS.BOOK_LIMIT_EXCEEDED,

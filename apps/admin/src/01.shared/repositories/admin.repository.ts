@@ -70,6 +70,8 @@ export interface ListEventsQuery {
   event?: string
   category?: ProductEventCategory | 'all'
   targetUserId?: number
+  days?: number
+  date?: string
 }
 
 export interface IAdminRepository {

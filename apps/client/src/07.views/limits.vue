@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useTracking } from '~/01.shared/composables/use-tracking'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { useAuthStore } from '~/01.shared/store/auth.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
@@ -10,7 +12,12 @@ import SettingsTokensPanel from '~/05.modules/settings/ui/panels/settings-tokens
 
 const router = useRouter()
 const { t } = useI18n()
+const { trackEvent } = useTracking()
 const authStore = useAuthStore()
+
+onMounted(() => {
+  trackEvent('limits_page_viewed')
+})
 </script>
 
 <template>

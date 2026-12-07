@@ -390,7 +390,11 @@ export const useLibraryStore = defineStore('library', () => {
         await queryCache.invalidateQueries({ key: booksKey })
       }
 
-      trackEvent('book_uploaded', { format: ext, size_mb: Math.round(file.size / 1048576) })
+      const sizeMeta = file.size < 1_048_576
+        ? { size_kb: Math.max(1, Math.round(file.size / 1024)) }
+        : { size_mb: Math.round((file.size / 1_048_576) * 10) / 10 }
+
+      trackEvent('book_uploaded', { format: ext, ...sizeMeta })
 
       return book
     },

@@ -1,5 +1,6 @@
 import { Elysia, t } from 'elysia'
 import { pushService } from '../services/push.service'
+import { userEventService } from '../services/user-event.service'
 import { authPlugin } from '../utils/auth'
 import { handleElysiaError } from '../utils/errors'
 
@@ -10,7 +11,11 @@ export const pushRouter = new Elysia({ prefix: '/api/push' })
     return pushService.getVapidKey()
   })
   .post('/subscribe', async ({ body, userId }) => {
-    return pushService.subscribeWebPush(userId, body.endpoint, body.keys)
+    const result = await pushService.subscribeWebPush(userId, body.endpoint, body.keys)
+
+    void userEventService.recordServerEvent(userId, 'push_subscribed')
+
+    return result
   }, {
     body: t.Object({
       endpoint: t.String({ minLength: 1, maxLength: 2048 }),

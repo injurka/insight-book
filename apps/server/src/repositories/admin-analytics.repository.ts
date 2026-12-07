@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm'
 import { db } from '../db'
 import * as schema from '../db/schema'
 
@@ -253,6 +253,7 @@ export class AdminAnalyticsRepository {
         bookId: schema.readingProgress.bookId,
         title: schema.books.title,
         language: schema.books.language,
+        isPublic: schema.books.isPublic,
         currentPage: schema.readingProgress.currentPage,
         totalPages: schema.books.totalPages,
         status: schema.readingProgress.status,
@@ -356,6 +357,114 @@ export class AdminAnalyticsRepository {
       .get()
 
     return row?.count ?? 0
+  }
+
+  async getUserBookLanguages(userId: number): Promise<Array<{ language: string, booksCount: number }>> {
+    return db
+      .select({
+        language: schema.books.language,
+        booksCount: sql<number>`count(*)`.mapWith(Number),
+      })
+      .from(schema.books)
+      .where(eq(schema.books.userId, userId))
+      .groupBy(schema.books.language)
+  }
+
+  async getUserDictionaryLanguages(userId: number): Promise<Array<{
+    language: string
+    totalWords: number
+    learnedWords: number
+  }>> {
+    return db
+      .select({
+        language: schema.userDictionary.language,
+        totalWords: sql<number>`count(*)`.mapWith(Number),
+        learnedWords: sql<number>`SUM(CASE WHEN ${schema.userDictionary.state} = 2 THEN 1 ELSE 0 END)`.mapWith(Number),
+      })
+      .from(schema.userDictionary)
+      .where(eq(schema.userDictionary.userId, userId))
+      .groupBy(schema.userDictionary.language)
+  }
+
+  async getUserInstalledPlugins(userId: number): Promise<Array<{
+    pluginId: string
+    name: string
+    icon: string | null
+    isEnabled: boolean
+  }>> {
+    const rows = await db
+      .select({
+        pluginId: schema.userPlugins.pluginId,
+        catalogName: schema.catalogPlugins.name,
+        icon: schema.catalogPlugins.icon,
+        isEnabled: schema.userPlugins.isEnabled,
+      })
+      .from(schema.userPlugins)
+      .leftJoin(schema.catalogPlugins, eq(schema.userPlugins.pluginId, schema.catalogPlugins.id))
+      .where(eq(schema.userPlugins.userId, userId))
+      .orderBy(asc(schema.userPlugins.createdAt))
+
+    return rows.map(row => ({
+      pluginId: row.pluginId,
+      name: row.catalogName || row.pluginId,
+      icon: row.icon ?? null,
+      isEnabled: Boolean(row.isEnabled),
+    }))
+  }
+
+  async getUserBookWordCounts(userId: number, bookIds: number[]): Promise<Map<number, number>> {
+    if (bookIds.length === 0)
+      return new Map()
+
+    const rows = await db
+      .select({
+        bookId: schema.wordEncounters.bookId,
+        count: sql<number>`COUNT(DISTINCT ${schema.wordEncounters.wordId})`.mapWith(Number),
+      })
+      .from(schema.wordEncounters)
+      .where(and(eq(schema.wordEncounters.userId, userId), inArray(schema.wordEncounters.bookId, bookIds)))
+      .groupBy(schema.wordEncounters.bookId)
+
+    const result = new Map<number, number>()
+
+    for (const row of rows) {
+      if (row.bookId !== null)
+        result.set(row.bookId, row.count)
+    }
+
+    return result
+  }
+
+  async getUserBookHighlightCounts(userId: number, bookIds: number[]): Promise<Map<number, number>> {
+    if (bookIds.length === 0)
+      return new Map()
+
+    const rows = await db
+      .select({
+        bookId: schema.highlights.bookId,
+        count: sql<number>`count(*)`.mapWith(Number),
+      })
+      .from(schema.highlights)
+      .where(and(eq(schema.highlights.userId, userId), inArray(schema.highlights.bookId, bookIds)))
+      .groupBy(schema.highlights.bookId)
+
+    return new Map(rows.map(row => [row.bookId, row.count]))
+  }
+
+  async getUserProfileEventSignals(userId: number): Promise<Array<{
+    event: string
+    meta: Record<string, string | number | boolean | null> | null
+    createdAt: string
+  }>> {
+    return db
+      .select({
+        event: schema.userEvents.event,
+        meta: schema.userEvents.meta,
+        createdAt: schema.userEvents.createdAt,
+      })
+      .from(schema.userEvents)
+      .where(and(eq(schema.userEvents.userId, userId), inArray(schema.userEvents.event, ['reading_session_ended', 'pwa_installed', 'custom_llm_enabled'])))
+      .orderBy(asc(schema.userEvents.createdAt))
   }
 }
 

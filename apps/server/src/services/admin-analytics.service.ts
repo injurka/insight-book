@@ -22,8 +22,11 @@ import type {
   UserAnalyticsSummaryFields,
   UserFunnelStepStatus,
   UserHeatmapDay,
+  UserLanguageStat,
   UserLifecycleSegment,
   UserLlmActionUsage,
+  UserLlmModelUsage,
+  UserLlmPeriodBreakdown,
 } from '../types/admin-analytics'
 import { ERROR_CODES } from '../constants/error-codes'
 import { adminAnalyticsRepository } from '../repositories/admin-analytics.repository'
@@ -783,6 +786,128 @@ export function computeAnalyticsOverview(
 
 const DATASET_CACHE_TTL_MS = 15_000
 
+function buildLlmPeriodBreakdown(rows: RawTokenUsageRow[], pricing: Record<string, PricingEntry>): UserLlmPeriodBreakdown {
+  let totalInputTokens = 0
+  let totalOutputTokens = 0
+  let totalCost = 0
+  const actionMap = new Map<string, UserLlmActionUsage>()
+  const modelMap = new Map<string, UserLlmModelUsage>()
+
+  for (const row of rows) {
+    const cost = calculateLlmCost([row], pricing)
+    totalInputTokens += row.inputTokens
+    totalOutputTokens += row.outputTokens
+    totalCost += cost
+
+    const prevAction = actionMap.get(row.action)
+
+    if (prevAction) {
+      prevAction.inputTokens += row.inputTokens
+      prevAction.outputTokens += row.outputTokens
+      prevAction.cost += cost
+    }
+    else {
+      actionMap.set(row.action, {
+        action: row.action,
+        inputTokens: row.inputTokens,
+        outputTokens: row.outputTokens,
+        cost,
+      })
+    }
+
+    const modelKey = row.model || 'unknown'
+    const prevModel = modelMap.get(modelKey)
+
+    if (prevModel) {
+      prevModel.inputTokens += row.inputTokens
+      prevModel.outputTokens += row.outputTokens
+      prevModel.cost += cost
+    }
+    else {
+      modelMap.set(modelKey, {
+        model: modelKey,
+        inputTokens: row.inputTokens,
+        outputTokens: row.outputTokens,
+        cost,
+      })
+    }
+  }
+
+  const byAction = Array.from(actionMap.values())
+    .map(entry => ({ ...entry, cost: Number(entry.cost.toFixed(4)) }))
+    .sort((a, b) => (b.inputTokens + b.outputTokens) - (a.inputTokens + a.outputTokens))
+
+  const byModel = Array.from(modelMap.values())
+    .map(entry => ({ ...entry, cost: Number(entry.cost.toFixed(4)) }))
+    .sort((a, b) => (b.cost - a.cost) || ((b.inputTokens + b.outputTokens) - (a.inputTokens + a.outputTokens)))
+
+  return {
+    totalCost: Number(totalCost.toFixed(4)),
+    totalInputTokens,
+    totalOutputTokens,
+    byAction,
+    byModel,
+  }
+}
+
+function buildUserLanguageStats(bookLangs: Array<{ language: string, booksCount: number }>, dictLangs: Array<{ language: string, totalWords: number, learnedWords: number }>): UserLanguageStat[] {
+  const map = new Map<string, UserLanguageStat>()
+
+  const getOrCreate = (rawLang: string): UserLanguageStat => {
+    const language = (rawLang || 'unknown').toLowerCase()
+    const existing = map.get(language)
+
+    if (existing)
+      return existing
+
+    const created: UserLanguageStat = { language, booksCount: 0, wordsCount: 0, learnedWords: 0 }
+    map.set(language, created)
+
+    return created
+  }
+
+  for (const row of bookLangs)
+    getOrCreate(row.language).booksCount += row.booksCount
+
+  for (const row of dictLangs) {
+    const item = getOrCreate(row.language)
+    item.wordsCount += row.totalWords
+    item.learnedWords += row.learnedWords
+  }
+
+  return Array.from(map.values())
+    .sort((a, b) => (b.wordsCount - a.wordsCount) || (b.booksCount - a.booksCount))
+}
+
+function extractUserEventSignals(rows: Array<{ event: string, meta: Record<string, string | number | boolean | null> | null }>): {
+  readingSecondsByBook: Map<number, number>
+  pwaInstalled: boolean
+  hasCustomLlm: boolean
+} {
+  const readingSecondsByBook = new Map<number, number>()
+  let pwaInstalled = false
+  let hasCustomLlm = false
+
+  for (const row of rows) {
+    if (row.event === 'pwa_installed') {
+      pwaInstalled = true
+    }
+    else if (row.event === 'custom_llm_enabled') {
+      const enabled = row.meta?.enabled
+      hasCustomLlm = enabled === true || enabled === 'yes' || enabled === 1
+    }
+    else if (row.event === 'reading_session_ended') {
+      const bookId = row.meta?.bookId ?? row.meta?.book_id
+      const duration = row.meta?.duration_seconds
+
+      if (typeof bookId === 'number' && typeof duration === 'number' && duration > 0)
+        readingSecondsByBook.set(bookId, (readingSecondsByBook.get(bookId) ?? 0) + Math.round(duration))
+    }
+  }
+
+  return { readingSecondsByBook, pwaInstalled, hasCustomLlm }
+}
+
 export class AdminAnalyticsService {
   private cachedDataset: { data: AnalyticsRawDataset, loadedAt: number } | null = null
   private inFlightDataset: Promise<AnalyticsRawDataset> | null = null
@@ -971,7 +1096,7 @@ export class AdminAnalyticsService {
     const [
       allDaily,
       tokenRows,
-      recentBooks,
+      recentBooksRaw,
       booksCount,
       dictAgg,
       progAgg,
@@ -979,6 +1104,10 @@ export class AdminAnalyticsService {
       quizAgg,
       pluginsCount,
       pushCount,
+      bookLangs,
+      dictLangs,
+      installedPlugins,
+      eventSignalsRaw,
     ] = await Promise.all([
       adminAnalyticsRepository.getUserDailyActivity(targetUserId),
       adminAnalyticsRepository.getUserTokenUsage(targetUserId),
@@ -990,7 +1119,27 @@ export class AdminAnalyticsService {
       adminAnalyticsRepository.getUserQuizAgg(targetUserId),
       adminAnalyticsRepository.getUserPluginsCount(targetUserId),
       adminAnalyticsRepository.getUserPushCount(targetUserId),
+      adminAnalyticsRepository.getUserBookLanguages(targetUserId),
+      adminAnalyticsRepository.getUserDictionaryLanguages(targetUserId),
+      adminAnalyticsRepository.getUserInstalledPlugins(targetUserId),
+      adminAnalyticsRepository.getUserProfileEventSignals(targetUserId),
     ])
+
+    const recentBookIds = recentBooksRaw.map(book => book.bookId)
+    const [bookWordCounts, bookHighlightCounts] = await Promise.all([
+      adminAnalyticsRepository.getUserBookWordCounts(targetUserId, recentBookIds),
+      adminAnalyticsRepository.getUserBookHighlightCounts(targetUserId, recentBookIds),
+    ])
+
+    const { readingSecondsByBook, pwaInstalled, hasCustomLlm } = extractUserEventSignals(eventSignalsRaw)
+
+    const recentBooks = recentBooksRaw.map(book => ({
+      ...book,
+      isPublic: Boolean(book.isPublic),
+      readingSeconds: readingSecondsByBook.get(book.bookId) ?? 0,
+      wordsCount: bookWordCounts.get(book.bookId) ?? 0,
+      highlightsCount: bookHighlightCounts.get(book.bookId) ?? 0,
+    }))
 
     let pagesRead = 0
     let wordsAdded = 0
@@ -1044,10 +1193,8 @@ export class AdminAnalyticsService {
 
     const pricing = getAiConfig().pricing
     let latestTokenDate: string | null = null
-    let totalInputTokens = 0
-    let totalOutputTokens = 0
-    let totalCost = 0
-    const actionMap = new Map<string, UserLlmActionUsage>()
+    const tokenRows7d: RawTokenUsageRow[] = []
+    const tokenRows30d: RawTokenUsageRow[] = []
 
     for (const row of tokenRows) {
       if (row.inputTokens > 0 || row.outputTokens > 0) {
@@ -1057,27 +1204,16 @@ export class AdminAnalyticsService {
           latestTokenDate = row.date
       }
 
-      const cost = calculateLlmCost([row], pricing)
-      totalInputTokens += row.inputTokens
-      totalOutputTokens += row.outputTokens
-      totalCost += cost
+      if (row.date >= since30Str && row.date <= todayDateStr)
+        tokenRows30d.push(row)
 
-      const existing = actionMap.get(row.action)
-
-      if (existing) {
-        existing.inputTokens += row.inputTokens
-        existing.outputTokens += row.outputTokens
-        existing.cost += cost
-      }
-      else {
-        actionMap.set(row.action, {
-          action: row.action,
-          inputTokens: row.inputTokens,
-          outputTokens: row.outputTokens,
-          cost,
-        })
-      }
+      if (row.date >= since7Str && row.date <= todayDateStr)
+        tokenRows7d.push(row)
     }
+
+    const llmAll = buildLlmPeriodBreakdown(tokenRows, pricing)
+    const llm30d = buildLlmPeriodBreakdown(tokenRows30d, pricing)
+    const llm7d = buildLlmPeriodBreakdown(tokenRows7d, pricing)
 
     const userLastActiveDate = toUtcDateStr(user.lastActiveAt)
 
@@ -1135,9 +1271,10 @@ export class AdminAnalyticsService {
       { key: 'retained', label: 'Вернулся снова', completed: retained },
     ]
 
-    const byAction = Array.from(actionMap.values())
-      .map(entry => ({ ...entry, cost: Number(entry.cost.toFixed(4)) }))
-      .sort((a, b) => (b.inputTokens + b.outputTokens) - (a.inputTokens + a.outputTokens))
+    const languages = buildUserLanguageStats(bookLangs, dictLangs)
+    const avgActiveDaySeconds = activeDates.size > 0
+      ? Math.round(totalActiveSeconds / activeDates.size)
+      : 0
 
     return {
       userId: user.id,
@@ -1166,13 +1303,26 @@ export class AdminAnalyticsService {
         pushEnabled: pushCount > 0,
       },
       funnelSteps,
+      profile: {
+        avgActiveDaySeconds,
+        hasCustomLlm,
+        pwaInstalled,
+        languages,
+        plugins: installedPlugins,
+      },
       heatmap,
       recentBooks,
       llm: {
-        totalCost: Number(totalCost.toFixed(4)),
-        totalInputTokens,
-        totalOutputTokens,
-        byAction,
+        totalCost: llmAll.totalCost,
+        totalInputTokens: llmAll.totalInputTokens,
+        totalOutputTokens: llmAll.totalOutputTokens,
+        byAction: llmAll.byAction,
+        byModel: llmAll.byModel,
+        periods: {
+          '7d': llm7d,
+          '30d': llm30d,
+          'all': llmAll,
+        },
       },
     }
   }

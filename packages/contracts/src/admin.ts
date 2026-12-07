@@ -164,6 +164,10 @@ export const UserRecentBookSchema = z.object({
   totalPages: z.number(),
   status: z.string(),
   updatedAt: z.string(),
+  isPublic: z.boolean().default(false),
+  readingSeconds: z.number().default(0),
+  wordsCount: z.number().default(0),
+  highlightsCount: z.number().default(0),
 })
 
 export const UserLlmActionUsageSchema = z.object({
@@ -171,6 +175,43 @@ export const UserLlmActionUsageSchema = z.object({
   inputTokens: z.number(),
   outputTokens: z.number(),
   cost: z.number(),
+})
+
+export const UserLlmModelUsageSchema = z.object({
+  model: z.string(),
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  cost: z.number(),
+})
+
+export const UserLlmPeriodBreakdownSchema = z.object({
+  totalCost: z.number(),
+  totalInputTokens: z.number(),
+  totalOutputTokens: z.number(),
+  byAction: z.array(UserLlmActionUsageSchema),
+  byModel: z.array(UserLlmModelUsageSchema),
+})
+
+export const UserLanguageStatSchema = z.object({
+  language: z.string(),
+  booksCount: z.number(),
+  wordsCount: z.number(),
+  learnedWords: z.number(),
+})
+
+export const UserInstalledPluginSchema = z.object({
+  pluginId: z.string(),
+  name: z.string(),
+  icon: z.string().nullable().default(null),
+  isEnabled: z.boolean(),
+})
+
+export const UserLearningProfileSchema = z.object({
+  avgActiveDaySeconds: z.number().default(0),
+  hasCustomLlm: z.boolean().default(false),
+  pwaInstalled: z.boolean().default(false),
+  languages: z.array(UserLanguageStatSchema).default([]),
+  plugins: z.array(UserInstalledPluginSchema).default([]),
 })
 
 export const UserFunnelStepStatusSchema = z.object({
@@ -205,6 +246,7 @@ export const AdminUserDetailedAnalyticsSchema = z.object({
     pluginsCount: z.number(),
     pushEnabled: z.boolean(),
   }),
+  profile: UserLearningProfileSchema.optional(),
   funnelSteps: z.array(UserFunnelStepStatusSchema),
   heatmap: z.array(UserHeatmapDaySchema),
   recentBooks: z.array(UserRecentBookSchema),
@@ -213,6 +255,12 @@ export const AdminUserDetailedAnalyticsSchema = z.object({
     totalInputTokens: z.number(),
     totalOutputTokens: z.number(),
     byAction: z.array(UserLlmActionUsageSchema),
+    byModel: z.array(UserLlmModelUsageSchema).default([]),
+    periods: z.object({
+      '7d': UserLlmPeriodBreakdownSchema,
+      '30d': UserLlmPeriodBreakdownSchema,
+      'all': UserLlmPeriodBreakdownSchema,
+    }).optional(),
   }),
 })
 
@@ -285,6 +333,7 @@ export const AdminUserEventsResponseSchema = AdminEventStreamResponseSchema.exte
     label: z.string(),
     count: z.number(),
   })),
+  categoryCounts: z.record(z.string(), z.number()).default({}),
 })
 
 export const AdminCustomFunnelResponseSchema = z.object({
@@ -373,8 +422,6 @@ export interface PaginatedResponse<T> {
 export type UserLifecycleSegment = z.infer<typeof UserLifecycleSegmentSchema>
 export type AdminUserSortBy = z.infer<typeof AdminUserSortBySchema>
 export type SortDirection = z.infer<typeof SortDirectionSchema>
-export type ProductEventCategory = z.infer<typeof ProductEventCategorySchema>
-export type EventMetaRecord = z.infer<typeof EventMetaRecordSchema>
 export type AdminUser = z.infer<typeof AdminUserSchema>
 export type AdminMeResponse = z.infer<typeof AdminMeResponseSchema>
 export type AdminLoginResponse = z.infer<typeof AdminLoginResponseSchema>
@@ -389,6 +436,11 @@ export type AdminAnalyticsOverview = z.infer<typeof AdminAnalyticsOverviewSchema
 export type UserHeatmapDay = z.infer<typeof UserHeatmapDaySchema>
 export type UserRecentBook = z.infer<typeof UserRecentBookSchema>
 export type UserLlmActionUsage = z.infer<typeof UserLlmActionUsageSchema>
+export type UserLlmModelUsage = z.infer<typeof UserLlmModelUsageSchema>
+export type UserLlmPeriodBreakdown = z.infer<typeof UserLlmPeriodBreakdownSchema>
+export type UserLanguageStat = z.infer<typeof UserLanguageStatSchema>
+export type UserInstalledPlugin = z.infer<typeof UserInstalledPluginSchema>
+export type UserLearningProfile = z.infer<typeof UserLearningProfileSchema>
 export type UserFunnelStepStatus = z.infer<typeof UserFunnelStepStatusSchema>
 export type AdminUserDetailedAnalytics = z.infer<typeof AdminUserDetailedAnalyticsSchema>
 export type ProductEventCatalogItem = z.infer<typeof ProductEventCatalogItemSchema>

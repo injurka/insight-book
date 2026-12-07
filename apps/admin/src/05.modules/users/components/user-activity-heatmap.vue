@@ -14,6 +14,9 @@ interface CalendarCell {
 }
 
 const props = defineProps<Props>()
+const emit = defineEmits<{
+  selectDate: [date: string]
+}>()
 
 const MS_PER_DAY = 86_400_000
 const DAYS_BACK = 181
@@ -83,6 +86,12 @@ function formatDateRu(dateStr: string): string {
 
   return `${d}.${m}.${y}`
 }
+function handleSelectCell(cell: CalendarCell) {
+  if (cell.level === 0)
+    return
+
+  emit('selectDate', cell.date)
+}
 </script>
 
 <template>
@@ -99,8 +108,14 @@ function formatDateRu(dateStr: string): string {
           v-for="cell in week"
           :key="cell.date"
           class="cell"
-          :class="`level-${cell.level}`"
+          :class="[`level-${cell.level}`, { clickable: cell.level > 0 }]"
+          :role="cell.level > 0 ? 'button' : undefined"
+          :tabindex="cell.level > 0 ? 0 : undefined"
+          :aria-label="cell.level > 0 ? `Показать события за ${formatDateRu(cell.date)}` : undefined"
           @mouseenter="hoveredCell = cell"
+          @click="handleSelectCell(cell)"
+          @keydown.enter.prevent="handleSelectCell(cell)"
+          @keydown.space.prevent="handleSelectCell(cell)"
         />
       </template>
     </div>
@@ -119,7 +134,7 @@ function formatDateRu(dateStr: string): string {
           </template>
         </template>
         <template v-else>
-          Наведите на ячейку, чтобы увидеть детали дня
+          Наведите на ячейку для деталей · клик откроет события дня
         </template>
       </div>
 
@@ -184,6 +199,15 @@ function formatDateRu(dateStr: string): string {
 
 .grid .cell:hover {
   transform: scale(1.2);
+}
+
+.clickable {
+  cursor: pointer;
+}
+
+.clickable:focus-visible {
+  outline: 2px solid var(--fg-accent-color, #4b8266);
+  outline-offset: 1px;
 }
 
 .level-0 {

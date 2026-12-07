@@ -5,6 +5,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
+import { useTracking } from '~/01.shared/composables/use-tracking'
 import { formatMarkdown } from '~/01.shared/lib/markdown'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
@@ -23,6 +24,7 @@ const visible = defineModel<boolean>('visible', { required: true })
 
 const repos = useRepos()
 const { t, locale } = useI18n()
+const { trackEvent } = useTracking()
 const toast = useToast()
 
 const messages = ref<{ id: string, sender: 'user' | 'ai', text: string }[]>([])
@@ -119,6 +121,7 @@ async function sendMessage() {
       payload.userPromptText = userText
 
     const res = await repos.dictionary.chat(payload)
+    trackEvent('llm_chat_sent', { language: payload.language })
     messages.value.push({
       id: String(Date.now() + 1),
       sender: 'ai',

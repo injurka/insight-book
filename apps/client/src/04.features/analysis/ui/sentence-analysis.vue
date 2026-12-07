@@ -517,6 +517,7 @@ onUnmounted(() => stop())
 
     .sentence-content {
       align-self: stretch;
+      justify-content: center;
       flex-grow: 1;
       padding: 14px 16px;
       background-color: var(--bg-tertiary-color);

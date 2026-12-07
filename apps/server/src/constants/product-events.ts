@@ -1,62 +1,22 @@
-export const USER_EVENTS_RETENTION_DAYS = 90
-export const MAX_EVENTS_PER_BATCH = 50
-export const MAX_META_KEYS = 8
-export const MAX_META_STRING_LENGTH = 80
+import type { EventMetaRecord } from '@injurka/insight-book-contracts'
+import { MAX_META_KEYS, MAX_META_STRING_LENGTH } from '@injurka/insight-book-contracts'
 
-export type ProductEventCategory = 'auth' | 'library' | 'reader' | 'ai' | 'learning'
-
-export interface ProductEventDefinition {
-  name: string
-  category: ProductEventCategory
-  label: string
-}
-
-export const PRODUCT_EVENT_CATALOG = [
-  // Auth & App
-  { name: 'register_success', category: 'auth', label: 'Регистрация аккаунта' },
-  { name: 'login_success', category: 'auth', label: 'Вход в аккаунт' },
-  { name: 'pwa_installed', category: 'auth', label: 'Установка PWA' },
-
-  // Library & Catalog
-  { name: 'book_uploaded', category: 'library', label: 'Загрузка своей книги' },
-  { name: 'custom_manga_created', category: 'library', label: 'Создание манги' },
-  { name: 'public_book_search', category: 'library', label: 'Поиск в публичном каталоге' },
-  { name: 'public_book_downloaded', category: 'library', label: 'Скачивание публичной книги' },
-
-  // Reader
-  { name: 'book_opened', category: 'reader', label: 'Открытие книги в читалке' },
-  { name: 'reading_session_ended', category: 'reader', label: 'Завершение сессии чтения' },
-  { name: 'parallel_view_toggled', category: 'reader', label: 'Параллельный перевод в читалке' },
-  { name: 'tts_played', category: 'reader', label: 'Озвучивание текста (TTS)' },
-
-  // AI & Lexical Analysis
-  { name: 'ai_analyze', category: 'ai', label: 'AI-разбор предложения' },
-  { name: 'ai_word_lookup', category: 'ai', label: 'AI-разбор слова' },
-  { name: 'book_full_analysis_started', category: 'ai', label: 'Полный анализ книги' },
-
-  // Dictionary, SRS, Quizzes & Plugins
-  { name: 'word_saved_to_dict', category: 'learning', label: 'Сохранение слова в словарь' },
-  { name: 'deck_created', category: 'learning', label: 'Создание колоды слов' },
-  { name: 'srs_training_started', category: 'learning', label: 'Старт SRS-тренировки' },
-  { name: 'srs_training_finished', category: 'learning', label: 'Завершение SRS-тренировки' },
-  { name: 'anki_export_downloaded', category: 'learning', label: 'Экспорт колоды в Anki' },
-  { name: 'quiz_completed', category: 'learning', label: 'Прохождение квиза' },
-  { name: 'plugin_installed', category: 'learning', label: 'Установка плагина' },
-] as const satisfies readonly ProductEventDefinition[]
-
-export type ProductEventName = (typeof PRODUCT_EVENT_CATALOG)[number]['name']
-
-export type EventMetaPrimitive = string | number | boolean | null
-export type EventMetaRecord = Record<string, EventMetaPrimitive>
-
-const ALLOWED_EVENT_SET = new Set<string>(PRODUCT_EVENT_CATALOG.map(e => e.name))
+export {
+  type EventMetaPrimitive,
+  type EventMetaRecord,
+  isAllowedProductEvent,
+  MAX_EVENTS_PER_BATCH,
+  MAX_META_KEYS,
+  MAX_META_STRING_LENGTH,
+  PRODUCT_EVENT_CATALOG,
+  type ProductEventCategory,
+  type ProductEventDefinition,
+  type ProductEventName,
+  USER_EVENTS_RETENTION_DAYS,
+} from '@injurka/insight-book-contracts'
 
 /** Fields that may contain arbitrary user-typed text or content — never persist raw values. */
 const REDACTED_TEXT_KEYS = new Set(['word', 'query', 'sentence', 'text', 'prompt', 'message', 'email'])
-
-export function isAllowedProductEvent(event: string): event is ProductEventName {
-  return ALLOWED_EVENT_SET.has(event)
-}
 
 /**
  * Sanitizes event metadata into a compact, flat JSON record without PII or unbounded strings.

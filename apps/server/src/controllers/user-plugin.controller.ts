@@ -36,7 +36,13 @@ export const pluginRouter = new Elysia({ prefix: '/api/plugins' })
     }),
   })
   .delete('/:pluginId', async ({ params, userId }) => {
-    return userPluginService.uninstallPlugin(userId, params.pluginId)
+    const result = await userPluginService.uninstallPlugin(userId, params.pluginId)
+
+    void userEventService.recordServerEvent(userId, 'plugin_uninstalled', {
+      pluginId: params.pluginId,
+    })
+
+    return result
   }, {
     params: t.Object({ pluginId: t.String() }),
   })

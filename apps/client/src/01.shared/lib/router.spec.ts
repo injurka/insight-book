@@ -19,11 +19,12 @@ const mocks = vi.hoisted(() => ({
   },
   env: { isTauri: false, getApiEndpointUrl: vi.fn() },
   pageview: vi.fn(),
+  trackEvent: vi.fn(),
 }))
 vi.mock('vue-router', () => ({ createRouter: mocks.create, createWebHistory: mocks.web, createWebHashHistory: mocks.hash }))
 vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => mocks.auth }))
 vi.mock('./env', () => mocks.env)
-vi.mock('~/01.shared/composables/use-tracking', () => ({ useTracking: () => ({ trackPageview: mocks.pageview }) }))
+vi.mock('~/01.shared/composables/use-tracking', () => ({ useTracking: () => ({ trackPageview: mocks.pageview, trackEvent: mocks.trackEvent }) }))
 
 function route(name: AppRouteNames | undefined, path = '/', query = {}): RouteLocationNormalized {
   return {

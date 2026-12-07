@@ -577,7 +577,7 @@ async function autoFillWithAI() {
 }
 .encounter-status {
   margin: 0 0 12px;
-  font-size: 0.875rem;
+  font-size: 0.8rem;
   color: var(--fg-secondary-color);
 }
 .encounter-item {

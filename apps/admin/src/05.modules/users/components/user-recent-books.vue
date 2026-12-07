@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { UserRecentBook } from '~/01.shared/types/models'
 import { KitBadge, KitEmpty, KitPanel } from '@injurka/insight-book-ui-kit'
-import { formatRelativeTime, usagePercent } from '~/03.domain/user'
+import { formatDuration, formatRelativeTime, usagePercent } from '~/03.domain/user'
 
 interface Props {
   books: UserRecentBook[]
@@ -16,19 +16,37 @@ defineProps<Props>()
       <li v-for="book in books" :key="book.bookId" class="book">
         <div class="book-top">
           <span class="book-title" :title="book.title">{{ book.title }}</span>
-          <KitBadge variant="neutral" size="sm">
-            {{ book.language.toUpperCase() }}
-          </KitBadge>
+          <div class="badges">
+            <KitBadge
+              v-if="book.isPublic !== undefined"
+              :variant="book.isPublic ? 'info' : 'neutral'"
+              size="sm"
+            >
+              {{ book.isPublic ? 'Каталог' : 'Своя' }}
+            </KitBadge>
+            <KitBadge variant="neutral" size="sm">
+              {{ book.language.toUpperCase() }}
+            </KitBadge>
+          </div>
         </div>
         <div class="bar">
           <div class="bar-fill" :style="{ width: `${usagePercent(book.currentPage, book.totalPages)}%` }" />
         </div>
         <div class="meta">
-          <span>
+          <span class="stats">
             Стр. {{ book.currentPage }} / {{ book.totalPages || '?' }}
             ({{ usagePercent(book.currentPage, book.totalPages) }}%)
+            <template v-if="book.readingSeconds && book.readingSeconds >= 60">
+              · {{ formatDuration(book.readingSeconds) }}
+            </template>
+            <template v-if="book.wordsCount">
+              · {{ book.wordsCount }} сл.
+            </template>
+            <template v-if="book.highlightsCount">
+              · {{ book.highlightsCount }} зам.
+            </template>
           </span>
-          <span>{{ formatRelativeTime(book.updatedAt) }}</span>
+          <span class="updated">{{ formatRelativeTime(book.updatedAt) }}</span>
         </div>
       </li>
     </ul>
@@ -73,6 +91,13 @@ defineProps<Props>()
   white-space: nowrap;
 }
 
+.badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
 .bar {
   height: 6px;
   border-radius: 999px;
@@ -92,5 +117,14 @@ defineProps<Props>()
   gap: 8px;
   font-size: 11.5px;
   color: var(--fg-secondary-color, #8e867b);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats {
+  min-width: 0;
+}
+
+.updated {
+  flex-shrink: 0;
 }
 </style>

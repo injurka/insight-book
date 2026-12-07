@@ -106,10 +106,14 @@ export interface UserRecentBook {
   bookId: number
   title: string
   language: string
+  isPublic: boolean
   currentPage: number
   totalPages: number
   status: string
   updatedAt: string
+  readingSeconds: number
+  wordsCount: number
+  highlightsCount: number
 }
 
 export interface UserLlmActionUsage {
@@ -117,6 +121,43 @@ export interface UserLlmActionUsage {
   inputTokens: number
   outputTokens: number
   cost: number
+}
+
+export interface UserLlmModelUsage {
+  model: string
+  inputTokens: number
+  outputTokens: number
+  cost: number
+}
+
+export interface UserLlmPeriodBreakdown {
+  totalCost: number
+  totalInputTokens: number
+  totalOutputTokens: number
+  byAction: UserLlmActionUsage[]
+  byModel: UserLlmModelUsage[]
+}
+
+export interface UserLanguageStat {
+  language: string
+  booksCount: number
+  wordsCount: number
+  learnedWords: number
+}
+
+export interface UserInstalledPlugin {
+  pluginId: string
+  name: string
+  icon: string | null
+  isEnabled: boolean
+}
+
+export interface UserLearningProfile {
+  avgActiveDaySeconds: number
+  hasCustomLlm: boolean
+  pwaInstalled: boolean
+  languages: UserLanguageStat[]
+  plugins: UserInstalledPlugin[]
 }
 
 export interface UserFunnelStepStatus {
@@ -152,6 +193,7 @@ export interface AdminUserDetailedAnalytics {
     pushEnabled: boolean
   }
   funnelSteps: UserFunnelStepStatus[]
+  profile: UserLearningProfile
   heatmap: UserHeatmapDay[]
   recentBooks: UserRecentBook[]
   llm: {
@@ -159,6 +201,12 @@ export interface AdminUserDetailedAnalytics {
     totalInputTokens: number
     totalOutputTokens: number
     byAction: UserLlmActionUsage[]
+    byModel: UserLlmModelUsage[]
+    periods: {
+      '7d': UserLlmPeriodBreakdown
+      '30d': UserLlmPeriodBreakdown
+      'all': UserLlmPeriodBreakdown
+    }
   }
 }
 
@@ -231,6 +279,7 @@ export interface AdminUserEventsResponse extends AdminEventStreamResponse {
     label: string
     count: number
   }>
+  categoryCounts: Record<ProductEventCategory | 'all', number>
 }
 
 export interface AdminCustomFunnelResponse {

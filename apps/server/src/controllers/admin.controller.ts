@@ -207,6 +207,8 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
       limit: Number(query.limit) || 30,
       event: query.event as string | undefined,
       category: query.category as ProductEventCategory | 'all' | undefined,
+      days: query.days ? Number(query.days) : undefined,
+      date: query.date as string | undefined,
     })
   }, {
     params: t.Object({ id: t.Numeric() }),
@@ -215,6 +217,8 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
       limit: t.Optional(t.Numeric()),
       event: t.Optional(t.String()),
       category: t.Optional(t.String()),
+      days: t.Optional(t.Numeric()),
+      date: t.Optional(t.String()),
     }),
   })
 

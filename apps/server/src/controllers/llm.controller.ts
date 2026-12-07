@@ -6,6 +6,7 @@ import { ERROR_CODES } from '../constants/error-codes'
 import { adminService } from '../services/admin.service'
 import { checkTokenLimit } from '../services/limits.service'
 import { trackTokenUsage } from '../services/token.service'
+import { userEventService } from '../services/user-event.service'
 import { wordAnalysisFeedbackService } from '../services/word-analysis-feedback.service'
 import { analyzeSentence, regenerateWordAnalysis } from '../services/word-analysis.service'
 import { authPlugin } from '../utils/auth'
@@ -184,10 +185,18 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
   }, {
     query: t.Object({ ...wordAnalysisTarget, revision }),
   })
-  .put('/word-analysis/feedback', ({ userId, body, request }) => {
+  .put('/word-analysis/feedback', async ({ userId, body, request }) => {
     feedbackLimiter(`word-analysis-feedback:${userId}:${getClientIp(request)}`)
+    const result = await wordAnalysisFeedbackService.setVote(userId, body, body.vote)
 
-    return wordAnalysisFeedbackService.setVote(userId, body, body.vote)
+    if (body.vote) {
+      void userEventService.recordServerEvent(userId, 'word_analysis_feedback', {
+        vote: body.vote,
+        language: body.language,
+      })
+    }
+
+    return result
   }, {
     body: t.Object({
       ...wordAnalysisTarget,

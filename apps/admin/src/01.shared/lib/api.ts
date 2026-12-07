@@ -283,6 +283,8 @@ export const api = {
       limit?: number
       event?: string
       category?: ProductEventCategory | 'all'
+      days?: number
+      date?: string
     } = {}) =>
       request<AdminUserEventsResponse>(`/api/admin/users/${id}/events`, { query: opts as Record<string, unknown> }),
 

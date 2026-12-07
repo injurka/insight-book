@@ -1,5 +1,5 @@
-import type { ProductEventCategory } from '../constants/product-events'
-import type { InsertUserEventRow, RawEventFunnelRow } from '../repositories/user-event.repository'
+import type { EventMetaRecord, ProductEventCategory } from '../constants/product-events'
+import type { InsertUserEventRow, RawEventFeedRow, RawEventFunnelRow } from '../repositories/user-event.repository'
 import type {
   AdminCustomFunnelResponse,
   AdminEventsOverview,
@@ -45,6 +45,94 @@ export interface IncomingClientEvent {
 
 function getEventInfo(event: string): { category: ProductEventCategory, label: string } {
   return EVENT_META_MAP.get(event) ?? { category: 'learning', label: event }
+}
+
+const ALLOWED_FILTER_DAYS = new Set([1, 7, 30, 90])
+
+function resolveEventDateRange(opts: { days?: number, date?: string }): { sinceIso?: string, untilIso?: string } {
+  if (opts.date && /^\d{4}-\d{2}-\d{2}$/.test(opts.date)) {
+    const startMs = Date.parse(`${opts.date}T00:00:00.000Z`)
+
+    if (!Number.isNaN(startMs)) {
+      return {
+        sinceIso: new Date(startMs).toISOString(),
+        untilIso: new Date(startMs + MS_PER_DAY).toISOString(),
+      }
+    }
+  }
+
+  if (opts.days && ALLOWED_FILTER_DAYS.has(opts.days)) {
+    return {
+      sinceIso: new Date(Date.now() - opts.days * MS_PER_DAY).toISOString(),
+    }
+  }
+
+  return {}
+}
+
+function extractBookIdFromMeta(meta: EventMetaRecord | null): number | null {
+  if (!meta || typeof meta.bookTitle === 'string')
+    return null
+
+  const raw = meta.bookId ?? meta.book_id
+
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw > 0)
+    return raw
+
+  return null
+}
+
+async function enrichRowsWithBookTitles(rows: RawEventFeedRow[]): Promise<ProductEventFeedItem[]> {
+  const bookIds = new Set<number>()
+
+  for (const row of rows) {
+    const bookId = extractBookIdFromMeta(row.meta)
+
+    if (bookId !== null)
+      bookIds.add(bookId)
+  }
+
+  const bookTitles = bookIds.size > 0
+    ? await userEventRepository.getBookTitlesByIds(Array.from(bookIds))
+    : new Map<number, string>()
+
+  return rows.map((row) => {
+    const info = getEventInfo(row.event)
+    const bookId = extractBookIdFromMeta(row.meta)
+    const title = bookId !== null ? bookTitles.get(bookId) : undefined
+    const meta = title && row.meta ? { ...row.meta, bookTitle: title } : row.meta
+
+    return {
+      id: row.id,
+      userId: row.userId,
+      username: row.username,
+      avatarUrl: row.avatarUrl,
+      event: row.event,
+      category: info.category,
+      label: info.label,
+      meta,
+      createdAt: row.createdAt,
+    }
+  })
+}
+
+function buildCategoryCounts(rows: Array<{ event: string, count: number }>): Record<ProductEventCategory | 'all', number> {
+  const counts: Record<ProductEventCategory | 'all', number> = {
+    all: 0,
+    reader: 0,
+    ai: 0,
+    learning: 0,
+    library: 0,
+    auth: 0,
+  }
+
+  for (const row of rows) {
+    const info = getEventInfo(row.event)
+    counts[info.category] += row.count
+    counts.all += row.count
+  }
+
+  return counts
 }
 
 function roundPercent(part: number, total: number): number {
@@ -325,12 +413,15 @@ export class UserEventService {
     event?: string
     category?: ProductEventCategory | 'all'
     userId?: number
+    days?: number
+    date?: string
   }): Promise<AdminEventStreamResponse> {
     await adminService.assertAdmin(adminUserId)
 
     const page = Math.max(1, opts.page || 1)
     const limit = Math.max(1, Math.min(100, opts.limit || 30))
     const offset = (page - 1) * limit
+    const range = resolveEventDateRange({ days: opts.days, date: opts.date })
 
     let eventsFilter: string[] | undefined
 
@@ -344,25 +435,13 @@ export class UserEventService {
     const { rows, total } = await userEventRepository.listEvents({
       userId: opts.userId,
       events: eventsFilter,
+      sinceIso: range.sinceIso,
+      untilIso: range.untilIso,
       limit,
       offset,
     })
 
-    const data: ProductEventFeedItem[] = rows.map((row) => {
-      const info = getEventInfo(row.event)
-
-      return {
-        id: row.id,
-        userId: row.userId,
-        username: row.username,
-        avatarUrl: row.avatarUrl,
-        event: row.event,
-        category: info.category,
-        label: info.label,
-        meta: row.meta,
-        createdAt: row.createdAt,
-      }
-    })
+    const data = await enrichRowsWithBookTitles(rows)
 
     return {
       data,
@@ -377,6 +456,8 @@ export class UserEventService {
     limit?: number
     event?: string
     category?: ProductEventCategory | 'all'
+    days?: number
+    date?: string
   }): Promise<AdminUserEventsResponse> {
     await adminService.assertAdmin(adminUserId)
 
@@ -385,23 +466,28 @@ export class UserEventService {
     if (!user)
       throw new AppError(404, ERROR_CODES.USER.NOT_FOUND, 'User not found')
 
-    const [stream, topRaw] = await Promise.all([
+    const range = resolveEventDateRange({ days: opts.days, date: opts.date })
+
+    const [stream, countsRaw] = await Promise.all([
       this.listAdminEvents(adminUserId, { ...opts, userId: targetUserId }),
-      userEventRepository.getUserTopEvents(targetUserId, 8),
+      userEventRepository.getUserEventCounts(targetUserId, range),
     ])
+
+    const topEvents = countsRaw.slice(0, 8).map((item) => {
+      const info = getEventInfo(item.event)
+
+      return {
+        event: item.event,
+        category: info.category,
+        label: info.label,
+        count: item.count,
+      }
+    })
 
     return {
       ...stream,
-      topEvents: topRaw.map((item) => {
-        const info = getEventInfo(item.event)
-
-        return {
-          event: item.event,
-          category: info.category,
-          label: info.label,
-          count: item.count,
-        }
-      }),
+      topEvents,
+      categoryCounts: buildCategoryCounts(countsRaw),
     }
   }
 }

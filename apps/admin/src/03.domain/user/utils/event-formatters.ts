@@ -41,16 +41,24 @@ export const EVENT_CATEGORY_META: Record<ProductEventCategory, EventCategoryVisu
   },
 }
 
-const DIRECT_KEY_LABELS: Record<string, (val: string | number | boolean) => string> = {
+const DIRECT_KEY_LABELS: Record<string, (val: string | number | boolean) => string | null> = {
   duration_seconds: val => formatDuration(Number(val)),
   timeSpentSeconds: val => formatDuration(Number(val)),
+  bookTitle: val => `«${String(val)}»`,
   bookId: val => `книга #${val}`,
   book_id: val => `книга #${val}`,
   language: val => String(val).toUpperCase(),
   lang: val => String(val).toUpperCase(),
   format: val => String(val).toUpperCase(),
   type: val => String(val).toUpperCase(),
-  size_mb: val => `${val} МБ`,
+  size_kb: val => `${val} КБ`,
+  size_mb: val => (Number(val) <= 0 ? '< 1 МБ' : `${val} МБ`),
+  customLlm: val => (isTruthyMeta(val) ? 'Свой LLM' : null),
+  enabled: val => (isTruthyMeta(val) ? 'Включено' : 'Выключено'),
+  vote: val => (val === 'up' ? 'Лайк' : val === 'down' ? 'Дизлайк' : String(val)),
+  limitType: val => (val === 'tokens' ? 'Лимит токенов' : val === 'books' ? 'Лимит книг' : String(val)),
+  step: val => `шаг ${val}`,
+  reason: val => String(val),
   accuracy: val => `точность ${val}%`,
   totalAnswers: val => `${val} отв.`,
   score: val => `${val}%`,
@@ -63,6 +71,22 @@ const DIRECT_KEY_LABELS: Record<string, (val: string | number | boolean) => stri
   word_len: val => `слово (${val} симв.)`,
 }
 
+function isTruthyMeta(val: string | number | boolean): boolean {
+  return val === true || val === 1 || val === 'yes' || val === 'true'
+}
+
+function formatMetaEntry(key: string, val: string | number | boolean | null, hasBookTitle: boolean): string | null {
+  if (val === null || val === '')
+    return null
+
+  if (hasBookTitle && (key === 'bookId' || key === 'book_id'))
+    return null
+
+  const formatter = DIRECT_KEY_LABELS[key]
+
+  return formatter ? formatter(val) : `${key}: ${String(val)}`
+}
+
 /**
  * Formats flat event metadata into compact human-readable Russian badges.
  */
@@ -70,14 +94,14 @@ export function formatEventMetaTags(meta: EventMetaRecord | null | undefined): s
   if (!meta)
     return []
 
+  const hasBookTitle = typeof meta.bookTitle === 'string' && meta.bookTitle.trim().length > 0
   const tags: string[] = []
 
   for (const [key, val] of Object.entries(meta)) {
-    if (val === null || val === undefined || val === '')
-      continue
+    const formatted = formatMetaEntry(key, val, hasBookTitle)
 
-    const formatter = DIRECT_KEY_LABELS[key]
-    tags.push(formatter ? formatter(val) : `${key}: ${String(val)}`)
+    if (formatted)
+      tags.push(formatted)
   }
 
   return tags

@@ -3,6 +3,7 @@ import { ref, unref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
+import { useTracking } from '~/01.shared/composables/use-tracking'
 
 const repos = useRepos()
 
@@ -21,6 +22,7 @@ export function usePronunciationCheck(word?: MaybeRef<string> | (() => string), 
   let userAudio: HTMLAudioElement | null = null
 
   const toast = useToast()
+  const { trackEvent } = useTracking()
   const { t } = useI18n()
 
   const getWord = () => {
@@ -122,6 +124,7 @@ export function usePronunciationCheck(word?: MaybeRef<string> | (() => string), 
           pronHeardText.value = res.heardText
           pronHeardPhonetic.value = res.heardPhonetic || ''
           pronMistakeAnalysis.value = res.mistakeAnalysis || ''
+          trackEvent('pronunciation_checked', { language: activeLang, score: res.score })
         }
         catch {
           toast.error(t('errors.aiServer') || 'Не удалось проверить произношение (Проверьте API-ключи)')
