@@ -1,8 +1,6 @@
-import type { UserDictItem, WordEncounter } from '~/01.shared/types/models'
+import type { DictionaryWordSave, WordEncounter } from '~/01.shared/types/models'
 
-export interface WordFormData extends Partial<UserDictItem> {
-  contextSentence?: string
-  contextBookId?: number
+export interface WordFormData extends DictionaryWordSave {
   encounters?: (WordEncounter & { book?: { title: string } | null })[]
 }
 

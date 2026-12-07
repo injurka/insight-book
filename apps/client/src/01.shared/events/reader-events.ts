@@ -1,4 +1,3 @@
-import type { UserDictItem } from '~/01.shared/types/models'
 import { normalizeLanguageCode } from '@injurka/insight-book-language-utils'
 import { useRepos } from '~/00.plugins/di'
 import { appEventBus } from '~/01.shared/events/app-event-bus'
@@ -7,20 +6,23 @@ import { useReaderStore } from '~/05.modules/reader'
 const repos = useRepos()
 
 export function setupReaderEvents() {
-  appEventBus.on('DICTIONARY:WORD_SAVED', async (item: Partial<UserDictItem>) => {
+  appEventBus.on('DICTIONARY:WORD_SAVED', async (item) => {
     const readerStore = useReaderStore()
+    const { currentBook, currentPage, currentPageDictionary } = readerStore
 
-    if (item.language === normalizeLanguageCode(readerStore.currentBook?.language) && item.word && readerStore.currentPageDictionary[item.word]) {
-      readerStore.currentPageDictionary[item.word] = {
-        ...(readerStore.currentPageDictionary[item.word] || {}),
-        transcription: item.transcription || '',
-        translation: item.translation || '',
-        isUserDict: true,
-      }
+    if (item.contextOnly || !currentBook || !currentPage || item.language !== normalizeLanguageCode(currentBook.language) || !item.word)
+      return
 
-      if (readerStore.currentBook && readerStore.currentPage)
-        await repos.book.saveLocalPageDictionary(readerStore.currentBook.id, readerStore.currentPage.pageNum, readerStore.currentPageDictionary)
+    if (item.contextBookId !== currentBook.id && !currentPageDictionary[item.word])
+      return
+
+    currentPageDictionary[item.word] = {
+      transcription: item.transcription || '',
+      translation: item.translation || '',
+      isUserDict: true,
     }
+
+    await repos.book.saveLocalPageDictionary(currentBook.id, currentPage.pageNum, currentPageDictionary).catch(() => {})
   })
 
   appEventBus.on('DICTIONARY:WORD_REMOVED', async ({ word, language }) => {

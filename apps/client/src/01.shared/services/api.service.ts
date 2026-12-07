@@ -9,6 +9,7 @@ import type {
   CatalogPluginRecord,
   CatalogWord,
   DictDeck,
+  DictionaryWordSave,
   GeneratedWordExamples,
   Highlight,
   LlmAnalysis,
@@ -178,12 +179,14 @@ export const request = ofetch.create({
         : (i18n.global.t('errors.server500'))
     }
 
-    console.error('[API] Request failed', {
-      method: options.method || 'GET',
-      url: getDiagnosticUrl(failedRequest, options.baseURL),
-      status: response.status,
-      code: errCode || null,
-    })
+    if (!options.silentErrors || errCode !== 'WORD_NOT_FOUND') {
+      console.error('[API] Request failed', {
+        method: options.method || 'GET',
+        url: getDiagnosticUrl(failedRequest, options.baseURL),
+        status: response.status,
+        code: errCode || null,
+      })
+    }
 
     if (!options?.silentErrors) {
       providers.onError(errMessage)
@@ -613,7 +616,7 @@ export const api = {
       request<{ success: boolean }>(`/api/dictionary/decks/${id}?mode=${mode}`, { method: 'DELETE' }),
 
     get: async (word: string, language?: string) => request<UserDictItem>(`/api/dictionary/${encodeURIComponent(word)}`, { query: { language }, silentErrors: true }),
-    upsert: async (item: Partial<UserDictItem> & { contextSentence?: string, contextBookId?: number }, options?: { idempotencyKey?: string }) =>
+    upsert: async (item: DictionaryWordSave, options?: { idempotencyKey?: string }) =>
       request<{ success: boolean }>('/api/dictionary', {
         method: 'POST',
         headers: {

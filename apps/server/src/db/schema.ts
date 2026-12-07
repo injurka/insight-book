@@ -11,6 +11,7 @@ import {
   sqliteTable,
   text,
   unique,
+  uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
 import { ROLES } from '../constants/roles'
 
@@ -373,11 +374,13 @@ export const wordEncounters = sqliteTable('word_encounters', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   userId: integer('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
   wordId: integer('wordId').notNull().references(() => userDictionary.id, { onDelete: 'cascade' }),
-  bookId: integer('bookId').references(() => books.id, { onDelete: 'set null' }),
+  bookId: integer('bookId').references(() => books.id, { onDelete: 'cascade' }),
   sentence: text('sentence').notNull(),
   createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),
 }, t => [
-  unique().on(t.wordId, t.sentence),
+  unique().on(t.wordId, t.bookId, t.sentence),
+  uniqueIndex('word_encounters_without_book_unique').on(t.wordId, t.sentence).where(sql`${t.bookId} is null`),
+  index('word_encounters_book_user_idx').on(t.bookId, t.userId),
 ])
 
 export const dailyActivity = sqliteTable('daily_activity', {

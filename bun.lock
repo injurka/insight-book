@@ -391,7 +391,7 @@
     },
     "packages/plugin-scroll-study": {
       "name": "@injurka/insight-book-plugin-scroll-study",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "dependencies": {
         "@iconify/vue": "catalog:",
         "@injurka/insight-book-plugin-api": "workspace:*",

@@ -231,6 +231,12 @@ export interface UserDictItem {
   encounters?: WordEncounter[]
 }
 
+export interface DictionaryWordSave extends Partial<UserDictItem> {
+  contextSentence?: string
+  contextBookId?: number
+  contextOnly?: boolean
+}
+
 export interface LlmConfig {
   url: string
   key?: string

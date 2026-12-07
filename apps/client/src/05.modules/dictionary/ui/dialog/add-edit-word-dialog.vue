@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WordFormData } from '../../model'
-import type { SelectOption } from '~/01.shared/types/models'
+import type { DictionaryWordSave, SelectOption } from '~/01.shared/types/models'
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
@@ -36,12 +36,20 @@ const localWord = ref<WordFormData>({})
 const tagDraft = ref('')
 const isDeckPromptOpen = ref(false)
 const isAutoFilling = ref(false)
+const isSaving = ref(false)
+const showCardFields = ref(false)
 const previewTranslation = ref(true)
 const previewGrammar = ref(true)
 const previewVocabulary = ref(true)
 
 const tags = computed(() => splitTags(localWord.value.tags ?? ''))
 const isEditing = computed(() => !!localWord.value.id)
+const isEncounterMode = computed(() => isEditing.value && !!localWord.value.contextSentence && !showCardFields.value)
+const hasNewEncounter = computed(() => {
+  const { contextSentence, contextBookId, encounters } = localWord.value
+
+  return !!contextSentence && !encounters?.some(encounter => encounter.sentence === contextSentence && encounter.bookId === (contextBookId || null))
+})
 const currentBookTitle = computed(() => {
   if (localWord.value.contextBookId) {
     const encBook = localWord.value.encounters?.find(e => e.bookId === localWord.value.contextBookId)?.book?.title
@@ -120,6 +128,7 @@ watch(() => analysisStore.addEditWordModalOpen, async (isOpen) => {
 })
 watch(() => analysisStore.wordToEdit, (newWord) => {
   tagDraft.value = ''
+  showCardFields.value = false
 
   if (newWord)
     localWord.value = { ...newWord }
@@ -159,9 +168,38 @@ function addTagsOnEnter(event: KeyboardEvent) {
 function removeTag(tag: string) {
   localWord.value.tags = tags.value.filter(value => value !== tag).join(', ')
 }
+async function saveWord(item: DictionaryWordSave) {
+  if (isSaving.value)
+    return
+
+  isSaving.value = true
+
+  try {
+    await analysisStore.saveWordToDict(item)
+  }
+  catch (error) {
+    if (!(error instanceof Error && 'status' in error))
+      toast.error(t('dictionary.saveWordError'))
+  }
+  finally {
+    isSaving.value = false
+  }
+}
+function saveEncounter() {
+  const { word, language, contextSentence, contextBookId } = localWord.value
+
+  return saveWord({
+    word,
+    language,
+    contextSentence,
+    contextBookId,
+    contextOnly: true,
+  })
+}
 function handleSave() {
   addTags()
-  analysisStore.saveWordToDict(localWord.value)
+
+  return saveWord(localWord.value)
 }
 function handleDelete() {
   if (localWord.value.word && localWord.value.language)
@@ -220,7 +258,7 @@ async function autoFillWithAI() {
 <template>
   <KitDialog
     v-model:visible="analysisStore.addEditWordModalOpen"
-    :title="isEditing ? t('dictionary.editCard') : t('dictionary.addToDict')"
+    :title="isEncounterMode ? t('dictionary.journalContext') : isEditing ? t('dictionary.editCard') : t('dictionary.addToDict')"
     :max-width="550"
     z-index="1500"
   >
@@ -251,8 +289,13 @@ async function autoFillWithAI() {
       </div>
 
       <div v-if="localWord.contextSentence || (localWord.encounters && localWord.encounters.length)" class="encounters-box">
-        <h4>{{ t('dictionary.journalContext') }}</h4>
-        <div v-if="localWord.contextSentence && !localWord.encounters?.some(e => e.sentence === localWord.contextSentence)" class="encounter-item new">
+        <p v-if="isEncounterMode" class="encounter-status">
+          {{ t(hasNewEncounter ? 'dictionary.existingCardEncounter' : 'dictionary.encounterAlreadySaved') }}
+        </p>
+        <h4 v-else>
+          {{ t('dictionary.journalContext') }}
+        </h4>
+        <div v-if="hasNewEncounter" class="encounter-item new">
           <span class="badge">{{ t('dictionary.statusNew') }}</span> {{ localWord.contextSentence }}
         </div>
         <div v-for="enc in localWord.encounters" :key="enc.id" class="encounter-item">
@@ -261,7 +304,7 @@ async function autoFillWithAI() {
         </div>
       </div>
 
-      <div class="form-fields">
+      <div v-if="!isEncounterMode" class="form-fields">
         <div class="form-group">
           <label>{{ t('dictionary.deck') }}</label>
           <div class="deck-selector-row">
@@ -404,7 +447,21 @@ async function autoFillWithAI() {
       </div>
     </div>
     <template #footer>
-      <div class="footer-actions">
+      <div v-if="isEncounterMode" class="footer-actions">
+        <KitBtn variant="tonal" :disabled="isSaving" @click="showCardFields = true">
+          {{ t('dictionary.editCard') }}
+        </KitBtn>
+        <div class="spacer" />
+        <KitBtn
+          v-if="hasNewEncounter"
+          color="primary"
+          :loading="isSaving"
+          @click="saveEncounter"
+        >
+          {{ t('dictionary.addEncounter') }}
+        </KitBtn>
+      </div>
+      <div v-else class="footer-actions">
         <KitTooltip :text="t('dictionary.autoFillAi')" placement="top">
           <KitBtn
             variant="tonal"
@@ -430,7 +487,7 @@ async function autoFillWithAI() {
         <KitBtn variant="tonal" @click="analysisStore.addEditWordModalOpen = false">
           {{ t('dictionary.cancel') }}
         </KitBtn>
-        <KitBtn color="primary" @click="handleSave">
+        <KitBtn color="primary" :loading="isSaving" @click="handleSave">
           {{ isEditing ? t('dictionary.save') : t('library.addBook') }}
         </KitBtn>
       </div>
@@ -517,6 +574,9 @@ async function autoFillWithAI() {
   color: var(--fg-secondary-color);
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+.encounter-status {
+  margin: 0 0 12px;
 }
 .encounter-item {
   font-size: 0.9rem;

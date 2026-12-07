@@ -53,11 +53,18 @@ const isChatModalOpen = ref(false)
 const chatWord = ref('')
 const isAiLoading = ref(false)
 const isRegeneratingWordAnalysis = ref(false)
+const isOpeningWordDialog = ref(false)
 const aiData = ref<GeneratedWordExamples | null>(null)
 const innerRef = ref<HTMLElement | null>(null)
 const contentHeight = ref<string>('auto')
 
 const shouldHideDictActions = computed(() => props.hideDictionaryActions || analysisStore.hideDictionaryActions)
+const dictionaryActionLabel = computed(() => {
+  if (!analysisStore.wordPopover?.isSaved)
+    return t('analysis.saveToDict')
+
+  return t(analysisStore.wordPopover.contextSentence ? 'dictionary.journalContext' : 'analysis.editCard')
+})
 const isWordAudioPlaying = computed(() => isPlaying.value && currentText.value === analysisStore.wordPopover?.word)
 const isWordAudioLoading = computed(() => isLoading.value && currentText.value === analysisStore.wordPopover?.word)
 const referenceEl = computed(() => analysisStore.wordPopover?.target || null)
@@ -133,8 +140,8 @@ function handleDetailedWithAi(toggle: () => void) {
 
   toggle()
 }
-function openSaveDialog() {
-  if (shouldHideDictActions.value)
+async function openSaveDialog() {
+  if (shouldHideDictActions.value || isOpeningWordDialog.value)
     return
 
   if (networkStore.effectiveOffline) {
@@ -146,8 +153,15 @@ function openSaveDialog() {
   if (!analysisStore.wordPopover)
     return
 
-  analysisStore.openAddEditWordModal(analysisStore.wordPopover)
-  analysisStore.closePopover()
+  isOpeningWordDialog.value = true
+
+  try {
+    if (await analysisStore.openAddEditWordModal(analysisStore.wordPopover))
+      analysisStore.closePopover()
+  }
+  finally {
+    isOpeningWordDialog.value = false
+  }
 }
 function playWordTTS() {
   if (analysisStore.wordPopover?.word) {
@@ -394,13 +408,14 @@ onUnmounted(() => {
               v-bind="analysisStore.wordPopover.analysisLanguages"
             />
 
-            <KitTooltip v-if="!shouldHideDictActions && authStore.user && !networkStore.effectiveOffline" :text="analysisStore.wordPopover.isSaved ? t('analysis.editCard') : t('analysis.saveToDict')" placement="bottom-end">
+            <KitTooltip v-if="!shouldHideDictActions && authStore.user && !networkStore.effectiveOffline" :text="dictionaryActionLabel" placement="bottom-end">
               <KitBtn
                 :icon="analysisStore.wordPopover.isSaved ? 'mdi:star' : 'mdi:star-outline'"
                 size="xs"
                 variant="text"
-                :aria-label="analysisStore.wordPopover.isSaved ? t('analysis.editCard') : t('analysis.saveToDict')"
+                :aria-label="dictionaryActionLabel"
                 :class="{ 'is-saved-star': analysisStore.wordPopover.isSaved }"
+                :loading="isOpeningWordDialog"
                 @click.stop="openSaveDialog"
               />
             </KitTooltip>

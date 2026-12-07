@@ -188,7 +188,13 @@ export class DefaultBookRepository implements IBookRepository {
   }
 
   async delete(id: number) {
-    return api.books.delete(id)
+    const scope = offlineService.getCacheScope()
+    const result = await api.books.delete(id)
+
+    if (scope === offlineService.getCacheScope())
+      await offlineService.invalidateDictionaryCache()
+
+    return result
   }
 
   async saveLocalBookInfo(id: number, info: Book) {

@@ -25,8 +25,8 @@ const AnalyzeBatchResponseSchema = z.object({
 })
 
 const LookupWordResponseSchema = z.object({
-  transcription: z.string().default(''),
-  translation: z.string().default(''),
+  transcription: z.string().nullish().transform(value => value ?? ''),
+  translation: z.string().nullish().transform(value => value ?? ''),
   isUserDict: z.boolean().optional(),
 })
 
@@ -209,7 +209,9 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
       language,
     )
 
-    return applyAcl(LookupWordResponseSchema, raw, `analysis.lookupWord(${word})`)
+    const entry = applyAcl(LookupWordResponseSchema, raw, `analysis.lookupWord(${word})`)
+
+    return { ...entry, isUserDict: !bookId || entry.isUserDict }
   }
 
   async generateTts(

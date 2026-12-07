@@ -1,4 +1,4 @@
-import type { Book, LlmAnalysis, PagePayload, UserDictItem } from '~/01.shared/types/models'
+import type { Book, DictionaryWordSave, LlmAnalysis, PagePayload, UserDictItem } from '~/01.shared/types/models'
 import { isValidWordForLanguage, normalizeLanguageCode } from '@injurka/insight-book-language-utils'
 import { v4 as uuidv4 } from 'uuid'
 import { computed, onScopeDispose, ref } from 'vue'
@@ -7,9 +7,9 @@ import { i18n } from '~/00.plugins/i18n'
 import { useTracking } from '~/01.shared/composables/use-tracking'
 import { buildBookTtsCacheKey, DEFAULT_TTS_VOICE } from '~/01.shared/constants/tts'
 import { appEventBus } from '~/01.shared/events/app-event-bus'
+import { getAuthContext } from '~/01.shared/lib/auth-context'
 import { safeDecodeURIComponent } from '~/01.shared/lib/helpers'
 import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
-import { dictionaryWords } from '~/01.shared/store/dictionary-words.state'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useToastStore } from '~/01.shared/store/toast.store'
@@ -1062,19 +1062,23 @@ export const useAnalysisStore = defineStore('analysis', () => {
     }
   }
 
-  async function fetchAiTranslation() {
-    const { book: currentBook } = resolveEffectiveBook(wordPopover.value?.source)
+  async function fetchAiTranslation(controller = wordAbortController) {
+    const popover = wordPopover.value
 
-    if (!wordPopover.value || wordPopover.value.aiData || !currentBook)
+    if (!controller || !popover || popover.aiData)
       return
 
-    const { word, source, contextSentence } = wordPopover.value
+    const { word, source, contextSentence } = popover
+    const { book: currentBook } = resolveEffectiveBook(source)
+
+    if (!currentBook)
+      return
 
     // Слово не из языка книги: AI-анализ не запрашиваем вовсе — попап не ждёт ответа сервера.
     // Латиница разрешена (бренды/сленг в книгах не на латинице — пользователь кликнул осознанно)
     if (!isValidWordForLanguage(word, currentBook.language, { allowLatinFallback: true })) {
-      wordPopover.value.isLoading = false
-      wordPopover.value.translation ||= i18n.global.t('analysis.wordNotInLanguage')
+      popover.isLoading = false
+      popover.translation ||= i18n.global.t('analysis.wordNotInLanguage')
 
       return
     }
@@ -1082,11 +1086,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
     if (await checkAndApplyCachedTranslation(word))
       return
 
-    wordAbortController?.abort()
-    const controller = new AbortController()
-    wordAbortController = controller
-
-    wordPopover.value.isLoading = true
+    popover.isLoading = true
     trackEvent('ai_translation_requested', { word })
 
     await performAiTranslation(
@@ -1158,25 +1158,51 @@ export const useAnalysisStore = defineStore('analysis', () => {
       explicitSource,
     )
 
-    if (!entry && (explicitSource || effectiveBook.id === 0)) {
-      await performStandaloneWordLookup(
+    await Promise.all([
+      entry?.isUserDict
+        ? undefined
+        : lookupMissingPageEntry(
+            effectiveBook.id,
+            word,
+            effectiveLanguage,
+            explicitSource,
+            controller,
+          ),
+      fetchAiTranslation(controller),
+    ])
+  }
+
+  function lookupMissingPageEntry(
+    bookId: number,
+    word: string,
+    language: string,
+    source: AnalysisSource | undefined,
+    controller: AbortController,
+  ) {
+    if (source || !bookId) {
+      return lookupWordInDictionary(
         0,
         word,
         controller,
-        effectiveLanguage,
+        language,
       )
     }
-    else {
-      fetchAiTranslation()
-    }
+
+    const auth = getAuthContext()
+
+    if ((auth.userId !== null || auth.isSingleMode) && !useNetworkStore().effectiveOffline)
+      return lookupWordInDictionary(bookId, word, controller)
   }
 
-  async function performStandaloneWordLookup(
+  async function lookupWordInDictionary(
     bookId: number,
     word: string,
     controller: AbortController,
     language?: string,
   ) {
+    const settings = useGlobalSettingsStore()
+    const targetLanguage = settings.appLanguage
+
     try {
       trackEvent('ai_word_lookup', { word })
       const result = language
@@ -1188,18 +1214,15 @@ export const useAnalysisStore = defineStore('analysis', () => {
           )
         : await repos.analysis.lookupWord(bookId, word, controller.signal)
 
-      if (wordAbortController === controller && wordPopover.value) {
-        wordPopover.value.transcription = result.transcription || ''
-        wordPopover.value.translation = result.translation || ''
+      if (wordAbortController === controller && wordPopover.value && settings.appLanguage === targetLanguage) {
+        wordPopover.value.transcription = result.transcription || wordPopover.value.transcription
+        wordPopover.value.translation = result.translation || wordPopover.value.translation
         wordPopover.value.isSaved = !!result.isUserDict
       }
     }
     catch {
       // The AI lookup also handles words absent from the dictionary.
     }
-
-    if (wordAbortController === controller)
-      await fetchAiTranslation()
   }
 
   async function lookupStandaloneWord(word: string, pos: string, target: HTMLElement) {
@@ -1225,7 +1248,10 @@ export const useAnalysisStore = defineStore('analysis', () => {
       undefined,
     )
 
-    await performStandaloneWordLookup(bookId, word, controller)
+    await lookupWordInDictionary(bookId, word, controller)
+
+    if (wordAbortController === controller)
+      await fetchAiTranslation(controller)
   }
 
   function escapeInlineText(value: string): string {
@@ -1278,34 +1304,42 @@ export const useAnalysisStore = defineStore('analysis', () => {
     }
   }
 
-  async function openAddEditWordModal(wordData: WordPopoverData) {
-    const currentBook = getCurrentBook()
-    const language = normalizeLanguageCode(wordData.source?.language || currentBook?.language) || 'en'
-    const localMatch = dictionaryWords.value.find(w => w.language === language && w.word.toLowerCase() === wordData.word.toLowerCase())
-
-    wordToEdit.value = buildInitialWordToEdit(wordData, language, localMatch)
-    const initialWord = wordToEdit.value
-    addEditWordModalOpen.value = true
-
-    if (wordData.isSaved && !localMatch) {
-      try {
-        const existingWord = await repos.dictionary.get(wordData.word, language)
-
-        if (addEditWordModalOpen.value && wordToEdit.value === initialWord) {
-          wordToEdit.value = {
-            ...existingWord,
-            contextSentence: wordData.contextSentence,
-            contextBookId: wordData.contextBookId,
-          }
-        }
-      }
-      catch {
-        // Игнорируем сетевые ошибки, данные уже предзаполнены
-      }
+  async function findWordForEditing(word: string, language: string) {
+    try {
+      return await repos.dictionary.get(word, language)
+    }
+    catch (error) {
+      if (!(error instanceof Error && 'status' in error && error.status === 404))
+        throw error
     }
   }
 
-  async function saveWordToDict(item: Partial<UserDictItem> & { contextSentence?: string, contextBookId?: number }) {
+  async function openAddEditWordModal(wordData: WordPopoverData) {
+    const language = normalizeLanguageCode(wordData.source?.language || getCurrentBook()?.language) || 'en'
+    const settings = useGlobalSettingsStore()
+    const targetLanguage = settings.appLanguage
+    let existingWord: UserDictItem | undefined
+
+    try {
+      existingWord = await findWordForEditing(wordData.word, language)
+    }
+    catch {
+      if (wordPopover.value === wordData)
+        useToastStore().error(i18n.global.t('dictionary.loadWordError'))
+
+      return false
+    }
+
+    if (wordPopover.value !== wordData || settings.appLanguage !== targetLanguage)
+      return false
+
+    wordToEdit.value = buildInitialWordToEdit(wordData, language, existingWord)
+    addEditWordModalOpen.value = true
+
+    return true
+  }
+
+  async function saveWordToDict(item: DictionaryWordSave) {
     const settingsStore = useGlobalSettingsStore()
 
     if (item.language === settingsStore.appLanguage) {
@@ -1314,14 +1348,21 @@ export const useAnalysisStore = defineStore('analysis', () => {
       return
     }
 
-    addEditWordModalOpen.value = false
+    const form = wordToEdit.value
+    const auth = getAuthContext()
+    const targetLanguage = settingsStore.appLanguage
+    await repos.dictionary.upsert(item)
 
-    trackEvent('word_saved_to_dict', { language: item.language })
+    if (getAuthContext().userId !== auth.userId || settingsStore.appLanguage !== targetLanguage)
+      return
 
-    appEventBus.emit('DICTIONARY:REQUEST_SAVE_WORD', item)
+    if (wordToEdit.value === form)
+      addEditWordModalOpen.value = false
 
-    if (wordPopover.value && wordPopover.value.word === item.word)
-      wordPopover.value.isSaved = true
+    if (!item.contextOnly)
+      trackEvent('word_saved_to_dict', { language: item.language })
+
+    appEventBus.emit('DICTIONARY:WORD_SAVED', item)
   }
 
   async function removeFromDict(word: string, language: string) {

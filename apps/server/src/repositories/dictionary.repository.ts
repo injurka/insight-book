@@ -141,8 +141,9 @@ export class DictionaryRepository implements IDictionaryRepository {
     userId: number,
     targetLang: string,
     language?: string,
+    database: DatabaseExecutor = db,
   ) {
-    const items = await db.query.userDictionary.findMany({
+    const items = await database.query.userDictionary.findMany({
       limit: 2,
       where: and(
         eq(schema.userDictionary.word, word),

@@ -280,8 +280,11 @@ export class BookRepository implements IBookRepository {
     })
   }
 
-  async deleteReadingProgress(bookId: number, userId: number) {
-    return db.delete(schema.readingProgress).where(and(eq(schema.readingProgress.bookId, bookId), eq(schema.readingProgress.userId, userId)))
+  async removeFromLibrary(bookId: number, userId: number) {
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.readingProgress).where(and(eq(schema.readingProgress.bookId, bookId), eq(schema.readingProgress.userId, userId)))
+      await tx.delete(schema.wordEncounters).where(and(eq(schema.wordEncounters.bookId, bookId), eq(schema.wordEncounters.userId, userId)))
+    })
   }
 
   async deleteBook(id: number) {

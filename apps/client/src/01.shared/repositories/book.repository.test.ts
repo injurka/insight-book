@@ -24,6 +24,8 @@ const apiMocks = vi.hoisted(() => ({
 }))
 
 const offlineMocks = vi.hoisted(() => ({
+  getCacheScope: vi.fn(),
+  invalidateDictionaryCache: vi.fn(),
   saveBooksList: vi.fn(),
   getBooksList: vi.fn(),
   saveBookInfo: vi.fn(),
@@ -313,6 +315,7 @@ describe('book repository', () => {
     await expect(repo.createCustomManga({ title: 'Manga', language: 'ja', type: 'manga' })).resolves.toEqual({ success: true, book: parsedBook })
     await expect(repo.appendMangaChapter(10, fd)).resolves.toEqual({ success: true, book: parsedBook })
     await expect(repo.delete(10)).resolves.toEqual({ success: true })
+    expect(offlineMocks.invalidateDictionaryCache).toHaveBeenCalledOnce()
     await expect(repo.fetchImageBlob('/uploads/1.png')).resolves.toBe(blob)
 
     await repo.saveLocalBookInfo(10, parsedBook)

@@ -1,5 +1,5 @@
-import type { UserDictItem } from '~/01.shared/types/models'
 import { useRepos } from '~/00.plugins/di'
+import { i18n } from '~/00.plugins/i18n'
 import { appEventBus } from '~/01.shared/events/app-event-bus'
 import { useToastStore } from '~/01.shared/store/toast.store'
 import { useDictionaryStore } from '~/05.modules/dictionary'
@@ -7,12 +7,9 @@ import { useDictionaryStore } from '~/05.modules/dictionary'
 const repos = useRepos()
 
 export function setupDictionaryEvents() {
-  appEventBus.on('DICTIONARY:REQUEST_SAVE_WORD', async (item: Partial<UserDictItem> & { contextSentence?: string, contextBookId?: number }) => {
-    await repos.dictionary.upsert(item)
-    const dictStore = useDictionaryStore()
-    await dictStore.fetchDictionary()
-    useToastStore().success(`Слово "${item.word}" сохранено`)
-    appEventBus.emit('DICTIONARY:WORD_SAVED', item)
+  appEventBus.on('DICTIONARY:WORD_SAVED', (item) => {
+    useDictionaryStore().fetchDictionary()
+    useToastStore().success(item.contextOnly ? i18n.global.t('dictionary.encounterSaved') : `Слово "${item.word}" сохранено`)
   })
 
   appEventBus.on('DICTIONARY:REQUEST_REMOVE_WORD', async (item) => {

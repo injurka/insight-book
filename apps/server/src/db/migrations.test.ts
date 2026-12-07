@@ -10,6 +10,50 @@ import * as schema from './schema'
 const MIGRATIONS_FOLDER = new URL('./migrations', import.meta.url).pathname
 
 describe('database migrations', () => {
+  it('keeps existing word encounters and cascades only the deleted book after migration 0047', async () => {
+    const client = createClient({ url: ':memory:' })
+
+    try {
+      await client.execute('PRAGMA foreign_keys = OFF')
+      await client.executeMultiple(`
+        CREATE TABLE users (id INTEGER PRIMARY KEY);
+        CREATE TABLE user_dictionary (id INTEGER PRIMARY KEY);
+        CREATE TABLE books (id INTEGER PRIMARY KEY);
+        CREATE TABLE word_encounters (
+          id INTEGER PRIMARY KEY, userId INTEGER, wordId INTEGER,
+          bookId INTEGER REFERENCES books(id) ON DELETE SET NULL, sentence TEXT, createdAt TEXT
+        );
+        INSERT INTO users VALUES (1);
+        INSERT INTO user_dictionary VALUES (1);
+        INSERT INTO books VALUES (10), (11);
+        INSERT INTO word_encounters VALUES
+          (1, 1, 1, 10, 'Shared passage', '2026-12-01'),
+          (2, 1, 1, NULL, 'Unlinked passage', '2026-12-01'),
+          (3, 1, 1, 99, 'Orphaned passage', '2026-12-01');
+      `)
+      await client.execute('PRAGMA foreign_keys = ON')
+      const migration = await Bun.file(new URL('./migrations/0047_word_encounter_book_cascade.sql', import.meta.url)).text()
+      await client.executeMultiple(migration)
+      await client.executeMultiple(`
+        INSERT OR IGNORE INTO word_encounters (userId, wordId, bookId, sentence) VALUES
+          (1, 1, 11, 'Shared passage'),
+          (1, 1, 11, 'Shared passage'),
+          (1, 1, NULL, 'Unlinked passage');
+        DELETE FROM books WHERE id = 10;
+      `)
+
+      const { rows } = await client.execute('SELECT bookId, sentence FROM word_encounters ORDER BY id')
+      expect(rows.map(row => ({ bookId: row.bookId, sentence: row.sentence }))).toEqual([
+        { bookId: null, sentence: 'Unlinked passage' },
+        { bookId: 11, sentence: 'Shared passage' },
+      ])
+      expect((await client.execute('PRAGMA foreign_key_check')).rows).toEqual([])
+    }
+    finally {
+      client.close()
+    }
+  })
+
   it('applies all migrations cleanly from scratch on an empty SQLite database', async () => {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'ib-mig-clean-'))
     const dbFile = path.join(tmpDir, 'clean.sqlite')

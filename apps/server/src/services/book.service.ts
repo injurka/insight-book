@@ -287,7 +287,7 @@ export class BookService {
       throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
 
     if (book.userId !== userId) {
-      await this.bookRepo.deleteReadingProgress(id, userId)
+      await this.bookRepo.removeFromLibrary(id, userId)
 
       return { success: true }
     }

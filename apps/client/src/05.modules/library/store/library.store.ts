@@ -473,6 +473,7 @@ export const useLibraryStore = defineStore('library', () => {
       }
 
       queryCache.invalidateQueries({ key: queryKeys.books.all })
+      queryCache.invalidateQueries({ key: queryKeys.dictionary.all })
       trackEvent('book_deleted')
     },
   })

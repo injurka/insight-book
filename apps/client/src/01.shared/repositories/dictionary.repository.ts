@@ -3,6 +3,7 @@ import type {
   CatalogDeck,
   CatalogWord,
   DictDeck,
+  DictionaryWordSave,
   GeneratedWordExamples,
   PromptItem,
   UserDictItem,
@@ -43,7 +44,7 @@ export interface IDictionaryRepository {
   bulkMove: (ids: number[], deckIds: number[]) => Promise<{ success: boolean }>
   getReviewQueue: (opts: { lang: string, mode: 'srs' | 'random' | 'deep_dive' | 'cram' | 'match', deckId?: (number | 'all' | 'none')[] | number | 'all' | 'none', difficulty?: string }) => Promise<UserDictItem[]>
   get: (word: string, language?: string) => Promise<UserDictItem>
-  upsert: (item: Partial<UserDictItem>) => Promise<{ success: boolean }>
+  upsert: (item: DictionaryWordSave) => Promise<{ success: boolean }>
   autoFillWord: (word: string, lang: string) => Promise<WordAutoFillResponse>
   generateExamples: (word: string, lang: string) => Promise<GeneratedWordExamples>
   generateDeepDive: (word: string, lang: string, mode: 'collocations' | 'radicals') => Promise<unknown>
@@ -314,7 +315,10 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
     }
   }
 
-  async upsert(item: Partial<UserDictItem>) {
+  async upsert(item: DictionaryWordSave) {
+    if (item.contextOnly)
+      return this.mutateDictionary(() => api.dictionary.upsert(item))
+
     if (isEffectivelyOffline()) {
       await outboxService.enqueueDictionaryUpsert(item)
       await offlineService.invalidateDictionaryCache().catch(() => {})

@@ -1,6 +1,7 @@
+import type { UpsertUserDictDto } from '@injurka/insight-book-contracts'
 import type { DatabaseExecutor } from '../db'
 import type { IDictionaryRepository } from '../repositories/interfaces'
-import type { LlmConfig, PageDictEntry, UserDictItem } from '../types'
+import type { LlmConfig, PageDictEntry } from '../types'
 import type { DictionaryPageOptions } from '../types/dictionary-page'
 import { createEmptyCard, FSRS, Rating, stateSchema } from 'ts-fsrs'
 import { ERROR_CODES } from '../constants/error-codes'
@@ -159,13 +160,44 @@ export class DictionaryService {
   }
 
   async upsertToUserDictionary(
-    item: Partial<UserDictItem> & { contextSentence?: string, contextBookId?: number },
+    item: Partial<UpsertUserDictDto>,
     userId: number,
     targetLang: string,
     database?: DatabaseExecutor,
-  ) {
+  ): Promise<void> {
     if (item.language === targetLang)
       return
+
+    if ((item.contextOnly || item.contextBookId) && (!database || database === db)) {
+      return db.transaction(tx => this.upsertToUserDictionary(
+        item,
+        userId,
+        targetLang,
+        tx,
+      ))
+    }
+
+    if (item.contextOnly) {
+      const card = await this.dictRepo.getWordFromUserDictionary(
+        item.word!,
+        userId,
+        targetLang,
+        item.language || 'en',
+        database,
+      )
+
+      if (!card)
+        throw new AppError(404, ERROR_CODES.DICTIONARY.WORD_NOT_FOUND, 'Word not found in user dictionary')
+
+      await this.saveWordEncounter(
+        item,
+        userId,
+        card.id,
+        database,
+      )
+
+      return
+    }
 
     let deckIds = item.deckIds || []
 
@@ -206,30 +238,46 @@ export class DictionaryService {
       deckIds,
     }, database)
 
-    if (item.contextSentence) {
-      let verifiedBookId: number | undefined
-
-      if (item.contextBookId) {
-        const book = await bookRepository.findFirstBook(item.contextBookId, database)
-
-        if (book && (book.userId === userId || book.isPublic)) {
-          verifiedBookId = book.id
-        }
-      }
-
-      await this.dictRepo.upsertWordEncounter(
-        userId,
-        upserted.id,
-        item.contextSentence,
-        verifiedBookId,
-        database,
-      )
-    }
+    await this.saveWordEncounter(
+      item,
+      userId,
+      upserted.id,
+      database,
+    )
 
     await activityService.trackActivity(
       userId,
       'wordsAdded',
       1,
+      database,
+    )
+  }
+
+  private async saveWordEncounter(
+    { contextSentence, contextBookId, contextOnly }: Partial<UpsertUserDictDto>,
+    userId: number,
+    wordId: number,
+    database?: DatabaseExecutor,
+  ) {
+    if (!contextSentence)
+      return
+
+    if (contextBookId) {
+      const book = await bookRepository.findFirstBook(contextBookId, database)
+
+      if (!book || (book.userId !== userId && !book.isPublic)) {
+        if (contextOnly)
+          throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
+
+        return
+      }
+    }
+
+    await this.dictRepo.upsertWordEncounter(
+      userId,
+      wordId,
+      contextSentence,
+      contextBookId,
       database,
     )
   }

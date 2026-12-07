@@ -99,6 +99,10 @@ export const UpsertUserDictRequestSchema = z.object({
   deckIds: z.array(z.number()).optional(),
   contextSentence: z.string().optional(),
   contextBookId: z.number().optional(),
+  contextOnly: z.boolean().optional(),
+}).refine(item => !item.contextOnly || !!item.contextSentence?.trim(), {
+  path: ['contextSentence'],
+  message: 'Контекст обязателен для записи в журнале встреч',
 })
 
 export const SrsReviewRequestSchema = z.object({

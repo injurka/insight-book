@@ -56,6 +56,19 @@ describe('analysis repository', () => {
     offlineMocks.saveTts.mockResolvedValue(undefined)
   })
 
+  it('recognizes saved cards without a translation in a standalone lookup', async () => {
+    apiMocks.books.lookupWord.mockResolvedValueOnce({ id: 8, transcription: null, translation: null })
+
+    await expect(new DefaultAnalysisRepository().lookupWord(
+      0,
+      '处在',
+      undefined,
+      'zh',
+    ))
+      .resolves
+      .toEqual({ transcription: '', translation: '', isUserDict: true })
+  })
+
   it('regenerates through the server and replaces the local analysis for the requested languages', async () => {
     const repo = new DefaultAnalysisRepository()
     apiMocks.llm.regenerateWordAnalysis.mockResolvedValue(validAnalysis)
