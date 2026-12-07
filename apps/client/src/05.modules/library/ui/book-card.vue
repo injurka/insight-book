@@ -238,6 +238,7 @@ function handleEditClick() {
         color: var(--fg-error-color);
         display: -webkit-box;
         -webkit-line-clamp: 3;
+        line-clamp: 3;
         -webkit-box-orient: vertical;
         overflow: hidden;
       }
@@ -278,6 +279,7 @@ function handleEditClick() {
         line-height: 1.3;
         display: -webkit-box;
         -webkit-line-clamp: 2;
+        line-clamp: 2;
         -webkit-box-orient: vertical;
         overflow: hidden;
         color: var(--fg-primary-color);
