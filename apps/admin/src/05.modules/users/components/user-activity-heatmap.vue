@@ -159,6 +159,7 @@ function handleSelectCell(cell: CalendarCell) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  height: 100%;
 }
 
 .months,
@@ -237,7 +238,8 @@ function handleSelectCell(cell: CalendarCell) {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin-top: 4px;
+  margin-top: auto;
+  padding-top: 6px;
   font-size: 11.5px;
   color: var(--fg-secondary-color, #8e867b);
 }

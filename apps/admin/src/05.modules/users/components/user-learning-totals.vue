@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AdminUserDetailedAnalytics } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
-import { KitPanel } from '@injurka/insight-book-ui-kit'
+import { KitBadge, KitPanel } from '@injurka/insight-book-ui-kit'
 import { computed } from 'vue'
 
 interface Props {
@@ -23,22 +23,25 @@ const items = computed(() => [
     icon: 'mdi:bookshelf',
     label: 'Книг',
     value: props.totals.booksCount,
-    sub: '',
+    badge: '',
+    badgeTitle: '',
   },
   {
     key: 'pages',
     icon: 'mdi:book-open-page-variant-outline',
     label: 'Страниц прочитано',
     value: props.totals.pagesRead,
-    sub: '',
+    badge: '',
+    badgeTitle: '',
   },
   {
     key: 'words',
     icon: 'mdi:book-alphabet',
     label: 'Слов в словаре',
     value: props.totals.totalWords,
-    sub: props.totals.totalWords > 0
-      ? `выучено ${props.totals.learnedWords.toLocaleString('ru-RU')} (${learnedPercent.value}%)`
+    badge: props.totals.totalWords > 0 ? `${learnedPercent.value}% выуч.` : '',
+    badgeTitle: props.totals.totalWords > 0
+      ? `Выучено ${props.totals.learnedWords.toLocaleString('ru-RU')} из ${props.totals.totalWords.toLocaleString('ru-RU')} слов (${learnedPercent.value}%)`
       : '',
   },
   {
@@ -46,21 +49,24 @@ const items = computed(() => [
     icon: 'mdi:cards-outline',
     label: 'Повторений',
     value: props.totals.wordsReviewed,
-    sub: '',
+    badge: '',
+    badgeTitle: '',
   },
   {
     key: 'highlights',
     icon: 'mdi:marker',
     label: 'Заметок',
     value: props.totals.highlightsCount,
-    sub: '',
+    badge: '',
+    badgeTitle: '',
   },
   {
     key: 'quizzes',
     icon: 'mdi:head-question-outline',
     label: 'Квизов пройдено',
     value: props.totals.quizzesCompleted,
-    sub: '',
+    badge: '',
+    badgeTitle: '',
   },
 ])
 </script>
@@ -71,14 +77,19 @@ const items = computed(() => [
       <div v-for="item in items" :key="item.key" class="item">
         <Icon :icon="item.icon" class="icon" />
         <div class="texts">
-          <div class="value">
-            {{ item.value.toLocaleString('ru-RU') }}
+          <div class="value-row">
+            <span class="value">{{ item.value.toLocaleString('ru-RU') }}</span>
+            <KitBadge
+              v-if="item.badge"
+              variant="accent"
+              size="sm"
+              :title="item.badgeTitle"
+            >
+              {{ item.badge }}
+            </KitBadge>
           </div>
           <div class="label">
             {{ item.label }}
-          </div>
-          <div v-if="item.sub" class="sub">
-            {{ item.sub }}
           </div>
         </div>
       </div>
@@ -113,7 +124,14 @@ const items = computed(() => [
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+}
+
+.value-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .value {
@@ -128,11 +146,8 @@ const items = computed(() => [
   font-size: 12px;
   color: var(--fg-secondary-color, #8e867b);
   line-height: 1.3;
-}
-
-.sub {
-  font-size: 11px;
-  color: var(--fg-accent-color, #4b8266);
-  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>
