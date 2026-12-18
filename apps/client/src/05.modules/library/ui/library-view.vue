@@ -40,8 +40,8 @@ const EditBookModal = lazyComponent(() => import('./modal/edit-book-modal.vue'))
 const UploadBookModal = lazyComponent(() => import('./modal/upload-book-modal.vue'))
 const editModalOpen = ref(false)
 const selectedBookToEdit = ref<Book | null>(null)
-const isHidePromptOpen = ref(false)
-const bookToHideId = ref<number | null>(null)
+const isDeletePromptOpen = ref(false)
+const deleteTarget = ref<{ id: number, hide: boolean } | null>(null)
 const isMobileMenuOpen = ref(false)
 const isUploadModalOpen = ref(false)
 const publicTagFilter = ref('all')
@@ -121,8 +121,7 @@ function openBookInfo(book: Book) {
 }
 function openEditModal(book: Book) {
   if (book.userId !== authStore.user?.id) {
-    bookToHideId.value = book.id
-    isHidePromptOpen.value = true
+    openDeletePrompt(book.id, true)
 
     return
   }
@@ -130,11 +129,12 @@ function openEditModal(book: Book) {
   selectedBookToEdit.value = book
   editModalOpen.value = true
 }
-function onConfirmHideBook() {
-  if (bookToHideId.value)
-    handleDeleteBook(bookToHideId.value)
+function openDeletePrompt(id: number, hide = false) {
+  if (store.isDeletingBook)
+    return
 
-  bookToHideId.value = null
+  deleteTarget.value = { id, hide }
+  isDeletePromptOpen.value = true
 }
 async function handleSaveEdit({ bookData, coverFile }: { bookData: Partial<Book>, coverFile: File | null }) {
   try {
@@ -151,10 +151,26 @@ async function handleSaveEdit({ bookData, coverFile }: { bookData: Partial<Book>
     toast.error(e instanceof Error ? e.message : t('library.updateError'))
   }
 }
-async function handleDeleteBook(id: number) {
-  await store.deleteBook(id)
-  editModalOpen.value = false
-  toast.success(t('library.bookDeleted'))
+async function handleDeleteBook() {
+  const target = deleteTarget.value
+
+  if (!target || store.isDeletingBook)
+    return
+
+  try {
+    await store.deleteBook(target.id)
+    isDeletePromptOpen.value = false
+    editModalOpen.value = false
+    selectedBookToEdit.value = null
+    deleteTarget.value = null
+    toast.success(t(target.hide ? 'library.bookHidden' : 'library.bookDeleted'))
+  }
+  catch (error) {
+    // HTTP errors are already shown by the API interceptor. Transport
+    // failures (including timeouts) don't always produce a toast there.
+    if (!(error instanceof Error && 'status' in error && error.status))
+      toast.error(t('library.deleteError'))
+  }
 }
 function setupPolling() {
   if (pollInterval)
@@ -274,19 +290,23 @@ onUnmounted(() => {
         v-model:visible="editModalOpen"
         :book="selectedBookToEdit"
         @save="handleSaveEdit"
-        @delete="handleDeleteBook"
+        @delete="openDeletePrompt"
       />
 
       <UploadBookModal v-model:visible="isUploadModalOpen" />
 
       <KitPrompt
-        v-model:visible="isHidePromptOpen"
-        :title="t('library.hidePromptTitle')"
-        :description="t('library.hidePromptDesc')"
+        v-model:visible="isDeletePromptOpen"
+        :title="t(deleteTarget?.hide ? 'library.hidePromptTitle' : 'dictionary.deleteItem')"
+        :description="t(deleteTarget?.hide ? 'library.hidePromptDesc' : 'library.deletePrompt')"
         :hide-input="true"
-        :confirm-text="t('library.hideBtn')"
+        :loading="store.isDeletingBook"
+        :close-on-submit="false"
+        :confirm-text="t(store.isDeletingBook
+          ? (deleteTarget?.hide ? 'library.hidingBook' : 'library.deletingBook')
+          : (deleteTarget?.hide ? 'library.hideBtn' : 'dictionary.deleteItem'))"
         :cancel-text="t('library.cancelBtn')"
-        @submit="onConfirmHideBook"
+        @submit="handleDeleteBook"
       />
 
       <footer class="library-footer">

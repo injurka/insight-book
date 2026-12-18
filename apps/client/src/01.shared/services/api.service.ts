@@ -46,6 +46,7 @@ declare module 'ofetch' {
 export const BASE_API_URL = API_URL
 const REQUEST_TIMEOUT_MS = 20_000
 const BOOK_UPLOAD_TIMEOUT_MS = 4 * 60_000
+const BOOK_DELETE_TIMEOUT_MS = 4 * 60_000
 const PLUGIN_UPLOAD_TIMEOUT_MS = 10 * 60_000
 let apiFetchImplementation: ReturnType<AuthSessionManager['wrap']> | null = null
 let sessionManager: AuthSessionManager | null = null
@@ -331,7 +332,7 @@ export const api = {
     list: async () => request<Book[]>('/api/books'),
     getPublic: async (query: string, options?: ApiRequestOptions) => request<{ data: Book[], total: number, page: number, limit: number }>(`/api/books/public?${query}`, { signal: options?.signal }),
 
-    getInfo: async (id: number) => request<Book>(`/api/books/${id}/info`),
+    getInfo: async (id: number, options?: ApiRequestOptions) => request<Book>(`/api/books/${id}/info`, { signal: options?.signal }),
     getSentenceCoverage: async (id: number, signal?: AbortSignal) =>
       request<unknown>(`/api/books/${id}/sentence-coverage`, { signal, silentErrors: true }),
 
@@ -395,7 +396,12 @@ export const api = {
         body: fd,
       }),
 
-    delete: async (id: number) => request<{ success: boolean }>(`/api/books/${id}`, { method: 'DELETE' }),
+    delete: async (id: number) => request<{ success: boolean }>(`/api/books/${id}`, {
+      method: 'DELETE',
+      // Large manga/book folders are removed from object storage before the response.
+      timeout: BOOK_DELETE_TIMEOUT_MS,
+      retry: 0,
+    }),
 
     getToc: async (bookId: number) => request<TocItem[]>(`/api/books/${bookId}/toc`),
 

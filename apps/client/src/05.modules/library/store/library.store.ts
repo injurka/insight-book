@@ -31,6 +31,8 @@ export const useLibraryStore = defineStore('library', () => {
 
   const currentBookInfo = ref<Book | null>(null)
   const currentBookId = ref<number | null>(null)
+  const deletingBookId = ref<number | null>(null)
+  const isDeletingBook = computed(() => deletingBookId.value !== null)
 
   registerLibraryAnalysisContext({
     getCurrentBookInfo: () => currentBookInfo.value,
@@ -177,15 +179,15 @@ export const useLibraryStore = defineStore('library', () => {
     // затирали options списка, из-за чего invalidateQueries(books.all) в auth.store отменял
     // in-flight запрос списка и НЕ перезапускал его (enabled=false) → «Библиотека пуста».
     key: () => scopedQueryKey(queryKeys.books.byId(currentBookId.value)),
-    query: async () => {
+    query: async ({ signal }) => {
       const id = currentBookId.value
 
-      if (!id)
+      if (!id || id === deletingBookId.value)
         return null
 
-      return repos.book.getInfo(id)
+      return repos.book.getInfo(id, { signal })
     },
-    enabled: () => currentBookId.value !== null,
+    enabled: () => currentBookId.value !== null && currentBookId.value !== deletingBookId.value,
   })
 
   watch(bookInfoData, async (newInfo) => {
@@ -209,6 +211,9 @@ export const useLibraryStore = defineStore('library', () => {
   })
 
   async function fetchBookInfo(id: number) {
+    if (id === deletingBookId.value)
+      return
+
     if (currentBookId.value !== id) {
       currentBookInfo.value = null
       currentBookId.value = id
@@ -465,25 +470,50 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   // --- MUTATION: Delete Book ---
-  const { mutateAsync: deleteBookMutation, isLoading: isDeletingBook } = useMutation({
+  const { mutateAsync: deleteBookMutation } = useMutation({
     mutation: async (id: number) => repos.book.delete(id),
-    onSuccess(_, id) {
+    async onSuccess(_, id) {
       revokeBookCoverUrl(id)
-      books.value = books.value.filter(b => b.id !== id)
+      const booksKey = scopedQueryKey(queryKeys.books.all)
+      queryCache.cancelQueries({ key: booksKey, exact: true })
+      const nextBooks = books.value.filter(b => b.id !== id)
+      books.value = nextBooks
+      queryCache.setQueryData(booksKey, nextBooks)
 
-      if (currentBookInfo.value?.id === id) {
+      // The id may already be selected even if the info request hasn't finished.
+      if (currentBookId.value === id) {
         currentBookInfo.value = null
         currentBookId.value = null
+        hasLoadedBookInfo.value = false
       }
 
-      queryCache.invalidateQueries({ key: queryKeys.books.all })
-      queryCache.invalidateQueries({ key: queryKeys.dictionary.all })
+      // Never refetch the just-deleted book as part of the list refresh.
+      const deletedBookKey = queryKeys.books(id)
+      await queryCache.invalidateQueries({ key: deletedBookKey }, false)
+      await nextTick()
+
+      for (const entry of queryCache.getEntries({ key: deletedBookKey, active: false }))
+        queryCache.remove(entry)
+
+      void queryCache.invalidateQueries({ key: booksKey, exact: true })
+      void queryCache.invalidateQueries({ key: queryKeys.dictionary.all })
       trackEvent('book_deleted')
     },
   })
 
   async function deleteBook(id: number) {
-    await deleteBookMutation(id)
+    if (isDeletingBook.value)
+      return
+
+    deletingBookId.value = id
+    queryCache.cancelQueries({ key: queryKeys.books(id) })
+
+    try {
+      await deleteBookMutation(id)
+    }
+    finally {
+      deletingBookId.value = null
+    }
   }
 
   async function startWholeBookSync(bookId: number, options: BookSyncOptions, notificationOptions?: SyncProgressNotificationOptions): Promise<void> {
@@ -529,6 +559,7 @@ export const useLibraryStore = defineStore('library', () => {
     isInitialized,
     isAnalyzingBook,
     isAnalyzingVocab,
+    isDeletingBook,
 
     startWholeBookSync,
 

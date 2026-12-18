@@ -12,7 +12,6 @@ import { KitImage } from '~/02.kit/atoms/kit-image/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
-import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
 import { useEditBookForm } from '../../composables/use-edit-book-form'
 import { useLibraryStore } from '../../store/library.store'
 import PublishRequestBlock from './publish-request-block.vue'
@@ -50,7 +49,6 @@ const {
   }
 })
 
-const confirmDeleteVisible = ref(false)
 const isPublishLoading = ref(false)
 
 const bookLanguageOptions = computed(() => [
@@ -115,10 +113,6 @@ function onPublishRequest() {
 
 function onPublishCancel() {
   void updatePublishStatus('private')
-}
-
-function onConfirmDelete() {
-  handleDelete()
 }
 </script>
 
@@ -258,7 +252,8 @@ function onConfirmDelete() {
         variant="text"
         class="mr-auto"
         color="error"
-        @click="confirmDeleteVisible = true"
+        :disabled="isPublishLoading"
+        @click="handleDelete"
       >
         {{ t('dictionary.deleteItem') }}
       </KitBtn>
@@ -271,15 +266,6 @@ function onConfirmDelete() {
       </KitBtn>
     </template>
   </KitDialog>
-
-  <KitPrompt
-    v-model:visible="confirmDeleteVisible"
-    :title="t('dictionary.deleteItem')"
-    :description="t('library.deletePrompt')"
-    :hide-input="true"
-    :confirm-text="t('dictionary.deleteItem')"
-    @submit="onConfirmDelete"
-  />
 </template>
 
 <style lang="scss" scoped>

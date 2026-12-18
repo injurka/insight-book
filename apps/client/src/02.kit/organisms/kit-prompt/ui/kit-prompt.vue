@@ -16,11 +16,14 @@ interface Props {
   cancelText?: string
   hideInput?: boolean
   zIndex?: number | string
+  loading?: boolean
+  closeOnSubmit?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   inputType: 'text',
   hideInput: false,
+  closeOnSubmit: true,
 })
 const emit = defineEmits<{
   (e: 'submit', value: string): void
@@ -58,10 +61,18 @@ watch(visible, async (isOpen) => {
 })
 
 function onSubmit() {
+  if (props.loading)
+    return
+
   emit('submit', inputValue.value)
-  visible.value = false
+
+  if (props.closeOnSubmit)
+    visible.value = false
 }
 function onCancel() {
+  if (props.loading)
+    return
+
   emit('cancel')
   visible.value = false
 }
@@ -75,6 +86,8 @@ function onCancel() {
     :resizable="false"
     :minimizable="false"
     :z-index="effectiveZIndex"
+    :persistent="loading"
+    :closable="!loading"
   >
     <div class="kit-prompt-body">
       <p v-if="description" class="prompt-desc">
@@ -87,6 +100,7 @@ function onCancel() {
         v-model="inputValue"
         :type="inputType"
         :placeholder="placeholder"
+        :disabled="loading"
         @keyup.enter="onSubmit"
       />
 
@@ -95,10 +109,10 @@ function onCancel() {
 
     <template #footer>
       <div class="prompt-actions">
-        <KitBtn variant="tonal" @click="onCancel">
+        <KitBtn variant="tonal" :disabled="loading" @click="onCancel">
           {{ cancelText || t('kit.prompt.cancel') }}
         </KitBtn>
-        <KitBtn color="primary" @click="onSubmit">
+        <KitBtn color="primary" :loading="loading" @click="onSubmit">
           {{ confirmText || t('kit.prompt.confirm') }}
         </KitBtn>
       </div>

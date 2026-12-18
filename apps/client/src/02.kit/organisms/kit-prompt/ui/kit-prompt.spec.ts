@@ -20,16 +20,19 @@ describe('kitPrompt', () => {
         provide: options.provide,
         stubs: {
           KitDialog: {
-            template: '<div class="kit-dialog-stub" :title="title" :data-z-index="zIndex" @click="$emit(\'update:visible\', false)"><slot /><slot name="footer" /></div>',
-            props: ['title', 'visible', 'zIndex'],
+            name: 'KitDialog',
+            template: '<div class="kit-dialog-stub" :title="title" :data-z-index="zIndex" @click.self="$emit(\'update:visible\', false)"><slot /><slot name="footer" /></div>',
+            props: ['title', 'visible', 'zIndex', 'persistent', 'closable'],
+            emits: ['update:visible'],
           },
           KitInput: {
             template: '<input class="kit-input-stub" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" @keyup.enter="$emit(\'keyup.enter\')" />',
             props: ['modelValue', 'type', 'placeholder'],
           },
           KitBtn: {
-            template: '<button class="kit-btn-stub" @click="$emit(\'click\')"><slot /></button>',
-            props: ['variant', 'color'],
+            template: '<button class="kit-btn-stub" :disabled="disabled || loading" @click="$emit(\'click\')"><slot /></button>',
+            props: ['variant', 'color', 'disabled', 'loading'],
+            emits: ['click'],
           },
         },
       },
@@ -95,6 +98,30 @@ describe('kitPrompt', () => {
 
     expect(wrapper.emitted('cancel')).toBeDefined()
     expect(wrapper.emitted('update:visible')?.[0]).toEqual([false])
+  })
+
+  it('lets the parent keep an async confirmation open until success', async () => {
+    const wrapper = mountComponent({ closeOnSubmit: false, hideInput: true })
+    await wrapper.findAll('.kit-btn-stub')[1].trigger('click')
+
+    expect(wrapper.emitted('submit')).toHaveLength(1)
+    expect(wrapper.emitted('update:visible')).toBeUndefined()
+
+    await wrapper.setProps({ loading: true })
+    const dialog = wrapper.findComponent({ name: 'KitDialog' })
+    expect(dialog.props('persistent')).toBe(true)
+    expect(dialog.props('closable')).toBe(false)
+    expect(wrapper.findAll('button').every(button => button.element.disabled)).toBe(true)
+
+    await wrapper.findAll('.kit-btn-stub')[1].trigger('click')
+    await wrapper.findAll('.kit-btn-stub')[0].trigger('click')
+    expect(wrapper.emitted('submit')).toHaveLength(1)
+    expect(wrapper.emitted('cancel')).toBeUndefined()
+
+    await wrapper.setProps({ loading: false })
+    await wrapper.findAll('.kit-btn-stub')[1].trigger('click')
+    expect(wrapper.emitted('submit')).toHaveLength(2)
+    expect(wrapper.emitted('update:visible')).toBeUndefined()
   })
 
   it('emits submit and closes dialog on enter key in input', async () => {

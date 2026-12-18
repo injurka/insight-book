@@ -21,7 +21,7 @@ import {
 export interface IBookRepository {
   list: () => Promise<Book[]>
   getPublic: (query: string, options?: ApiRequestOptions) => Promise<{ data: Book[], total: number, page: number, limit: number }>
-  getInfo: (id: number) => Promise<Book | null>
+  getInfo: (id: number, options?: ApiRequestOptions) => Promise<Book | null>
   getSentenceCoverage: (id: number, signal?: AbortSignal) => Promise<BookSentenceCoverage>
   startReading: (id: number) => Promise<{ success: boolean }>
   updateInfo: (id: number, data: Partial<Book>) => Promise<{ success: boolean }>
@@ -111,9 +111,9 @@ export class DefaultBookRepository implements IBookRepository {
     return applyAcl(BookSentenceCoverageSchema, raw, `book.getSentenceCoverage(${id})`)
   }
 
-  async getInfo(id: number): Promise<Book | null> {
+  async getInfo(id: number, options?: ApiRequestOptions): Promise<Book | null> {
     try {
-      const raw = await api.books.getInfo(id)
+      const raw = await api.books.getInfo(id, options)
       const data = applyAcl(BookSchema, raw, `book.getInfo(${id})`)
       await offlineService.saveBookInfo(id, data).catch(() => { })
 
