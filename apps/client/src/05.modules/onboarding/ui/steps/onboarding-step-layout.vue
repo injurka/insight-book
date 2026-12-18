@@ -49,7 +49,25 @@ defineProps<Props>()
   text-align: center;
   width: 100%;
   padding-bottom: 48px;
-  min-height: 540px;
+  min-height: min(540px, 100%);
+  box-sizing: border-box;
+
+  @media (max-height: 700px) {
+    min-height: 0;
+    padding-bottom: 0;
+
+    .step-icon-wrapper {
+      margin-bottom: 12px;
+    }
+    .title {
+      font-size: 1.5rem;
+      margin-bottom: 8px;
+    }
+    .description {
+      font-size: 1rem;
+      margin-bottom: 12px;
+    }
+  }
 }
 
 .step-icon-wrapper {

@@ -32,26 +32,20 @@ export function revokeAllBookCoverUrls(): void {
   activeCoverUrls.clear()
 }
 
-export async function attachCachedCovers(booksArr: Book[]): Promise<void> {
-  const repos = useRepos()
+export async function attachCachedCover(book: Book): Promise<void> {
+  if (!book.coverUrl || book.localCoverUrl)
+    return
 
-  for (const book of booksArr) {
-    if (!book || !book.coverUrl || book.localCoverUrl)
-      continue
+  const existingUrl = activeCoverUrls.get(book.id)
 
-    const existingUrl = activeCoverUrls.get(book.id)
+  if (existingUrl) {
+    book.localCoverUrl = existingUrl
 
-    if (existingUrl) {
-      book.localCoverUrl = existingUrl
-      continue
-    }
-
-    try {
-      const cached = await repos.book.getLocalCover(book.id)
-
-      if (cached)
-        book.localCoverUrl = registerBookCoverUrl(book.id, cached)
-    }
-    catch { }
+    return
   }
+
+  const cached = await useRepos().book.getLocalCover(book.id).catch(() => null)
+
+  if (cached)
+    book.localCoverUrl = registerBookCoverUrl(book.id, cached)
 }

@@ -6,7 +6,7 @@ import { useRouter } from 'vue-router'
 import { loadLanguageAsync } from '~/00.plugins/i18n'
 import { ThemesVariant, useChangeTheme } from '~/01.shared/composables/use-change-theme'
 import { useTracking } from '~/01.shared/composables/use-tracking'
-import { AppRoutePaths } from '~/01.shared/constants/routes'
+import { resumeBook } from '~/01.shared/lib/book-navigation'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
@@ -44,6 +44,7 @@ const steps = [
   Step8Epilogue,
 ]
 const currentStep = ref(0)
+const content = ref<HTMLElement | null>(null)
 
 const currentThemeIcon = computed(() => {
   switch (theme.value) {
@@ -57,6 +58,11 @@ const currentThemeIcon = computed(() => {
   }
 })
 const CurrentComponent = computed(() => steps[currentStep.value])
+
+watch(currentStep, () => {
+  if (content.value)
+    content.value.scrollTop = 0
+})
 
 async function setLanguage(lang: string) {
   await loadLanguageAsync(lang)
@@ -76,12 +82,12 @@ function prevStep() {
 function finishOnboarding() {
   trackEvent('onboarding_completed', { step: currentStep.value + 1 })
   localStorage.setItem('insight_onboarding_completed', 'true')
-  router.push(AppRoutePaths.Home)
+  router.replace(resumeBook(router.currentRoute.value.query))
 }
 function skipOnboarding() {
   trackEvent('onboarding_skipped', { step: currentStep.value + 1 })
   localStorage.setItem('insight_onboarding_completed', 'true')
-  router.push(AppRoutePaths.Home)
+  router.replace(resumeBook(router.currentRoute.value.query))
 }
 </script>
 
@@ -121,14 +127,14 @@ function skipOnboarding() {
         </button>
       </div>
 
-      <button class="skip-btn" title="Пропустить" @click="skipOnboarding">
-        <span>Пропустить</span>
+      <button class="skip-btn" :title="t('onboarding.skipTour')" @click="skipOnboarding">
+        <span>{{ t('onboarding.skipTour') }}</span>
         <Icon icon="mdi:arrow-right" />
       </button>
     </header>
 
     <!-- Основной контент без "коробки" - полноэкранный фокус -->
-    <main class="onboarding-content-area">
+    <main ref="content" class="onboarding-content-area" aria-live="polite">
       <Transition name="premium-slide" mode="out-in">
         <component
           :is="CurrentComponent"
@@ -144,15 +150,20 @@ function skipOnboarding() {
       <button
         class="nav-icon-btn"
         :class="{ 'is-hidden': currentStep === 0 }"
+        :disabled="currentStep === 0"
+        :aria-label="t('onboarding.prevStep')"
         @click="prevStep"
       >
         <Icon icon="mdi:arrow-left" />
       </button>
 
       <div class="progress-pill">
-        <div
+        <button
           v-for="(_, index) in steps"
           :key="index"
+          type="button"
+          :aria-label="t('onboarding.stepIndex', { step: index + 1, total: steps.length })"
+          :aria-current="currentStep === index ? 'step' : undefined"
           class="progress-segment"
           :class="{ 'is-active': currentStep === index, 'is-passed': index < currentStep }"
           @click="currentStep = index"
@@ -162,6 +173,8 @@ function skipOnboarding() {
       <button
         class="nav-icon-btn"
         :class="{ 'is-hidden': currentStep === steps.length - 1 }"
+        :disabled="currentStep === steps.length - 1"
+        :aria-label="t('onboarding.nextStep')"
         @click="nextStep"
       >
         <Icon icon="mdi:arrow-right" />
@@ -193,6 +206,7 @@ function skipOnboarding() {
 }
 
 .top-header {
+  flex-shrink: 0;
   position: relative;
   z-index: 10;
   display: flex;
@@ -284,11 +298,15 @@ function skipOnboarding() {
 }
 
 .onboarding-content-area {
+  box-sizing: border-box;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   position: relative;
   z-index: 5;
   flex: 1;
   display: flex;
-  align-items: center;
+  align-items: safe center;
   justify-content: center;
   padding: 24px 48px;
   width: 100%;
@@ -301,6 +319,7 @@ function skipOnboarding() {
 }
 
 .bottom-nav {
+  flex-shrink: 0;
   position: relative;
   z-index: 10;
   display: flex;
@@ -367,6 +386,16 @@ function skipOnboarding() {
 }
 
 .progress-segment {
+  position: relative;
+  padding: 0;
+  border: 0;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -14px -2px;
+  }
+
   width: 24px;
   height: 4px;
   border-radius: 2px;
@@ -402,6 +431,16 @@ function skipOnboarding() {
 
   &:hover:not(.is-active) {
     background: var(--fg-primary-color);
+  }
+}
+
+@media (max-height: 700px) {
+  .onboarding-content-area {
+    padding: 12px 16px;
+  }
+
+  .bottom-nav {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
 }
 

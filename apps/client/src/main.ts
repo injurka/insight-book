@@ -1,7 +1,7 @@
 import type { Pinia } from 'pinia'
 import { addCollection } from '@iconify/vue'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
-import { createHead } from '@vueuse/head'
+import { createHead } from '@unhead/vue/client'
 import { createPinia } from 'pinia'
 import { createApp, watch } from 'vue'
 import { defaultRepositories, REPOS_INJECTION_KEY } from '~/00.plugins/di'
@@ -73,8 +73,9 @@ async function bootstrap() {
 
   configureOutboxService({
     onSynced: ({ touchedDomains }) => {
+      // Progress is already reflected in the reader and local cache.
       if (touchedDomains.includes('books'))
-        queryCache.invalidateQueries({ key: queryKeys.books.all })
+        queryCache.invalidateQueries({ key: queryKeys.books.all }, false)
 
       if (touchedDomains.includes('dictionary')) {
         queryCache.invalidateQueries({ key: queryKeys.dictionary.all })
@@ -135,8 +136,8 @@ function initDeferredTasks(pinia: Pinia) {
 
   // Слушатели событий
   Promise.all([
-    import('~/01.shared/events/dictionary-events'),
-    import('~/01.shared/events/reader-events'),
+    import('~/00.plugins/events/dictionary-events'),
+    import('~/00.plugins/events/reader-events'),
   ]).then(([
     { setupDictionaryEvents },
     { setupReaderEvents },

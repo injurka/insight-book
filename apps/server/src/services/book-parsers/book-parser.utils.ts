@@ -3,6 +3,7 @@ import { normalizeLanguageCode } from '~/utils/helpers'
 import { PAGE_SIZE_CHARS } from '../../config'
 import { ERROR_CODES } from '../../constants/error-codes'
 import { db } from '../../db'
+import { bookSearchFields } from '../../db/book-search'
 import * as schema from '../../db/schema'
 import { AppError } from '../../utils/errors'
 import { rewriteBookAssetPlaceholders } from './book-asset.utils'
@@ -453,6 +454,7 @@ export async function insertParsedBookToDb(input: InsertParsedBookInput): Promis
       userId: input.userId,
       type: input.type,
       title: input.title,
+      ...bookSearchFields(input),
       author: input.author,
       coverUrl: input.coverUrl ?? null,
       filePath: input.filePath,

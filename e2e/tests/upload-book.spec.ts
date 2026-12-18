@@ -105,3 +105,17 @@ test.describe('добавление книги (upload)', () => {
     await expect(card.locator('.author')).toHaveText(FB2_AUTHOR)
   })
 })
+
+test('mobile upload remains available with filters collapsed', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await openLibrary(page)
+  const header = page.locator('.library-header')
+  for (const width of [360, 390, 768, 1366, 1920]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(header.getByRole('button', { name: 'Добавить', exact: true })).toBeVisible()
+    await expect.poll(() => header.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  }
+  await page.setViewportSize({ width: 390, height: 800 })
+  await expect(header.locator('.mobile-filter-btn')).toHaveAttribute('aria-expanded', 'false')
+  await openUploadModal(page)
+})

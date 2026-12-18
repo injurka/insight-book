@@ -21,6 +21,6 @@
     "tauri:android:build": "bash src-tauri/setup-android.sh && tauri android build --apk --target aarch64 --ci"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.11.4"
+    "@tauri-apps/cli": "^2.13.1"
   }
 }

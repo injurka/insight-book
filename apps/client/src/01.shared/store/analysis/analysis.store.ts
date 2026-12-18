@@ -1,19 +1,21 @@
-import type { Book, DictionaryWordSave, LlmAnalysis, PagePayload, UserDictItem } from '~/01.shared/types/models'
+import type { AnalysisTask } from './page-analysis-tasks'
+import type { Book, DictionaryWordSave, LlmAnalysis, UserDictItem } from '~/01.shared/types/models'
 import { isValidWordForLanguage, normalizeLanguageCode } from '@injurka/insight-book-language-utils'
-import { v4 as uuidv4 } from 'uuid'
-import { computed, onScopeDispose, ref } from 'vue'
+import { onScopeDispose, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { i18n } from '~/00.plugins/i18n'
 import { useTracking } from '~/01.shared/composables/use-tracking'
-import { buildBookTtsCacheKey, DEFAULT_TTS_VOICE } from '~/01.shared/constants/tts'
 import { appEventBus } from '~/01.shared/events/app-event-bus'
 import { getAuthContext } from '~/01.shared/lib/auth-context'
-import { safeDecodeURIComponent } from '~/01.shared/lib/helpers'
 import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useToastStore } from '~/01.shared/store/toast.store'
 import { getAnalysisLibraryContext, getAnalysisReaderContext } from './analysis-context'
+import { usePageAnalysisQueue } from './page-analysis-queue'
+import { usePageTranslations } from './page-translations'
+
+export type { AnalysisTask }
 
 export interface AnalysisSource {
   bookId: number
@@ -59,15 +61,6 @@ export interface GrammarPopoverData {
   target: HTMLElement
 }
 
-export interface AnalysisTask {
-  id: string
-  type: 'sentence' | 'word' | 'tts_sentence' | 'tts_word'
-  text: string
-  context?: string
-  priority: number
-  status: 'pending' | 'checking_cache' | 'pending_llm' | 'processing' | 'done' | 'error'
-}
-
 export const useAnalysisStore = defineStore('analysis', () => {
   const repos = useRepos()
   const { trackEvent } = useTracking()
@@ -82,10 +75,6 @@ export const useAnalysisStore = defineStore('analysis', () => {
 
   function getCurrentBook(): Book | null {
     return getReaderBook() || getLibraryBook()
-  }
-
-  function getReaderPage(): PagePayload | null {
-    return getAnalysisReaderContext()?.getCurrentPage() ?? null
   }
 
   // Popovers & Tooltips
@@ -103,39 +92,24 @@ export const useAnalysisStore = defineStore('analysis', () => {
   const isAnalyzing = ref(false)
   const analysisHistory = ref<AnalysisHistoryItem[]>([])
 
-  // Whole Page Analysis (Manual vs Auto)
-  const isManualPageAnalysisActive = ref(false)
-  const isAutoPageAnalysisActive = ref(false)
-  const isPageAnalysisFinished = ref(false)
-  const isPageAnalysisModalOpen = ref(false)
-  const isPageAnalysisSetupModalOpen = ref(false)
-  const pageActionOpts = ref({
-    sentences: true,
-    words: false,
-    ttsSentences: false,
-    ttsWords: false,
+  const pageQueue = usePageAnalysisQueue((task, analysis) => {
+    if (task.priority === 1 && sidebarSentence.value === task.text) {
+      sidebarAnalysis.value = analysis
+      isAnalyzing.value = false
+    }
+
+    if (task.type === 'sentence') {
+      const exists = analysisHistory.value.find(historyItem => historyItem.sentence === task.text)
+
+      if (!exists)
+        analysisHistory.value.unshift({ sentence: task.text, analysis, timestamp: Date.now() })
+    }
   })
 
-  const pageAnalysisSentencesCurrent = ref(0)
-  const pageAnalysisSentencesTotal = ref(0)
-  const pageAnalysisWordsCurrent = ref(0)
-  const pageAnalysisWordsTotal = ref(0)
-  const pageAnalysisTtsCurrent = ref(0)
-  const pageAnalysisTtsTotal = ref(0)
-
-  // Smart Queue
-  const taskQueue = ref<AnalysisTask[]>([])
-  const isQueueProcessing = ref(false)
-  const queueTotal = ref(0)
-  const queueDone = ref(0)
-
-  const isBackgroundActive = computed(() => taskQueue.value.length > 0 || isQueueProcessing.value)
-
   let wordAbortController: AbortController | null = null
-  let pageAnalysisAbortController: AbortController | null = null
   let manualAnalysisAbortController: AbortController | null = null
   let sidebarRequest: SentenceAnalysisRequest | null = null
-  let prewarmAbortController: AbortController | null = null
+  const { hydratePageLocalTranslations, prewarmPageAnalysis, cancelPrewarm } = usePageTranslations(analysisHistory)
 
   // Dictionary Modal
   const addEditWordModalOpen = ref(false)
@@ -174,340 +148,6 @@ export const useAnalysisStore = defineStore('analysis', () => {
 
   function closeGrammarPopover() {
     grammarPopover.value = null
-  }
-
-  function clearQueue() {
-    taskQueue.value = []
-    queueTotal.value = 0
-    queueDone.value = 0
-  }
-
-  function cancelPageAnalysis() {
-    if (pageAnalysisAbortController) {
-      pageAnalysisAbortController.abort()
-      pageAnalysisAbortController = null
-    }
-
-    taskQueue.value = taskQueue.value.filter(t => t.priority !== 0)
-
-    isQueueProcessing.value = false
-    isManualPageAnalysisActive.value = false
-    isAutoPageAnalysisActive.value = false
-    isPageAnalysisFinished.value = false
-    isPageAnalysisModalOpen.value = false
-    isPageAnalysisSetupModalOpen.value = false
-
-    pageAnalysisSentencesCurrent.value = 0
-    pageAnalysisSentencesTotal.value = 0
-    pageAnalysisWordsCurrent.value = 0
-    pageAnalysisWordsTotal.value = 0
-    pageAnalysisTtsCurrent.value = 0
-    pageAnalysisTtsTotal.value = 0
-
-    if (taskQueue.value.length === 0)
-      clearQueue()
-  }
-
-  function closePageAnalysisModal() {
-    cancelPageAnalysis()
-  }
-
-  function checkPageAnalysisCompletion() {
-    if (!isManualPageAnalysisActive.value && !isAutoPageAnalysisActive.value)
-      return
-
-    if (
-      pageAnalysisSentencesCurrent.value >= pageAnalysisSentencesTotal.value
-      && pageAnalysisWordsCurrent.value >= pageAnalysisWordsTotal.value
-      && pageAnalysisTtsCurrent.value >= pageAnalysisTtsTotal.value
-    ) {
-      isPageAnalysisFinished.value = true
-
-      isManualPageAnalysisActive.value = false
-      isAutoPageAnalysisActive.value = false
-    }
-  }
-
-  async function processPhase1(book: Book, signal: AbortSignal) {
-    const pendingCacheTasks = taskQueue.value.filter(taskItem => (taskItem.type === 'sentence' || taskItem.type === 'word') && taskItem.status === 'pending')
-
-    if (pendingCacheTasks.length === 0)
-      return false
-
-    const currentChunk = pendingCacheTasks.slice(0, 200)
-    currentChunk.forEach(taskItem => taskItem.status = 'checking_cache')
-
-    const cacheChecks = await Promise.all(currentChunk.map(async (task) => {
-      const cached = await repos.analysis.getLocalAnalysis(task.text, book.language)
-
-      return { task, cached }
-    }))
-
-    const missingInLocalCache: AnalysisTask[] = []
-
-    for (const { task, cached } of cacheChecks) {
-      if (cached) {
-        handleTaskSuccess(task, cached)
-        queueDone.value++
-        taskQueue.value = taskQueue.value.filter(t => t.id !== task.id)
-      }
-      else {
-        missingInLocalCache.push(task)
-      }
-    }
-
-    if (missingInLocalCache.length > 0) {
-      try {
-        const uniqueMap = new Map<string, 'sentence' | 'word'>()
-        missingInLocalCache.forEach(t => uniqueMap.set(t.text, t.type === 'sentence' ? 'sentence' : 'word'))
-        const itemsToCheck = Array.from(uniqueMap.entries()).map(([text, type]) => ({ text, type }))
-
-        const res = await repos.analysis.checkCache(
-          book.id,
-          itemsToCheck,
-          book.language,
-          signal,
-        )
-        const serverCacheMap = new Map(res.results.map(result => [result.sentence, result.analysis]))
-
-        for (const task of missingInLocalCache) {
-          const serverCached = serverCacheMap.get(task.text) as LlmAnalysis
-
-          if (serverCached) {
-            await repos.analysis.saveLocalAnalysis(task.text, serverCached, book.language)
-            handleTaskSuccess(task, serverCached)
-            queueDone.value++
-            taskQueue.value = taskQueue.value.filter(t => t.id !== task.id)
-          }
-          else {
-            task.status = 'pending_llm'
-          }
-        }
-      }
-      catch (e) {
-        const err = e as Error
-
-        if (err.name !== 'AbortError')
-          console.warn('Server cache check failed:', e)
-
-        missingInLocalCache.forEach(t => t.status = 'pending_llm')
-      }
-    }
-
-    if (!signal.aborted)
-      checkPageAnalysisCompletion()
-
-    return true
-  }
-
-  async function processPhase2(book: Book, signal: AbortSignal) {
-    const settingsStore = useGlobalSettingsStore()
-    const pendingLlmTasks = taskQueue.value.filter(taskItem => (taskItem.type === 'sentence' || taskItem.type === 'word') && taskItem.status === 'pending_llm')
-
-    if (pendingLlmTasks.length === 0)
-      return false
-
-    const usesCustomModel = settingsStore.useCustomLlm
-    const batchSize = usesCustomModel ? 1 : 5
-    const concurrencyLimit = usesCustomModel ? 1 : 5
-
-    const llmChunk = pendingLlmTasks.slice(0, batchSize * concurrencyLimit)
-    llmChunk.forEach(taskItem => taskItem.status = 'processing')
-
-    const batches: AnalysisTask[][] = []
-
-    for (let j = 0; j < llmChunk.length; j += batchSize)
-      batches.push(llmChunk.slice(j, j + batchSize))
-
-    let phaseFailed = false
-
-    await Promise.all(batches.map(async (batch) => {
-      const itemsToAnalyze = batch.map(t => ({
-        id: t.id,
-        sentence: t.text,
-        context: t.context,
-        type: (t.type === 'sentence' ? 'sentence' : 'word') as 'sentence' | 'word',
-      }))
-
-      try {
-        const res = await repos.analysis.analyzeBatch(
-          book.id,
-          itemsToAnalyze,
-          book.language,
-          signal,
-        )
-
-        for (const result of res.results) {
-          const task = batch.find(it => it.id === result.id)
-
-          if (task) {
-            await repos.analysis.saveLocalAnalysis(task.text, result.analysis, book.language)
-            handleTaskSuccess(task, result.analysis)
-            queueDone.value++
-            taskQueue.value = taskQueue.value.filter(t => t.id !== task.id)
-          }
-        }
-
-        const unresolvedTasks = batch.filter(task => taskQueue.value.some(queuedTask => queuedTask.id === task.id))
-
-        for (const task of unresolvedTasks) {
-          handleTaskFailure(task)
-          taskQueue.value = taskQueue.value.filter(queuedTask => queuedTask.id !== task.id)
-        }
-      }
-      catch (e) {
-        const err = e as Error
-
-        if (err.name !== 'AbortError') {
-          console.error('Analyze batch error:', err)
-          phaseFailed = true
-
-          for (const task of batch)
-            handleTaskFailure(task)
-        }
-
-        taskQueue.value = taskQueue.value.filter(t => !batch.some(it => it.id === t.id))
-      }
-    }))
-
-    // Если LLM недоступен, не ждём тот же таймаут для каждой следующей порции.
-    // Завершаем оставшиеся задачи этой страницы как ошибочные за один проход.
-    if (phaseFailed && !signal.aborted) {
-      const remainingAnalysisTasks = taskQueue.value.filter(task => task.type === 'sentence' || task.type === 'word')
-
-      for (const task of remainingAnalysisTasks)
-        handleTaskFailure(task)
-
-      const remainingIds = new Set(remainingAnalysisTasks.map(task => task.id))
-      taskQueue.value = taskQueue.value.filter(task => !remainingIds.has(task.id))
-    }
-
-    if (!signal.aborted)
-      checkPageAnalysisCompletion()
-
-    return true
-  }
-
-  async function processPhase3(book: Book, signal: AbortSignal) {
-    const settingsStore = useGlobalSettingsStore()
-    const ttsTask = taskQueue.value.find(taskItem => taskItem.type.startsWith('tts_') && taskItem.status === 'pending')
-
-    if (!ttsTask)
-      return false
-
-    ttsTask.status = 'processing'
-
-    try {
-      const voice = settingsStore.ttsVoice || DEFAULT_TTS_VOICE
-      const cacheKey = buildBookTtsCacheKey(book.id, voice, ttsTask.text.trim().toLowerCase())
-      const cached = await repos.analysis.getLocalTts(cacheKey)
-
-      if (!cached) {
-        const res = await repos.analysis.generateTts(
-          book.id,
-          ttsTask.text,
-          voice,
-          signal,
-        )
-        await repos.analysis.saveLocalTts(cacheKey, res.audioBase64, res.cache)
-      }
-    }
-    catch (e: unknown) {
-      if ((e as Error).name !== 'AbortError')
-        console.error('TTS Task Error:', e)
-    }
-    finally {
-      if (!signal.aborted)
-        pageAnalysisTtsCurrent.value++
-
-      taskQueue.value = taskQueue.value.filter(t => t.id !== ttsTask.id)
-      queueDone.value += 1
-
-      if (!signal.aborted)
-        checkPageAnalysisCompletion()
-    }
-
-    return true
-  }
-
-  async function processQueueStep(book: Book, signal: AbortSignal): Promise<boolean> {
-    taskQueue.value.sort((a, b) => b.priority - a.priority)
-
-    let processed = false
-
-    if (await processPhase1(book, signal) || await processPhase2(book, signal) || await processPhase3(book, signal)) {
-      processed = true
-    }
-
-    return processed
-  }
-
-  async function processQueue() {
-    if (isQueueProcessing.value)
-      return
-
-    isQueueProcessing.value = true
-
-    pageAnalysisAbortController = new AbortController()
-    const signal = pageAnalysisAbortController.signal
-
-    while (taskQueue.value.length > 0 && isQueueProcessing.value) {
-      const book = getCurrentBook()
-
-      if (!book) {
-        clearQueue()
-        break
-      }
-
-      const processed = await processQueueStep(book, signal)
-
-      if (signal.aborted)
-        break
-
-      if (processed)
-        continue
-
-      break
-    }
-
-    if (!signal.aborted) {
-      isQueueProcessing.value = false
-      setTimeout(() => {
-        if (taskQueue.value.length === 0) {
-          queueTotal.value = 0
-          queueDone.value = 0
-        }
-      }, 2000)
-    }
-  }
-
-  function handleTaskSuccess(task: AnalysisTask, analysis: LlmAnalysis) {
-    if (task.priority === 1 && sidebarSentence.value === task.text) {
-      sidebarAnalysis.value = analysis
-      isAnalyzing.value = false
-    }
-
-    if (task.type === 'sentence') {
-      const exists = analysisHistory.value.find(historyItem => historyItem.sentence === task.text)
-
-      if (!exists)
-        analysisHistory.value.unshift({ sentence: task.text, analysis, timestamp: Date.now() })
-
-      pageAnalysisSentencesCurrent.value++
-    }
-
-    if (task.type === 'word')
-      pageAnalysisWordsCurrent.value++
-  }
-
-  function handleTaskFailure(task: AnalysisTask) {
-    if (task.type === 'sentence')
-      pageAnalysisSentencesCurrent.value++
-
-    if (task.type === 'word')
-      pageAnalysisWordsCurrent.value++
-
-    queueDone.value++
   }
 
   function getSentenceCachedAnalysis(sentence: string) {
@@ -648,379 +288,6 @@ export const useAnalysisStore = defineStore('analysis', () => {
   async function refreshSentenceAnalysis() {
     if (sidebarRequest && sidebarAnalysis.value && !isAnalyzing.value && !useNetworkStore().effectiveOffline)
       await performSentenceAnalysis(sidebarRequest, true)
-  }
-
-  function createAnalysisTasks(sentences: string[], words: string[], options: { doSent: boolean, doWords: boolean, doTtsSent: boolean, doTtsWords: boolean }): AnalysisTask[] {
-    const tasks: AnalysisTask[] = []
-
-    if (options.doSent) {
-      sentences.forEach(text => tasks.push({
-        id: uuidv4(),
-        type: 'sentence',
-        text,
-        priority: 0,
-        status: 'pending',
-      }))
-    }
-
-    if (options.doWords) {
-      words.forEach(text => tasks.push({
-        id: uuidv4(),
-        type: 'word',
-        text,
-        priority: 0,
-        status: 'pending',
-      }))
-    }
-
-    if (options.doTtsSent) {
-      sentences.forEach(text => tasks.push({
-        id: uuidv4(),
-        type: 'tts_sentence',
-        text,
-        priority: 0,
-        status: 'pending',
-      }))
-    }
-
-    if (options.doTtsWords) {
-      words.forEach(text => tasks.push({
-        id: uuidv4(),
-        type: 'tts_word',
-        text,
-        priority: 0,
-        status: 'pending',
-      }))
-    }
-
-    return tasks
-  }
-
-  function extractPageTexts(currentPage: PagePayload, options: { sentences: boolean, words: boolean, ttsSentences: boolean, ttsWords: boolean }) {
-    const sentencesToProcess = new Set<string>()
-    const wordsToProcess = new Set<string>()
-    const { sentences: doSent, words: doWords, ttsSentences: doTtsSent, ttsWords: doTtsWords } = options
-
-    const extractFromHtml = (html: string) => {
-      if (doSent || doTtsSent) {
-        const sentRegex = /data-raw-sent="([^"]+)"/g
-        let match = sentRegex.exec(html)
-
-        while (match !== null) {
-          sentencesToProcess.add(safeDecodeURIComponent(match[1]))
-          match = sentRegex.exec(html)
-        }
-      }
-
-      if (doWords || doTtsWords) {
-        const wordRegex = /data-word="([^"]+)"[^>]*?data-pos="([^"]+)"/g
-        let match = wordRegex.exec(html)
-
-        while (match !== null) {
-          if (match[2] !== 'x')
-            wordsToProcess.add(safeDecodeURIComponent(match[1]))
-
-          match = wordRegex.exec(html)
-        }
-      }
-    }
-
-    if (currentPage.type === 'manga' && currentPage.ocrBlocks) {
-      currentPage.ocrBlocks.forEach((b) => {
-        if (b.html)
-          extractFromHtml(b.html)
-      })
-    }
-    else if (currentPage.content) {
-      extractFromHtml(currentPage.content)
-    }
-
-    const sentences = Array.from(sentencesToProcess).filter(sentence => /[\p{L}\p{N}]/u.test(sentence))
-    const words = Array.from(wordsToProcess).filter(word => /[\p{L}\p{N}]/u.test(word))
-
-    return { sentences, words }
-  }
-
-  function setupPageAnalysisState(isBackground: boolean): boolean {
-    if (isBackground && isManualPageAnalysisActive.value)
-      return false
-
-    cancelPageAnalysis()
-
-    if (!isBackground) {
-      isManualPageAnalysisActive.value = true
-      isPageAnalysisModalOpen.value = true
-    }
-    else {
-      isAutoPageAnalysisActive.value = true
-    }
-
-    return true
-  }
-
-  function initPageAnalysisProgress(
-    sentences: string[],
-    words: string[],
-    doSent: boolean,
-    doWords: boolean,
-    totalTtsItems: number,
-  ) {
-    isPageAnalysisFinished.value = false
-    pageAnalysisSentencesTotal.value = doSent ? sentences.length : 0
-    pageAnalysisSentencesCurrent.value = 0
-    pageAnalysisWordsTotal.value = doWords ? words.length : 0
-    pageAnalysisWordsCurrent.value = 0
-    pageAnalysisTtsTotal.value = totalTtsItems
-    pageAnalysisTtsCurrent.value = 0
-  }
-
-  function checkOptionsSelected(options: { sentences: boolean, words: boolean, ttsSentences: boolean, ttsWords: boolean }, isBackground: boolean): boolean {
-    const { sentences: doSent, words: doWords, ttsSentences: doTtsSent, ttsWords: doTtsWords } = options
-
-    if (!doSent && !doWords && !doTtsSent && !doTtsWords) {
-      if (!isBackground)
-        useToastStore().info('Выберите хотя бы одно действие.')
-
-      return false
-    }
-
-    return true
-  }
-
-  function calculateTotalItems(
-    doActive: boolean,
-    activeLen: number,
-    doOther: boolean,
-    otherLen: number,
-  ): number {
-    return (doActive ? activeLen : 0) + (doOther ? otherLen : 0)
-  }
-
-  async function analyzeWholePage(options: { sentences: boolean, words: boolean, ttsSentences: boolean, ttsWords: boolean }, isBackground: boolean = false) {
-    const settingsStore = useGlobalSettingsStore()
-    const currentPage = getReaderPage()
-    const currentBook = getReaderBook()
-
-    if (!currentPage || !currentBook)
-      return
-
-    if (currentBook.language === settingsStore.appLanguage)
-      return
-
-    if (!setupPageAnalysisState(isBackground))
-      return
-
-    if (!checkOptionsSelected(options, isBackground))
-      return
-
-    const { sentences: doSent, words: doWords, ttsSentences: doTtsSent, ttsWords: doTtsWords } = options
-    const { sentences, words: rawWords } = extractPageTexts(currentPage, options)
-    // Слова не из языка книги в анализ не попадают (сервер их всё равно отклонит) —
-    // фильтруем до подсчёта прогресса, чтобы счётчики и очередь не «застревали»
-    const bookLanguage = currentBook.language
-    const words = rawWords.filter(w => isValidWordForLanguage(w, bookLanguage))
-
-    const totalAnalysisItems = calculateTotalItems(
-      doSent,
-      sentences.length,
-      doWords,
-      words.length,
-    )
-    const totalTtsItems = calculateTotalItems(
-      doTtsSent,
-      sentences.length,
-      doTtsWords,
-      words.length,
-    )
-
-    if (totalAnalysisItems === 0 && totalTtsItems === 0) {
-      if (!isBackground)
-        useToastStore().info('На странице нет элементов для обработки.')
-
-      isManualPageAnalysisActive.value = false
-      isAutoPageAnalysisActive.value = false
-
-      return
-    }
-
-    trackEvent('page_analysis_started', {
-      bookId: currentBook.id,
-      pageNum: currentPage.pageNum,
-      sentences: options.sentences,
-      words: options.words,
-      ttsSentences: options.ttsSentences,
-      ttsWords: options.ttsWords,
-      isBackground,
-      analysisItems: totalAnalysisItems,
-      ttsItems: totalTtsItems,
-    })
-
-    initPageAnalysisProgress(
-      sentences,
-      words,
-      doSent,
-      doWords,
-      totalTtsItems,
-    )
-
-    const newTasks: AnalysisTask[] = createAnalysisTasks(sentences, words, {
-      doSent,
-      doWords,
-      doTtsSent,
-      doTtsWords,
-    })
-
-    taskQueue.value.push(...newTasks)
-    queueTotal.value += newTasks.length
-
-    processQueue()
-  }
-
-  const PREWARM_CHUNK_SIZE = 200
-
-  function shouldSkipPrewarm(book: Book): boolean {
-    const settingsStore = useGlobalSettingsStore()
-    const networkStore = useNetworkStore()
-
-    return book.language === settingsStore.appLanguage || networkStore.effectiveOffline
-  }
-
-  function extractPrewarmWords(page: PagePayload): string[] {
-    const { words } = extractPageTexts(page, {
-      sentences: false,
-      words: true,
-      ttsSentences: false,
-      ttsWords: false,
-    })
-
-    return words
-  }
-
-  async function collectMissingWordAnalyses(words: string[], book: Book): Promise<string[]> {
-    const validWords = words.filter(w => isValidWordForLanguage(w, book.language))
-    const localChecks = await Promise.all(validWords.map(async (word) => {
-      const cached = await repos.analysis.getLocalAnalysis(word, book.language)
-
-      return cached ? null : word
-    }))
-
-    return localChecks.filter((word): word is string => word !== null)
-  }
-
-  async function hydrateMissingWordAnalyses(book: Book, words: string[], signal: AbortSignal): Promise<void> {
-    for (let i = 0; i < words.length; i += PREWARM_CHUNK_SIZE) {
-      if (signal.aborted)
-        return
-
-      const chunk = words.slice(i, i + PREWARM_CHUNK_SIZE)
-      const res = await repos.analysis.checkCache(
-        book.id,
-        chunk.map(text => ({ text, type: 'word' as const })),
-        book.language,
-        signal,
-      )
-
-      for (const item of res.results) {
-        await repos.analysis.saveLocalAnalysis(item.sentence, item.analysis, book.language)
-      }
-    }
-  }
-
-  function getUnhydratedPageSentences(page: PagePayload): string[] {
-    const { sentences } = extractPageTexts(page, {
-      sentences: true,
-      words: false,
-      ttsSentences: false,
-      ttsWords: false,
-    })
-
-    if (sentences.length === 0)
-      return []
-
-    const existing = new Set(analysisHistory.value.map(item => item.sentence))
-
-    return sentences.filter(sentence => !existing.has(sentence))
-  }
-
-  function mergeHydratedAnalyses(localMap: Map<string, LlmAnalysis>) {
-    const existing = new Set(analysisHistory.value.map(item => item.sentence))
-    const now = Date.now()
-    const additions: AnalysisHistoryItem[] = []
-
-    for (const [sentence, analysis] of localMap) {
-      if (!existing.has(sentence))
-        additions.push({ sentence, analysis, timestamp: now })
-    }
-
-    if (additions.length > 0)
-      analysisHistory.value = [...additions, ...analysisHistory.value]
-  }
-
-  function isHydrationStale(targetLanguage: string, signal?: AbortSignal): boolean {
-    return Boolean(signal?.aborted) || useGlobalSettingsStore().appLanguage !== targetLanguage
-  }
-
-  /**
-   * Быстрая локальная гидратация переводов предложений страницы из L1 RAM / IndexedDB
-   * в `analysisHistory` до рендера, чтобы параллельный режим сразу показывал
-   * уже сохранённые переводы без скачков верстки и задержки автоанализа.
-   */
-  async function hydratePageLocalTranslations(book: Book, page: PagePayload, signal?: AbortSignal) {
-    const targetLanguage = useGlobalSettingsStore().appLanguage
-
-    if (book.language === targetLanguage || isHydrationStale(targetLanguage, signal))
-      return
-
-    const missingSentences = getUnhydratedPageSentences(page)
-
-    if (missingSentences.length === 0)
-      return
-
-    try {
-      const localMap = await repos.analysis.getLocalAnalyses(missingSentences, book.language)
-
-      if (localMap.size > 0 && !isHydrationStale(targetLanguage, signal))
-        mergeHydratedAnalyses(localMap)
-    }
-    catch (e) {
-      if ((e as Error).name !== 'AbortError')
-        console.warn('[Analysis] Local page translations hydration failed:', e)
-    }
-  }
-
-  /**
-   * Преворм кеша слов страницы: спрашиваем у сервера готовые анализы
-   * (только хиты, без LLM-запросов) и прогреваем локальный кэш
-   * (L1 RAM + IndexedDB), чтобы клики по словам мгновенно получали aiData.
-   * Fire-and-forget: не блокирует загрузку страницы, ошибки не всплывают.
-   */
-  async function prewarmPageAnalysis(book: Book, page: PagePayload) {
-    if (shouldSkipPrewarm(book))
-      return
-
-    const words = extractPrewarmWords(page)
-
-    if (words.length === 0)
-      return
-
-    prewarmAbortController?.abort()
-    const controller = new AbortController()
-    prewarmAbortController = controller
-
-    try {
-      const missingWords = await collectMissingWordAnalyses(words, book)
-
-      if (missingWords.length === 0)
-        return
-
-      await hydrateMissingWordAnalyses(book, missingWords, controller.signal)
-    }
-    catch (e) {
-      const err = e as Error
-
-      if (err.name !== 'AbortError')
-        console.warn('[Analysis] Page cache prewarm failed:', e)
-    }
   }
 
   function getAiTranscription(analysis: LlmAnalysis, word: string) {
@@ -1439,14 +706,13 @@ export const useAnalysisStore = defineStore('analysis', () => {
   }
 
   onScopeDispose(registerSessionCleanup(() => {
-    cancelPageAnalysis()
+    pageQueue.cancelPageAnalysis()
     closePopover()
     closeSelectionTooltip()
     manualAnalysisAbortController?.abort()
     manualAnalysisAbortController = null
     sidebarRequest = null
-    prewarmAbortController?.abort()
-    prewarmAbortController = null
+    cancelPrewarm()
     analysisHistory.value = []
     sidebarOpen.value = false
     sidebarAnalysis.value = null
@@ -1468,24 +734,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
     isAnalyzing,
     analysisHistory,
 
-    isManualPageAnalysisActive,
-    isAutoPageAnalysisActive,
-    isPageAnalysisFinished,
-    isPageAnalysisModalOpen,
-    isPageAnalysisSetupModalOpen,
-    pageActionOpts,
-    pageAnalysisSentencesCurrent,
-    pageAnalysisSentencesTotal,
-    pageAnalysisWordsCurrent,
-    pageAnalysisWordsTotal,
-    pageAnalysisTtsCurrent,
-    pageAnalysisTtsTotal,
-
-    taskQueue,
-    isQueueProcessing,
-    queueTotal,
-    queueDone,
-    isBackgroundActive,
+    ...pageQueue,
 
     addEditWordModalOpen,
     wordToEdit,
@@ -1495,9 +744,6 @@ export const useAnalysisStore = defineStore('analysis', () => {
     closeGrammarPopover,
     closePopover,
     closeSelectionTooltip,
-    clearQueue,
-    cancelPageAnalysis,
-    closePageAnalysisModal,
     fetchAiTranslation,
     regenerateWordAnalysis,
     handleWordClick,
@@ -1505,7 +751,6 @@ export const useAnalysisStore = defineStore('analysis', () => {
     handleSentenceAnalysis,
     closeSentenceAnalysis,
     refreshSentenceAnalysis,
-    analyzeWholePage,
     hydratePageLocalTranslations,
     prewarmPageAnalysis,
     openAddEditWordModal,

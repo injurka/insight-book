@@ -1,8 +1,8 @@
 import type { Page } from 'puppeteer'
-import type { MangaInfo, ChapterGroup, ChapterInfo } from '../types'
-import { downloadImageNode } from './downloader'
-import { sleep } from '../utils/sleep'
+import type { ChapterGroup, ChapterInfo, MangaInfo } from '../types'
 import path from 'node:path'
+import { sleep } from '../utils/sleep'
+import { downloadImageNode } from './downloader'
 
 export async function getMangaInfo(page: Page, mangaUrl: string): Promise<MangaInfo> {
   await page.goto(mangaUrl, { waitUntil: 'domcontentloaded', timeout: 60000 })
@@ -24,35 +24,36 @@ export async function getMangaInfo(page: Page, mangaUrl: string): Promise<MangaI
       while (titleNode && titleNode.tagName !== 'H4') {
         titleNode = titleNode.previousElementSibling
       }
-      const mainTitle = titleNode ? (titleNode as HTMLElement).innerText.trim() : `Группа ${listIndex + 1}`
+      const mainTitle = titleNode ? (titleNode as HTMLElement).textContent.trim() : `Группа ${listIndex + 1}`
 
-      let pageNode = list.previousElementSibling
+      const pageNode = list.previousElementSibling
       if (pageNode && pageNode.classList.contains('chapter-page')) {
         const tabs = pageNode.querySelectorAll('ul li a')
         const uls = list.querySelectorAll('ul')
 
         tabs.forEach((tab, tabIdx) => {
-          const subTitle = tab.getAttribute('title') || (tab as HTMLElement).innerText.trim()
+          const subTitle = tab.getAttribute('title') || (tab as HTMLElement).textContent.trim()
           const ul = uls[tabIdx]
           if (ul) {
-            const links = Array.from(ul.querySelectorAll('li a')).map(a => {
+            const links = Array.from(ul.querySelectorAll('li a')).map((a) => {
               const anchor = a as HTMLAnchorElement
               return {
-                title: anchor.getAttribute('title') || anchor.innerText.trim(),
+                title: anchor.getAttribute('title') || anchor.textContent.trim(),
                 url: anchor.href,
-                pages: parseInt(anchor.querySelector('i')?.innerText.replace(/\D/g, '') || '0', 10)
+                pages: parseInt(anchor.querySelector('i')?.textContent.replace(/\D/g, '') || '0', 10),
               }
             })
             result.push({ name: `${mainTitle} (${subTitle})`, chapters: links.reverse() })
           }
         })
-      } else {
-        const links = Array.from(list.querySelectorAll('ul li a')).map(a => {
+      }
+      else {
+        const links = Array.from(list.querySelectorAll('ul li a')).map((a) => {
           const anchor = a as HTMLAnchorElement
           return {
-            title: anchor.getAttribute('title') || anchor.innerText.trim(),
+            title: anchor.getAttribute('title') || anchor.textContent.trim(),
             url: anchor.href,
-            pages: parseInt(anchor.querySelector('i')?.innerText.replace(/\D/g, '') || '0', 10)
+            pages: parseInt(anchor.querySelector('i')?.textContent.replace(/\D/g, '') || '0', 10),
           }
         })
         result.push({ name: mainTitle, chapters: links.reverse() })
@@ -68,7 +69,7 @@ export async function downloadChapter(
   page: Page,
   chapter: ChapterInfo,
   chapterDir: string,
-  onProgress: (p: number, total: number) => void
+  onProgress: (p: number, total: number) => void,
 ): Promise<number> {
   await page.goto(chapter.url, { waitUntil: 'domcontentloaded', timeout: 60000 })
 
@@ -95,12 +96,14 @@ export async function downloadChapter(
     await page.evaluate((pageNum) => {
       if (typeof (window as any).SMH !== 'undefined' && (window as any).SMH.reader) {
         (window as any).SMH.reader.goto(pageNum)
-      } else {
+      }
+      else {
         const select = document.querySelector('#pageSelect') as HTMLSelectElement
         if (select) {
           select.value = pageNum.toString()
           select.dispatchEvent(new Event('change'))
-        } else {
+        }
+        else {
           window.location.hash = `#p=${pageNum}`
           window.dispatchEvent(new Event('hashchange'))
         }
@@ -112,23 +115,27 @@ export async function downloadChapter(
       try {
         await page.waitForFunction((prev) => {
           const img = document.querySelector('#mangaFile') as HTMLImageElement
-          return img && img.src &&
-            !img.src.includes('loading.gif') &&
-            !img.src.includes('pixel.gif') &&
-            !img.src.includes('none.gif') &&
-            img.src !== prev
+          return img && img.src
+            && !img.src.includes('loading.gif')
+            && !img.src.includes('pixel.gif')
+            && !img.src.includes('none.gif')
+            && img.src !== prev
         }, { timeout: 15000 }, prevSrc)
 
-        imgUrl = await page.$eval('#mangaFile', (el) => (el as HTMLImageElement).src).catch(() => '')
-        if (imgUrl && !imgUrl.includes('loading.gif')) break
-      } catch {
-        imgUrl = await page.$eval('#mangaFile', (el) => (el as HTMLImageElement).src).catch(() => '')
-        if (imgUrl && !imgUrl.includes('loading.gif') && imgUrl !== prevSrc) break
+        imgUrl = await page.$eval('#mangaFile', el => (el as HTMLImageElement).src).catch(() => '')
+        if (imgUrl && !imgUrl.includes('loading.gif'))
+          break
+      }
+      catch {
+        imgUrl = await page.$eval('#mangaFile', el => (el as HTMLImageElement).src).catch(() => '')
+        if (imgUrl && !imgUrl.includes('loading.gif') && imgUrl !== prevSrc)
+          break
 
         await page.evaluate((pageNum) => {
           if (typeof (window as any).SMH !== 'undefined' && (window as any).SMH.reader) {
             (window as any).SMH.reader.goto(pageNum)
-          } else {
+          }
+          else {
             window.location.hash = `#p=${pageNum}`
             window.dispatchEvent(new Event('hashchange'))
           }
@@ -144,9 +151,10 @@ export async function downloadChapter(
     }
 
     if (imgUrl.startsWith('//')) {
-      imgUrl = 'https:' + imgUrl
-    } else if (imgUrl.startsWith('/')) {
-      imgUrl = 'https://www.manhuagui.com' + imgUrl
+      imgUrl = `https:${imgUrl}`
+    }
+    else if (imgUrl.startsWith('/')) {
+      imgUrl = `https://www.manhuagui.com${imgUrl}`
     }
 
     const pageFileName = `page_${p.toString().padStart(3, '0')}`

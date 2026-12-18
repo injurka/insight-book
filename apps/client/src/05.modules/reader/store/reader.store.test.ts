@@ -7,6 +7,8 @@ import { useReaderStore } from './reader.store'
 
 const mocks = vi.hoisted(() => {
   const bookRepo = {
+    queueProgress: vi.fn().mockResolvedValue(undefined),
+    flushProgress: vi.fn().mockResolvedValue(undefined),
     getPage: vi.fn(),
     getPageDict: vi.fn(),
     getToc: vi.fn(),
@@ -208,35 +210,28 @@ describe('readerStore - loadPage', () => {
     expect(mocks.trackEvent).toHaveBeenCalledWith('page_loaded', { bookId: 1, pageNum: 3, type: 'text' })
   })
 
-  it('coalesces progress updates and never sends them concurrently', async () => {
+  it('persists each book immediately but debounces network sync across rapid switches', async () => {
     vi.useFakeTimers()
 
     try {
-      let resolveFirstRequest!: () => void
-      mocks.libraryStore.updateBookInfo.mockImplementationOnce(() => new Promise<void>((resolve) => {
-        resolveFirstRequest = resolve
-      }))
-
       const store = useReaderStore()
-      store.updateReadingProgress(1, 2)
-      store.updateReadingProgress(1, 3)
-
+      store.updateReadingProgress(1, 34)
+      await vi.advanceTimersByTimeAsync(900)
+      store.updateReadingProgress(2, 7)
+      expect(mocks.bookRepo.queueProgress.mock.calls).toEqual([[1, 34], [2, 7]])
+      expect(mocks.bookRepo.flushProgress).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1500)
-
-      expect(mocks.libraryStore.updateBookInfo).toHaveBeenCalledTimes(1)
-      expect(mocks.libraryStore.updateBookInfo).toHaveBeenLastCalledWith(1, { currentPage: 3 })
-
-      store.updateReadingProgress(1, 4)
-      await vi.advanceTimersByTimeAsync(1500)
-      expect(mocks.libraryStore.updateBookInfo).toHaveBeenCalledTimes(1)
-
-      resolveFirstRequest()
-      await vi.waitFor(() => expect(mocks.libraryStore.updateBookInfo).toHaveBeenCalledTimes(2))
-      expect(mocks.libraryStore.updateBookInfo).toHaveBeenLastCalledWith(1, { currentPage: 4 })
+      expect(mocks.bookRepo.flushProgress).toHaveBeenCalledTimes(1)
     }
     finally {
       vi.useRealTimers()
     }
+  })
+
+  it('flushes on pagehide before the debounce expires', async () => {
+    useReaderStore().updateReadingProgress(1, 2)
+    window.dispatchEvent(new Event('pagehide'))
+    await vi.waitFor(() => expect(mocks.bookRepo.flushProgress).toHaveBeenCalledTimes(1))
   })
 
   it('does not keep page loading while the dictionary request is slow', async () => {

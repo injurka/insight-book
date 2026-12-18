@@ -1,3 +1,8 @@
+/** Keep the offline shelf and the public catalog on identical Unicode rules. */
+export function normalizeBookSearch(value?: string | null): string {
+  return (value ?? '').normalize('NFC').trim().toLowerCase()
+}
+
 /**
  * Утилиты валидации «слов» по письменности языка.
  * Общий модуль для server (apps/server) и client (apps/client) — единственный источник правды,

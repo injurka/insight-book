@@ -1,5 +1,5 @@
+import { useHead } from '@unhead/vue'
 import { usePreferredDark, useStorage } from '@vueuse/core'
-import { useHead } from '@vueuse/head'
 import { watchEffect } from 'vue'
 import { isMobileApp } from '~/01.shared/lib/env'
 import { syncSystemBarsTheme } from '~/01.shared/services/system-bars.service'

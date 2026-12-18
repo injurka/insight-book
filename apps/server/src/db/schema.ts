@@ -154,6 +154,8 @@ export const books = sqliteTable('books', {
   type: text('type').notNull().default('epub'),
   title: text('title').notNull(),
   author: text('author'),
+  searchTitle: text('searchTitle'),
+  searchAuthor: text('searchAuthor'),
   coverUrl: text('coverUrl'),
   filePath: text('filePath').notNull(),
   language: text('language').notNull().default('en'),

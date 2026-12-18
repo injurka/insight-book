@@ -12,7 +12,9 @@ import { autoImportOptionsCfg } from './cfg/auto-import.ts'
 import { iconsCfg } from './cfg/icons.ts'
 import { pwaCfg } from './cfg/pwa.ts'
 import { onBuildWarning, visualizerPlugin } from './lib/helpers.ts'
+import { collectOfflineShell } from './lib/offline-shell.ts'
 
+const offlineShell = new Set<string>()
 const buildDate = new Date()
 const buildRevision = buildDate.toISOString()
 
@@ -66,7 +68,8 @@ export default defineConfig({
       algorithms: ['brotliCompress'],
       exclude: [/\.(br)$/, /\.(gz)$/],
     }),
-    isStorybook ? null : VitePWA(pwaCfg(buildRevision)),
+    isStorybook ? null : collectOfflineShell(offlineShell),
+    isStorybook ? null : VitePWA(pwaCfg(buildRevision, offlineShell)),
     Icons(iconsCfg),
     ...visualizerPlugin('renderer'),
   ],

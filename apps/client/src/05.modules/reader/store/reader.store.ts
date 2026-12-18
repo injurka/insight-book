@@ -39,6 +39,7 @@ export const useReaderStore = defineStore('reader', () => {
   const pendingAutoTranslatePageNum = ref<number | null>(null)
 
   const unregisterSessionCleanup = registerSessionCleanup(() => {
+    resetProgress()
     currentPage.value = null
     currentPageDictionary.value = {}
     currentToc.value = []
@@ -59,8 +60,7 @@ export const useReaderStore = defineStore('reader', () => {
   let loadPageSeq = 0
   let autoAnalysisTimer: ReturnType<typeof setTimeout> | null = null
   let progressTimer: ReturnType<typeof setTimeout> | null = null
-  let progressRequest: Promise<void> | null = null
-  let pendingProgress: { bookId: number, pageNum: number } | null = null
+  const progressWrites = new Map<number, Promise<boolean>>()
   let pageRequestController: AbortController | null = null
   let pageDictionaryController: AbortController | null = null
 
@@ -156,50 +156,75 @@ export const useReaderStore = defineStore('reader', () => {
     }
   }
 
-  async function flushReadingProgress() {
-    if (progressRequest || !pendingProgress)
-      return
+  function resetProgress() {
+    if (progressTimer)
+      clearTimeout(progressTimer)
 
-    const nextProgress = pendingProgress
-    pendingProgress = null
-
-    const request = libraryStore.updateBookInfo(nextProgress.bookId, { currentPage: nextProgress.pageNum })
-    progressRequest = request
-
-    try {
-      await request
-    }
-    catch (error) {
-      // Progress is best-effort: the page itself can still be read from the
-      // repository cache, and the next navigation will enqueue the newest page.
-      console.warn('[Reader] Failed to save reading progress:', error)
-    }
-    finally {
-      progressRequest = null
-
-      if (pendingProgress)
-        void flushReadingProgress()
-    }
+    progressWrites.clear()
   }
 
-  function scheduleReadingProgress(bookId: number, pageNum: number) {
-    pendingProgress = { bookId, pageNum }
+  async function flushReadingProgress() {
+    if (progressTimer)
+      clearTimeout(progressTimer)
+
+    const writes = [...progressWrites]
+
+    if (!writes.length)
+      return
+
+    await Promise.all(writes.map(([, write]) => write))
+    let queued = false
+
+    for (const [id, write] of writes) {
+      if (progressWrites.get(id) !== write)
+        continue
+
+      progressWrites.delete(id)
+      queued = await write || queued
+    }
+
+    // The outbox serializes flushes and preserves newer revisions in flight.
+    if (queued)
+      await repos.book.flushProgress().catch(error => console.warn('[Reader] Progress sync deferred:', error))
+  }
+
+  function updateReadingProgress(bookId: number, pageNum: number) {
+    if (libraryStore.currentBookInfo?.id === bookId)
+      libraryStore.currentBookInfo.currentPage = pageNum
+
+    const listBook = libraryStore.books.find(book => book.id === bookId)
+
+    if (listBook)
+      listBook.currentPage = pageNum
+
+    const write = repos.book.queueProgress(bookId, pageNum).then(() => true).catch(async () => {
+      // If IndexedDB is unavailable, still attempt an online save.
+      if (progressWrites.get(bookId) === write) {
+        try {
+          await libraryStore.updateBookInfo(bookId, { currentPage: pageNum })
+        }
+        catch (error) {
+          console.warn('[Reader] Failed to save progress:', error)
+        }
+      }
+
+      return false
+    })
+    progressWrites.set(bookId, write)
 
     if (progressTimer)
       clearTimeout(progressTimer)
 
-    progressTimer = setTimeout(() => {
-      progressTimer = null
+    progressTimer = setTimeout(flushReadingProgress, 1500)
+  }
+
+  function onVisibilityChange() {
+    if (document.hidden)
       void flushReadingProgress()
-    }, 1500)
   }
 
-  function updateReadingProgress(bookId: number, pageNum: number) {
-    if (libraryStore.currentBookInfo && libraryStore.currentBookInfo.id === bookId)
-      libraryStore.currentBookInfo.currentPage = pageNum
-
-    scheduleReadingProgress(bookId, pageNum)
-  }
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('pagehide', flushReadingProgress)
 
   function shouldMarkPendingAutoTranslate(settingsStore: ReturnType<typeof useGlobalSettingsStore>, book: Book | null, pageNum: number | undefined): pageNum is number {
     return settingsStore.autoAnalyzeSentences
@@ -421,8 +446,9 @@ export const useReaderStore = defineStore('reader', () => {
 
     pendingAutoTranslatePageNum.value = null
 
-    if (progressTimer)
-      clearTimeout(progressTimer)
+    document.removeEventListener('visibilitychange', onVisibilityChange)
+    window.removeEventListener('pagehide', flushReadingProgress)
+    resetProgress()
 
     pageRequestController?.abort()
     pageDictionaryController?.abort()
@@ -448,6 +474,22 @@ export const useReaderStore = defineStore('reader', () => {
     await loadPage(book.id, startPage)
   }
 
+  async function resolveReaderBook(id: number) {
+    const saved = libraryStore.books.find(book => book.id === id)
+
+    if (saved)
+      return saved
+
+    const info = await repos.book.getInfo(id)
+
+    if (!info?.isPublic || info.currentPage !== null)
+      return info
+
+    await libraryStore.startReadingPublicBook(id)
+
+    return libraryStore.books.find(book => book.id === id) ?? { ...info, currentPage: 1 }
+  }
+
   async function openBookById(id: number, startPage?: number) {
     const analysisStore = useAnalysisStore()
     const highlightsStore = useHighlightsStore()
@@ -458,7 +500,7 @@ export const useReaderStore = defineStore('reader', () => {
       if (libraryStore.books.length === 0)
         await libraryStore.fetchBooks()
 
-      const book = libraryStore.books.find(b => b.id === id)
+      const book = await resolveReaderBook(id)
 
       if (!book)
         throw new Error(i18n.global.t('dictionary.bookNotFoundError'))
@@ -498,6 +540,7 @@ export const useReaderStore = defineStore('reader', () => {
     fetchPage,
     loadPage,
     updateReadingProgress,
+    flushReadingProgress,
     openBook,
     openBookById,
   }

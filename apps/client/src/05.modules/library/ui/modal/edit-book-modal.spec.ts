@@ -165,6 +165,7 @@ describe('edit-book-modal publish request', () => {
     const payload = wrapper.emitted('save')
 
     expect(payload).toBeTruthy()
+    expect(payload![0][0]).not.toHaveProperty('bookData.currentPage')
     expect(payload![0][0]).toMatchObject({ bookData: { id: 42, publicStatus: 'pending' } })
   })
 })

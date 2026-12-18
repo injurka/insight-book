@@ -11,7 +11,7 @@ interface VadState {
   framesAboveThreshold: number
 }
 
-function computeAverageVolume(analyser: AnalyserNode, buffer: Uint8Array): number {
+function computeAverageVolume(analyser: AnalyserNode, buffer: Uint8Array<ArrayBuffer>): number {
   analyser.getByteFrequencyData(buffer)
   let sum = 0
 

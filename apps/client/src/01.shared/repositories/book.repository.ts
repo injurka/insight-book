@@ -8,7 +8,8 @@ import { getAuthContext } from '~/01.shared/lib/auth-context'
 import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
 import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
 import { api } from '~/01.shared/services/api.service'
-import { offlineService } from '~/01.shared/services/offline.service'
+import { markRemoval, pendingRemovals } from '~/01.shared/services/offline-book'
+import { getCacheScope, offlineService } from '~/01.shared/services/offline.service'
 import { outboxService } from '~/01.shared/services/outbox.service'
 import {
   BookSchema,
@@ -19,8 +20,10 @@ import {
 } from '~/01.shared/types/schemas/book.schema'
 
 export interface IBookRepository {
+  queueProgress: (id: number, page: number) => Promise<void>
+  flushProgress: () => Promise<void>
   list: () => Promise<Book[]>
-  getPublic: (query: string, options?: ApiRequestOptions) => Promise<{ data: Book[], total: number, page: number, limit: number }>
+  getPublic: (query: string, options?: ApiRequestOptions) => Promise<{ data: Book[], languages?: string[], total: number, page: number, limit: number }>
   getInfo: (id: number, options?: ApiRequestOptions) => Promise<Book | null>
   getSentenceCoverage: (id: number, signal?: AbortSignal) => Promise<BookSentenceCoverage>
   startReading: (id: number) => Promise<{ success: boolean }>
@@ -45,6 +48,7 @@ export interface IBookRepository {
   saveLocalPage: (id: number, num: number, data: PagePayload) => Promise<void>
   fetchImageBlob: (url: string, options?: ApiRequestOptions) => Promise<Blob>
   saveLocalImage: (bookId: number, pageNum: number, blob: Blob) => Promise<void>
+  getLocalCovers: (bookIds: number[]) => Promise<Map<number, Blob>>
   getLocalCover: (bookId: number) => Promise<Blob | null | undefined>
   saveLocalCover: (bookId: number, blob: Blob) => Promise<void>
   saveLocalToc: (bookId: number, toc: TocItem[]) => Promise<void>
@@ -56,44 +60,96 @@ function isProgressOnlyBookUpdate(data: Partial<Book>): boolean {
   return keys.length > 0 && keys.every(key => key === 'currentPage' || key === 'lastReadPosition' || key === 'updatedAt')
 }
 
-async function persistOfflineBookProgress(id: number, data: Partial<Book>): Promise<void> {
-  await outboxService.enqueueBookProgress(id, data)
-  const cachedInfo = await offlineService.getBookInfo(id).catch(() => null)
+async function overlayPendingProgress(books: Book[]) {
+  const pages = await outboxService.pendingBookPages().catch(() => null)
 
-  if (cachedInfo)
-    await offlineService.saveBookInfo(id, { ...cachedInfo, ...data }).catch(() => {})
+  if (!pages?.size)
+    return
 
-  const cachedList = await offlineService.getBooksList().catch(() => null)
-
-  if (cachedList) {
-    const updatedList = cachedList.map(book => book.id === id ? { ...book, ...data } : book)
-    await offlineService.saveBooksList(updatedList).catch(() => {})
-  }
+  for (const book of books)
+    book.currentPage = pages.get(book.id) ?? book.currentPage
 }
 
 export class DefaultBookRepository implements IBookRepository {
+  private readonly removedAt = new Map<string, number>()
+  private shelfRevision = 0
+
+  private async retryCleanup(scope: string | null) {
+    if (!scope)
+      return
+
+    for (const id of pendingRemovals(scope)) {
+      await this.cleanup(scope, id)
+    }
+  }
+
+  private async cleanup(scope: string, id: number) {
+    try {
+      await offlineService.removeFromShelf(scope, id)
+      markRemoval(scope, id, false)
+      await outboxService.refreshPendingCount()
+    }
+    catch (error) {
+      console.warn('[Library] Local cleanup deferred', error)
+    }
+  }
+
+  async queueProgress(id: number, page: number) {
+    if (!getCacheScope())
+      throw new Error('No local storage scope')
+
+    await outboxService.enqueueBookProgress(id, { currentPage: page })
+  }
+
+  async flushProgress() {
+    await outboxService.flush()
+  }
+
   async list(): Promise<Book[]> {
     const auth = getAuthContext()
+    const scope = offlineService.getCacheScope()
+    const revision = this.shelfRevision
 
     if (auth.userId === null && !auth.isSingleMode)
       return []
+
+    await this.retryCleanup(scope)
+
+    const visible = (books: Book[]) => {
+      const removed = new Set(scope ? pendingRemovals(scope) : [])
+
+      return books.filter(book => !removed.has(book.id) && (this.removedAt.get(`${scope}:${book.id}`) ?? 0) <= revision)
+    }
 
     try {
       const raw = await api.books.list()
 
       const data = applyAcl(z.array(BookSchema), raw, 'book.list()')
-      await offlineService.saveBooksList(data).catch(() => { })
+      await overlayPendingProgress(data)
 
-      return data
+      if (scope !== offlineService.getCacheScope())
+        return []
+
+      const books = visible(data)
+      await offlineService.saveBooksList(books).catch(() => {})
+
+      return visible(books)
     }
     catch (error) {
       if (!canUseOfflineFallback(error))
         throw error
 
+      if (scope !== offlineService.getCacheScope())
+        return []
+
       const offlineData = await offlineService.getBooksList()
 
-      if (offlineData && offlineData.length > 0)
-        return applyAcl(z.array(BookSchema), offlineData, 'book.list() [offline]')
+      if (offlineData) {
+        const books = applyAcl(z.array(BookSchema), offlineData, 'book.list() [offline]')
+        await overlayPendingProgress(books)
+
+        return visible(books)
+      }
 
       throw error
     }
@@ -111,22 +167,51 @@ export class DefaultBookRepository implements IBookRepository {
     return applyAcl(BookSentenceCoverageSchema, raw, `book.getSentenceCoverage(${id})`)
   }
 
+  private async cleanupPending(scope: string | null, id: number) {
+    if (!scope || !pendingRemovals(scope).includes(id))
+      return false
+
+    await this.cleanup(scope, id)
+
+    return pendingRemovals(scope).includes(id)
+  }
+
   async getInfo(id: number, options?: ApiRequestOptions): Promise<Book | null> {
+    const scope = offlineService.getCacheScope()
+    const revision = this.shelfRevision
+    const stale = () => scope !== offlineService.getCacheScope()
+      || (this.removedAt.get(`${scope}:${id}`) ?? 0) > revision || options?.signal?.aborted
+
+    if (await this.cleanupPending(scope, id))
+      return null
+
     try {
       const raw = await api.books.getInfo(id, options)
       const data = applyAcl(BookSchema, raw, `book.getInfo(${id})`)
-      await offlineService.saveBookInfo(id, data).catch(() => { })
+      await overlayPendingProgress([data])
 
-      return data
+      if (stale())
+        return null
+
+      await offlineService.saveBookInfo(id, data).catch(() => {})
+
+      return stale() ? null : data
     }
     catch (error) {
       if (!canUseOfflineFallback(error))
         throw error
 
+      if (stale())
+        return null
+
       const offlineData = await offlineService.getBookInfo(id)
 
-      if (offlineData)
-        return applyAcl(BookSchema, offlineData, `book.getInfo(${id}) [offline]`)
+      if (offlineData) {
+        const book = applyAcl(BookSchema, offlineData, `book.getInfo(${id}) [offline]`)
+        await overlayPendingProgress([book])
+
+        return stale() ? null : book
+      }
 
       throw error
     }
@@ -140,7 +225,7 @@ export class DefaultBookRepository implements IBookRepository {
     const progressOnly = isProgressOnlyBookUpdate(data)
 
     if (progressOnly && isEffectivelyOffline()) {
-      await persistOfflineBookProgress(id, data)
+      await outboxService.enqueueBookProgress(id, data)
 
       return { success: true }
     }
@@ -150,7 +235,7 @@ export class DefaultBookRepository implements IBookRepository {
     }
     catch (error) {
       if (progressOnly && canUseOfflineFallback(error)) {
-        await persistOfflineBookProgress(id, data)
+        await outboxService.enqueueBookProgress(id, data)
 
         return { success: true }
       }
@@ -190,6 +275,16 @@ export class DefaultBookRepository implements IBookRepository {
   async delete(id: number) {
     const scope = offlineService.getCacheScope()
     const result = await api.books.delete(id)
+
+    if (!result.success)
+      throw new Error('Book removal was not confirmed')
+
+    this.removedAt.set(`${scope}:${id}`, ++this.shelfRevision)
+
+    if (scope) {
+      markRemoval(scope, id, true)
+      await this.cleanup(scope, id)
+    }
 
     if (scope === offlineService.getCacheScope())
       await offlineService.invalidateDictionaryCache()
@@ -349,6 +444,10 @@ export class DefaultBookRepository implements IBookRepository {
 
   async saveLocalImage(bookId: number, pageNum: number, blob: Blob) {
     await offlineService.saveImage(bookId, pageNum, blob)
+  }
+
+  async getLocalCovers(bookIds: number[]) {
+    return offlineService.getCovers(bookIds)
   }
 
   async getLocalCover(bookId: number) {

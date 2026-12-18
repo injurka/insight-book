@@ -9,6 +9,8 @@ export function insightBookServerConfig({ ignores = [] }: InsightBookServerConfi
     typescript: true,
     formatters: true,
     rules: {
+      // Preserve the project's explicit style/* multiline thresholds.
+      'antfu/reasonable-newline': 'off',
       'node/prefer-global/process': 'off',
       'node/prefer-global/buffer': 'off',
       'ts/no-explicit-any': 'error',

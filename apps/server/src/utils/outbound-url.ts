@@ -423,7 +423,7 @@ export async function pinnedFetch(rawUrl: string, init: PinnedFetchInit = {}): P
     return fetch(target.url.toString(), {
       method: init.method || 'GET',
       headers: init.headers,
-      body: init.body,
+      body: init.body instanceof Uint8Array ? new Uint8Array(init.body) : init.body,
       signal: init.signal,
       redirect: (init.disallowRedirects ?? true) ? 'error' : 'follow',
     })

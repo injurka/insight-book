@@ -172,8 +172,8 @@ self.addEventListener('push', (event: PushEvent) => {
 
   let title = 'InsightBook'
   let options: NotificationOptions & { vibrate?: number[] } = {
-    icon: '/logo.png',
-    badge: '/logo.png',
+    icon: '/pwa-192x192.png',
+    badge: '/pwa-64x64.png',
   }
 
   try {

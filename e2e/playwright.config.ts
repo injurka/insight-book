@@ -77,7 +77,9 @@ export default defineConfig({
       // Клиент: vite dev (быстрый старт без полной сборки с module federation + PWA).
       // VITE_API_URL='/' заставляет клиента ходить на /api того же origin,
       // запросы уходят через vite proxy на e2e-сервер (без CORS).
-      command: `bunx vite --config build/vite.config.web.ts --port ${CLIENT_PORT} --strictPort`,
+      command: process.env.E2E_PREVIEW === '1'
+        ? `bunx vite preview --config build/vite.config.web.ts --port ${CLIENT_PORT} --strictPort`
+        : `bunx vite --config build/vite.config.web.ts --port ${CLIENT_PORT} --strictPort`,
       cwd: path.resolve(E2E_DIR, '../apps/client'),
       url: CLIENT_URL,
       reuseExistingServer: false,

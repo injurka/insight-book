@@ -22,6 +22,7 @@ import {
 } from '../config'
 import { ROLES } from '../constants/roles'
 import { logger } from '../utils/logger'
+import { backfillBookSearch } from './book-search'
 import * as schema from './schema'
 
 const dbDir = path.dirname(DB_PATH)
@@ -66,6 +67,7 @@ export const databaseReady = (async () => {
 
     try {
       await migrate(db, { migrationsFolder: new URL('./migrations', import.meta.url).pathname })
+      await backfillBookSearch(db)
       logger.info('✅ Database migrations applied successfully.')
     }
     catch (e) {

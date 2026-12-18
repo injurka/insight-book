@@ -11,6 +11,7 @@ import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { BookEntity } from '~/03.domain/entities/book.entity'
 import { useBookCardFonts } from '../composables/use-book-card-fonts'
+import { useCardCover } from '../composables/use-card-cover'
 
 interface Props {
   book: Book
@@ -25,6 +26,7 @@ const emit = defineEmits<{
   (e: 'click'): void
 }>()
 
+const cover = useCardCover(() => props.book)
 const authStore = useAuthStore()
 const networkStore = useNetworkStore()
 const toast = useToast()
@@ -49,18 +51,17 @@ function handleEditClick() {
 </script>
 
 <template>
-  <div
-    class="book-card"
-    role="button"
-    tabindex="0"
-    :aria-label="book.title"
-    @click="(!book.processStatus || book.processStatus === 'ready') ? emit('click') : null"
-    @keydown.enter="(!book.processStatus || book.processStatus === 'ready') && emit('click')"
-    @keydown.space.prevent="(!book.processStatus || book.processStatus === 'ready') && emit('click')"
-  >
+  <div class="book-card">
+    <button
+      type="button"
+      class="open-book"
+      :aria-label="book.title"
+      :disabled="!!book.processStatus && book.processStatus !== 'ready'"
+      @click="emit('click')"
+    />
     <div class="cover-wrapper">
       <KitImage
-        :src="book.localCoverUrl || book.coverUrl"
+        :src="cover"
         :alt="t('library.cover')"
         fallback-icon="mdi:book-open-blank-variant"
       />
@@ -104,8 +105,6 @@ function handleEditClick() {
               class="edit-btn"
               :aria-label="book.userId === authStore.user.id ? t('library.edit') : t('library.removeFromLibrary')"
               @click.stop="handleEditClick"
-              @keydown.enter.stop="handleEditClick"
-              @keydown.space.prevent.stop="handleEditClick"
             >
               <Icon :icon="book.userId === authStore.user.id ? 'mdi:dots-vertical' : 'mdi:close'" />
             </button>
@@ -136,6 +135,21 @@ function handleEditClick() {
 
 <style lang="scss" scoped>
 .book-card {
+  position: relative;
+  isolation: isolate;
+
+  .open-book {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: default;
+    }
+  }
   background-color: var(--bg-secondary-color);
   border: 1px solid var(--border-secondary-color);
   border-radius: 12px;
@@ -158,12 +172,13 @@ function handleEditClick() {
     }
   }
 
-  &:focus-visible {
+  &:has(.open-book:focus-visible) {
     outline: 2px solid var(--fg-accent-color);
     outline-offset: 2px;
   }
 
   .cover-wrapper {
+    isolation: isolate;
     position: relative;
     width: 100%;
     aspect-ratio: 2 / 3;
@@ -257,6 +272,8 @@ function handleEditClick() {
   }
 
   .book-info {
+    min-width: 0;
+    overflow-wrap: anywhere;
     padding: 16px;
     flex-grow: 1;
     display: flex;
@@ -287,6 +304,8 @@ function handleEditClick() {
       }
 
       .header-actions {
+        position: relative;
+        z-index: 5;
         flex-shrink: 0;
         margin: -4px -8px 0 0;
       }
@@ -308,6 +327,10 @@ function handleEditClick() {
           opacity 0.2s;
 
         opacity: 0;
+
+        @media (hover: none) {
+          opacity: 1;
+        }
 
         &:hover,
         &:focus-visible {

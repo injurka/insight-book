@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { listen } from '@tauri-apps/api/event'
-import { useHead } from '@vueuse/head'
+import { useHead } from '@unhead/vue'
 import { computed, onMounted, onUnmounted, provide, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -19,11 +19,12 @@ import { useNetworkStore } from '~/01.shared/store/network.store'
 import { usePwaStore } from '~/01.shared/store/pwa.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { TTS_BOOK_CONTEXT_KEY } from '~/01.shared/types/tts-context'
-import KitAppUpdatePrompt from '~/02.kit/organisms/kit-app-update-prompt/ui/kit-app-update-prompt.vue'
-import KitNetworkTimeoutDialog from '~/02.kit/organisms/kit-network-timeout-dialog/ui/kit-network-timeout-dialog.vue'
-import KitOfflineBadge from '~/02.kit/organisms/kit-offline-badge/ui/kit-offline-badge.vue'
-import KitReloadPrompt from '~/02.kit/organisms/kit-reload-prompt/ui/kit-reload-prompt.vue'
-import KitToastManager from '~/02.kit/organisms/kit-toast-manager/ui/kit-toast-manager.vue'
+import { hoverRevealEnabled } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
+import AppUpdatePrompt from '~/05.modules/app-shell/ui/app-update-prompt.vue'
+import NetworkTimeoutDialog from '~/05.modules/app-shell/ui/network-timeout-dialog.vue'
+import OfflineBadge from '~/05.modules/app-shell/ui/offline-badge.vue'
+import ReloadPrompt from '~/05.modules/app-shell/ui/reload-prompt.vue'
+import ToastManager from '~/05.modules/app-shell/ui/toast-manager.vue'
 import { useReaderStore } from '~/05.modules/reader/store/reader.store'
 import DefaultLayout from '~/06.layouts/default/ui/default.vue'
 import ImmersiveLayout from '~/06.layouts/immersive/ui/immersive.vue'
@@ -51,8 +52,8 @@ const description = computed(() => t('app.description'))
 const layoutName = computed(() => (route.meta.layout as string) || 'default')
 const headScripts = computed(() => [
   {
-    type: 'application/ld+json',
-    children: JSON.stringify({
+    type: 'application/ld+json' as const,
+    innerHTML: JSON.stringify({
       '@context': 'https://schema.org',
       '@type': 'WebApplication',
       'name': siteName,
@@ -102,6 +103,7 @@ watch(() => route.path, () => {
 })
 
 provide(TTS_BOOK_CONTEXT_KEY, () => readerStore.currentBook)
+provide(hoverRevealEnabled, computed(() => settingsStore.enableHoverRevealBg))
 
 useChangeTheme()
 useGlobalTracking()
@@ -196,11 +198,11 @@ onUnmounted(() => {
     </transition>
   </router-view>
 
-  <KitReloadPrompt />
-  <KitAppUpdatePrompt />
-  <KitNetworkTimeoutDialog />
-  <KitOfflineBadge />
-  <KitToastManager />
+  <ReloadPrompt />
+  <AppUpdatePrompt />
+  <NetworkTimeoutDialog />
+  <OfflineBadge />
+  <ToastManager />
 
   <AddEditWordDialog />
 </template>

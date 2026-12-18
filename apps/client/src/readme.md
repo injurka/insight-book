@@ -21,7 +21,7 @@ InsightBook — это современное кроссплатформенно
 
 ## 1. Высокоуровневая архитектура
 
-Приложение разделено на четкие слои ответственности. UI не делает прямых запросов в сеть, а бизнес-логика (Composables / Stores) отделена от инфраструктуры (API / LocalForage / Service Workers).
+Приложение разделено на четкие слои ответственности. UI не делает прямых запросов в сеть, а бизнес-логика (Composables / Stores) отделена от инфраструктуры (API / Dexie / Service Workers).
 
 ```mermaid
 graph TD
@@ -38,12 +38,12 @@ graph TD
 
     subgraph Data Access Layer [Query & Cache]
         Colada[Pinia Colada]
-        OfflineQuery[createOfflineQuery Wrapper]
+        OfflineQuery[Repositories]
     end
 
     subgraph Infrastructure Layer
         API[api.service.ts]
-        DB[(LocalForage / IndexedDB)]
+        DB[(Dexie / IndexedDB)]
         SW[Service Worker / Workbox]
     end
 
@@ -74,7 +74,7 @@ src/
 ├── 02.kit/              # UI-кит (dumb-компоненты)
 │   ├── atoms/           # Простейшие элементы (KitBtn, KitInput, KitSkeleton, KitImage)
 │   ├── molecules/       # Составные элементы (KitTabs, KitSelect, KitDropdown, KitToast)
-│   └── organisms/       # Сложные блоки (KitDialog, KitPrompt, KitActivityHeatmap, KitToastManager)
+│   └── organisms/       # Сложные блоки (KitDialog, KitPrompt, KitActivityHeatmap)
 ├── 03.domain/           # Бизнес-сущности и привязанный к ним UI (Book, Flashcard)
 ├── 04.features/         # Пользовательские сценарии (Авторизация, Анализ, Глобальные экшены)
 ├── 05.modules/          # Сложные модули / Виджеты (Reader, Dictionary, Library, Settings)
@@ -82,7 +82,9 @@ src/
 └── 07.views/            # Маршрутизация (Vue Router views)
 ```
 
-Нумерованные префиксы слоёв (`00`–`07`) явно задают направление зависимостей: слой может импортировать только слои с меньшим номером (например, `05.modules` → `04.features` → … → `00.plugins`, но не наоборот).
+В слоях `01.shared`–`07.views` ESLint проверяет статические импорты в сторону слоёв с меньшим номером. Внутри слоя модули могут взаимодействовать напрямую. `00.plugins` связывает зависимости при запуске. Подписки из `00.plugins/events` соединяют шину событий с конкретными модулями.
+
+Компоненты `02.kit` получают данные и обработчики через props, события или внедрение зависимостей. Компоненты, которым нужны сторы приложения, находятся в `05.modules/app-shell`. Панели анализа, зависящие от читалки и библиотеки, находятся в `05.modules/analysis`.
 
 ---
 
@@ -126,38 +128,11 @@ flowchart LR
 
 ## 5. Стратегия Offline-First
 
-Одной из главных фич InsightBook является независимость от сети. Реализован кастомный враппер `createOfflineQuery`, который инкапсулирует логику общения с кэшем.
+Репозиторий книг сначала обращается к API. При сбое сети или ошибке сервера он читает сохранённые данные своего пользователя из IndexedDB через Dexie. Отказы в доступе и отсутствие книги на сервере возвращаются интерфейсу. Обложки для видимых карточек загружаются пачками из локального хранилища.
 
-**Как работают запросы:**
-```mermaid
-sequenceDiagram
-    participant UI
-    participant Query as createOfflineQuery
-    participant DB as LocalForage
-    participant API as Backend API
+При смене страницы клиент одной транзакцией обновляет локальную карточку и запись прогресса в очереди `outboxMutations`. Последняя позиция пользователя имеет приоритет над ответом API, даже когда пользователь вернулся назад. После подтверждения той же ревизии обновляется список книг и запись покидает очередь. Подтверждённое удаление книги очищает локальные данные в контексте исходного пользователя.
 
-    UI->>Query: fetchBooks()
-    Query->>DB: getOfflineData()
-    alt Data exists in Cache
-        DB-->>Query: Return cached data
-        Query-->>UI: Render immediately (Optimistic)
-    end
-    
-    Query->>API: networkQuery() (Background)
-    alt Network Success
-        API-->>Query: Return fresh data
-        Query->>DB: saveOfflineData()
-        Query-->>UI: Update UI seamlessly
-    else Network Fail
-        API--xQuery: Error
-        Note over Query: Continue using Cache. No error thrown to UI if cache exists.
-    end
-```
-
-### Разделение кэша:
-1. **Статика (JS, CSS, Шрифты, Иконки):** Кэшируется через *Service Worker (Workbox)*.
-2. **Медиа (Обложки, Манга-страницы, Аудио):** Сохраняется в *Cache API* через `offline.service.ts` для быстрой отдачи браузером.
-3. **Данные (JSON, Словари, Анализ):** Сохраняется в *IndexedDB* (через `localforage`).
+Workbox получает список стартовых ресурсов из результата сборки Vite. В него входят сценарии и стили стартовой страницы, локализации, библиотека и читалка. Для чтения без сети содержимое книги нужно предварительно сохранить на устройстве.
 
 ---
 
@@ -187,7 +162,7 @@ sequenceDiagram
 Для обеспечения масштабируемости и чистоты кода (Clean Architecture & DDD) в проекте формализованы следующие подходы:
 
 ### 8.1 Repository Pattern & Ports and Adapters
-Слой управления состоянием (Pinia) и UI изолированы от конкретной реализации работы с сетью (`api.service.ts`) и оффлайн-кэшем (`offline.service.ts`). Взаимодействие с данными происходит через единые репозитории (например, `BookRepository`). Это позволяет инкапсулировать логику "Откуда брать данные — из кэша или с сервера" (в том числе через абстракцию `createOfflineQuery`) внутри репозитория.
+Слой управления состоянием (Pinia) и UI изолированы от конкретной реализации работы с сетью (`api.service.ts`) и оффлайн-кэшем (`offline.service.ts`). Взаимодействие с данными происходит через единые репозитории (например, `BookRepository`). Это позволяет инкапсулировать логику "Откуда брать данные — из кэша или с сервера" внутри репозитория.
 
 ### 8.2 Rich Domain Model (Богатые доменные модели)
 Вместо анемичных моделей (простых TypeScript-интерфейсов) бизнес-логика вынесена в классы-сущности (Entities) и чистые функции. Например, сущность `Flashcard` сама рассчитывает интервалы повторения (SRS), инкапсулируя бизнес-правила и очищая от них Vue-компоненты.

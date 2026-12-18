@@ -8,7 +8,7 @@ import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
 import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
 import { registerLibraryAnalysisContext } from '~/01.shared/store/analysis/analysis-context'
 import { useAuthStore } from '~/01.shared/store/auth.store'
-import { attachCachedCovers, revokeAllBookCoverUrls, revokeBookCoverUrl } from '../services/book-cover.service'
+import { attachCachedCover, revokeAllBookCoverUrls, revokeBookCoverUrl } from '../services/book-cover.service'
 import {
   cancelSync,
   startWholeBookSync as runWholeBookSync,
@@ -25,7 +25,13 @@ export const useLibraryStore = defineStore('library', () => {
   const publicTotal = ref(0)
   const publicPage = ref(1)
   const publicLimit = ref(20)
-  const publicAppend = ref(false)
+  const publicLanguages = ref<string[]>([])
+  const publicError = ref(false)
+  const isPublicBooksLoading = ref(false)
+  let catalogRequest: AbortController | undefined
+  let lastCatalog = ''
+  let catalogLoadedAt = 0
+  onScopeDispose(() => catalogRequest?.abort())
 
   const publicHasMore = computed(() => publicBooks.value.length < publicTotal.value)
 
@@ -48,6 +54,11 @@ export const useLibraryStore = defineStore('library', () => {
   const unregisterSessionCleanup = registerSessionCleanup(() => {
     cancelSync()
     books.value = []
+    catalogRequest?.abort()
+    lastCatalog = ''
+    publicLanguages.value = []
+    publicError.value = false
+    isPublicBooksLoading.value = false
     publicBooks.value = []
     publicTotal.value = 0
     publicPage.value = 1
@@ -75,7 +86,6 @@ export const useLibraryStore = defineStore('library', () => {
   watch([booksData, isBooksLoading, booksStatus, () => authStore.user, () => authStore.isSingleMode, () => authStore.isAuthRefreshing], ([newBooks, loading, status, user, isSingleMode, isAuthRefreshing]) => {
     if (newBooks) {
       books.value = [...newBooks]
-      void attachCachedCovers(books.value)
     }
     else if (!user && !isSingleMode && !isAuthRefreshing) {
       books.value = []
@@ -94,61 +104,57 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   // --- QUERY: Public Books ---
-  const publicQueryPage = ref(1)
-  const publicQueryTag = ref<string | undefined>()
-  const publicQuerySearch = ref<string | undefined>()
-  const publicQueryLang = ref<string | undefined>()
+  function catalogParams(
+    page: number,
+    tag?: string,
+    search?: string,
+    lang?: string,
+  ) {
+    const q = new URLSearchParams({ page: String(page) })
 
-  const {
-    data: publicBooksQueryData,
-    isLoading: isPublicBooksLoading,
-    refetch: refetchPublicBooks,
-  } = useQuery({
-    key: () => scopedQueryKey(queryKeys.books.public({
-      page: publicQueryPage.value,
-      tag: publicQueryTag.value,
-      search: publicQuerySearch.value,
-      lang: publicQueryLang.value,
-    })),
-    query: async ({ signal }) => {
-      const q = new URLSearchParams()
-      q.set('page', String(publicQueryPage.value))
+    if (tag)
+      q.set('tag', tag)
 
-      if (publicQueryTag.value)
-        q.set('tag', publicQueryTag.value)
-
-      if (publicQuerySearch.value) {
-        q.set('search', publicQuerySearch.value)
-        trackEvent('public_book_search', { query: publicQuerySearch.value })
-      }
-
-      if (publicQueryLang.value)
-        q.set('lang', publicQueryLang.value)
-
-      const res = await repos.book.getPublic(q.toString(), { signal })
-
-      return res
-    },
-    enabled: () => false,
-  })
-
-  watch(publicBooksQueryData, async (res) => {
-    if (res) {
-      if (publicAppend.value && res.page > 1) {
-        const existingIds = new Set(publicBooks.value.map(b => b.id))
-        publicBooks.value = [...publicBooks.value, ...res.data.filter(b => !existingIds.has(b.id))]
-      }
-      else {
-        publicBooks.value = res.data
-      }
-
-      publicAppend.value = false
-      publicTotal.value = res.total
-      publicPage.value = res.page
-      publicLimit.value = res.limit
-      await attachCachedCovers(publicBooks.value)
+    if (search) {
+      q.set('search', search)
+      trackEvent('public_book_search', { query: search })
     }
-  }, { immediate: true })
+
+    if (lang)
+      q.set('lang', lang)
+
+    return q.toString()
+  }
+
+  function applyCatalogPage(res: Awaited<ReturnType<typeof repos.book.getPublic>>) {
+    const ids = new Set(publicBooks.value.map(book => book.id))
+    const added = res.data.filter(book => !ids.has(book.id))
+    publicBooks.value = [...publicBooks.value, ...added]
+    publicLanguages.value = res.languages ?? [...new Set([...publicLanguages.value, ...added.map(book => book.language)])]
+    publicTotal.value = added.length ? res.total : publicBooks.value.length
+    publicPage.value = res.page
+    publicLimit.value = res.limit
+  }
+
+  function hasFreshCatalog(key: string) {
+    return !publicError.value && publicBooks.value.length > 0 && lastCatalog === key && Date.now() - catalogLoadedAt < 120_000
+  }
+
+  function beginCatalogRequest(append: boolean) {
+    catalogRequest?.abort()
+    catalogRequest = new AbortController()
+    const { signal } = catalogRequest
+    publicError.value = false
+    isPublicBooksLoading.value = true
+
+    if (!append) {
+      publicBooks.value = []
+      publicPage.value = 1
+      publicTotal.value = 0
+    }
+
+    return signal
+  }
 
   async function fetchPublicBooks(
     page: number,
@@ -156,13 +162,42 @@ export const useLibraryStore = defineStore('library', () => {
     search?: string,
     lang?: string,
     append = false,
+    reuse?: boolean,
   ) {
-    publicAppend.value = append
-    publicQueryPage.value = page
-    publicQueryTag.value = tag
-    publicQuerySearch.value = search
-    publicQueryLang.value = lang
-    await refetchPublicBooks()
+    const catalog = JSON.stringify([tag, search, lang])
+
+    if (reuse && hasFreshCatalog(catalog))
+      return
+
+    if (append && isPublicBooksLoading.value)
+      return
+
+    const signal = beginCatalogRequest(append)
+
+    try {
+      const params = catalogParams(
+        page,
+        tag,
+        search,
+        lang,
+      )
+      const res = await repos.book.getPublic(params, { signal })
+
+      if (signal.aborted)
+        return
+
+      lastCatalog = catalog
+      catalogLoadedAt = Date.now()
+      applyCatalogPage(res)
+    }
+    catch {
+      if (!signal.aborted)
+        publicError.value = true
+    }
+    finally {
+      if (!signal.aborted)
+        isPublicBooksLoading.value = false
+    }
   }
 
   // --- QUERY: Book Info ---
@@ -194,7 +229,7 @@ export const useLibraryStore = defineStore('library', () => {
     if (newInfo && newInfo.id === currentBookId.value) {
       // Сначала прикрепляем локальную обложку, потом атомарно обновляем стейт,
       // чтобы src обложки не менялся сразу после рендера.
-      await attachCachedCovers([newInfo])
+      await attachCachedCover(newInfo)
 
       if (newInfo.id !== currentBookId.value)
         return
@@ -220,7 +255,15 @@ export const useLibraryStore = defineStore('library', () => {
       hasLoadedBookInfo.value = false
     }
     else {
-      await refetchBookInfo()
+      hasLoadedBookInfo.value = false
+
+      try {
+        await refetchBookInfo()
+      }
+      finally {
+        if (currentBookId.value === id)
+          hasLoadedBookInfo.value = true
+      }
     }
   }
 
@@ -247,17 +290,19 @@ export const useLibraryStore = defineStore('library', () => {
   // --- MUTATION: Update Book Info ---
   const { mutateAsync: updateBookInfoMutation, isLoading: isUpdatingInfo } = useMutation({
     mutation: async ({ id, data }: { id: number, data: Partial<Book> }) => repos.book.updateInfo(id, data),
-    onMutate({ id, data }) {
-      const listBook = books.value.find(b => Number(b.id) === Number(id))
+    async onSuccess(_, { id, data }) {
+      // Keep the draft in the dialog until the server confirms the change.
+      const listBook = books.value.find(b => b.id === id)
 
-      if (listBook)
+      if (listBook) {
         Object.assign(listBook, data)
+        books.value = [...books.value]
+      }
 
       if (currentBookInfo.value?.id === id)
         Object.assign(currentBookInfo.value, data)
-    },
-    async onSuccess(_, { id, data }) {
-      queryCache.invalidateQueries({ key: queryKeys.books(id) })
+
+      void queryCache.invalidateQueries({ key: scopedQueryKey(queryKeys.books(id)) })
 
       const keys = Object.keys(data)
       const isOnlyProgressUpdate = keys.length > 0 && keys.every(k => k === 'currentPage' || k === 'lastReadPosition' || k === 'updatedAt')
@@ -471,8 +516,16 @@ export const useLibraryStore = defineStore('library', () => {
 
   // --- MUTATION: Delete Book ---
   const { mutateAsync: deleteBookMutation } = useMutation({
-    mutation: async (id: number) => repos.book.delete(id),
-    async onSuccess(_, id) {
+    mutation: async (id: number) => {
+      const session = scopedQueryKey(queryKeys.books.all).at(-1)
+      await repos.book.delete(id)
+
+      return session
+    },
+    async onSuccess(session, id) {
+      if (session !== scopedQueryKey(queryKeys.books.all).at(-1))
+        return
+
       revokeBookCoverUrl(id)
       const booksKey = scopedQueryKey(queryKeys.books.all)
       queryCache.cancelQueries({ key: booksKey, exact: true })
@@ -548,6 +601,8 @@ export const useLibraryStore = defineStore('library', () => {
     books,
     booksError,
     publicBooks,
+    publicLanguages,
+    publicError,
     publicTotal,
     publicPage,
     publicLimit,
@@ -555,6 +610,7 @@ export const useLibraryStore = defineStore('library', () => {
     isPublicLoading: isPublicBooksLoading,
     currentBookInfo,
     hasLoadedBookInfo,
+    bookInfoError,
     isLoading,
     isInitialized,
     isAnalyzingBook,

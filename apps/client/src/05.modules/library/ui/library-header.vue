@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useToast } from '~/01.shared/composables/use-toast'
 import { useAuthStore } from '~/01.shared/store/auth.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
 import { KitPageHeader } from '~/02.kit/molecules/kit-page-header/ui'
@@ -17,7 +15,7 @@ interface Props {
   showMenuBtn?: boolean
 }
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
   showTagFilter: false,
   showMenuBtn: true,
 })
@@ -32,20 +30,10 @@ const lang = defineModel<string>('lang', { required: true })
 const tag = defineModel<string>('tag')
 
 const authStore = useAuthStore()
-const networkStore = useNetworkStore()
-const toast = useToast()
 const { t } = useI18n()
 const isMobileFiltersOpen = ref(false)
 
-function handleOpenUploadModal() {
-  if (networkStore.effectiveOffline) {
-    toast.warn(t('network.needOnline'))
-
-    return
-  }
-
-  emit('openUploadModal')
-}
+const filterCount = computed(() => Number(lang.value !== 'all') + Number(props.showTagFilter && !!tag.value && tag.value !== 'all'))
 </script>
 
 <template>
@@ -55,6 +43,7 @@ function handleOpenUploadModal() {
         <KitBtn
           v-if="showMenuBtn"
           class="mobile-menu-btn"
+          :aria-label="t('library.menuTitle')"
           icon="mdi:menu"
           variant="text"
           @click="emit('openMenu')"
@@ -69,6 +58,7 @@ function handleOpenUploadModal() {
       <div class="search-wrapper">
         <KitInput
           v-model="search"
+          :aria-label="t('library.searchPlaceholder')"
           :placeholder="t('library.searchPlaceholder')"
           icon="mdi:magnify"
           color="secondary"
@@ -78,10 +68,21 @@ function handleOpenUploadModal() {
 
         <KitBtn
           class="mobile-filter-btn"
+          :aria-label="t('library.filterCount', { count: filterCount })"
+          :aria-expanded="isMobileFiltersOpen"
           :icon="isMobileFiltersOpen ? 'mdi:chevron-up' : 'mdi:tune-variant'"
           variant="tonal"
           color="secondary"
           @click="isMobileFiltersOpen = !isMobileFiltersOpen"
+        >
+          <span v-if="filterCount">{{ filterCount }}</span>
+        </KitBtn>
+        <KitBtn
+          v-if="authStore.user"
+          class="mobile-add-btn"
+          icon="mdi:plus"
+          :aria-label="t('library.addBook')"
+          @click="emit('openUploadModal')"
         />
       </div>
 
@@ -90,6 +91,7 @@ function handleOpenUploadModal() {
           v-if="showTagFilter && tagOptions"
           v-model="tag!"
           :options="tagOptions"
+          :aria-label="t('library.allTags')"
           icon="mdi:tag-outline"
           size="md"
           color="secondary"
@@ -113,7 +115,7 @@ function handleOpenUploadModal() {
             v-if="authStore.user"
             icon="mdi:upload"
             color="primary"
-            @click="handleOpenUploadModal"
+            @click="emit('openUploadModal')"
           >
             {{ t('library.addBook') }}
           </KitBtn>
@@ -146,14 +148,17 @@ function handleOpenUploadModal() {
 
     .search-wrapper {
       width: 100%;
+      min-width: 0;
       max-width: 400px;
       display: flex;
       gap: 8px;
 
       .search-input {
+        min-width: 0;
         width: 100%;
       }
 
+      .mobile-add-btn,
       .mobile-filter-btn {
         display: none;
       }
@@ -186,7 +191,7 @@ function handleOpenUploadModal() {
       }
     }
 
-    @include media-down(sm) {
+    @media (max-width: 760px) {
       flex-direction: column;
       align-items: stretch;
       gap: 12px;
@@ -194,6 +199,7 @@ function handleOpenUploadModal() {
       .search-wrapper {
         max-width: 100%;
 
+        .mobile-add-btn,
         .mobile-filter-btn {
           display: inline-flex;
           flex-shrink: 0;
@@ -224,13 +230,7 @@ function handleOpenUploadModal() {
         }
 
         .header-actions {
-          width: 100%;
-          flex-direction: row;
-
-          .kit-btn {
-            flex: 1;
-            justify-content: center;
-          }
+          display: none;
         }
       }
     }

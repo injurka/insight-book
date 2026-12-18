@@ -2,7 +2,7 @@
 # =================================================================
 # Stage 1: Prune monorepo to @injurka/insight-book-server graph
 # =================================================================
-FROM oven/bun:1.4.0-slim AS pruner
+FROM oven/bun:1.4.5-slim AS pruner
 
 WORKDIR /app
 COPY . .
@@ -11,7 +11,7 @@ RUN bunx turbo@2.10.12 prune @injurka/insight-book-server --docker
 # =================================================================
 # Stage 2: Install pruned dependencies & vendor nodejieba binary
 # =================================================================
-FROM oven/bun:1.4.0-slim AS deps
+FROM oven/bun:1.4.5-slim AS deps
 
 WORKDIR /app
 
@@ -19,7 +19,7 @@ COPY --from=pruner /app/out/json/ .
 
 RUN bun install --frozen-lockfile --production --ignore-scripts --filter=@injurka/insight-book-server
 
-# nodejieba: official prebuilt N-API binary (node ABI v137 = bun 1.4.0, linux-x64-glibc).
+# nodejieba: official prebuilt N-API binary (node-v137 archive, linux-x64-glibc).
 # Resolved dynamically to support both hoisted and nested workspace layouts.
 COPY docker/nodejieba/nodejieba-v3.5.8-node-v137-linux-x64-glibc.tar.gz /tmp/nodejieba.tgz
 RUN echo "22d424a2f5664dd611da643dca7f7c48fa1262247c9497952667155e2c97eeb2  /tmp/nodejieba.tgz" | sha256sum -c - && \
@@ -35,7 +35,7 @@ RUN rm -rf /app/packages/eslint-config && \
 # =================================================================
 # Stage 3: Minimal runtime image (drops privileges to UID 1000 `bun` on startup)
 # =================================================================
-FROM oven/bun:1.4.0-slim AS release
+FROM oven/bun:1.4.5-slim AS release
 
 COPY --from=mwader/static-ffmpeg:7.1.1 /ffmpeg /usr/local/bin/ffmpeg
 

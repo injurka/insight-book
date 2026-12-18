@@ -5,12 +5,12 @@ import type { BookCacheStat, CacheStatsSummary } from './offline-eviction'
 import { isReusableLocalTtsKey, ttsBase64ToBlob, unknownTtsMetadata } from '~/01.shared/lib/tts-cache'
 import { useGlobalSettingsStore } from '../store/settings.store'
 import { hasActiveAuthSession } from './auth-session.service'
+import { purgeBook } from './offline-book'
 import { cloneForStorage, estimateValueBytes, extractTtsBookId, offlineDb } from './offline-db'
 import { collectScopeCacheStats, evictLruForScope, getTrackedScopeBytes, isQuotaError } from './offline-eviction'
 import {
   buildMediaCachePath,
   buildTtsCacheHeaders,
-  clearMediaCacheForBook,
   findMediaTts,
   getMediaCache,
   safeCacheMatch,
@@ -491,37 +491,52 @@ export const offlineService = {
   },
 
   async getCover(bookId: number): Promise<Blob | null> {
+    return (await this.getCovers([bookId])).get(bookId) ?? null
+  },
+
+  async getCovers(bookIds: number[]): Promise<Map<number, Blob>> {
     const scope = getCacheScope()
+    const result = new Map<number, Blob>()
 
-    if (!scope)
-      return null
+    if (!scope || !bookIds.length)
+      return result
 
-    const key = 'cover'
     const cache = await getMediaCache()
+    const keys = bookIds.map((id): [string, 'cover', number, string] => [scope, 'cover', id, 'cover'])
+    const rows = await offlineDb.mediaBlobs.bulkGet(keys)
+    const now = Date.now()
 
-    if (cache) {
-      const res = await safeCacheMatch(cache, buildMediaCachePath(
-        scope,
-        'cover',
-        bookId,
-        key,
-      ))
+    for (let offset = 0; offset < rows.length; offset += 8) {
+      await Promise.all(rows.slice(offset, offset + 8).map(async (row) => {
+        if (!row)
+          return
 
-      if (res) {
-        void offlineDb.mediaBlobs.update([scope, 'cover', bookId, key], { accessedAt: Date.now() }).catch(() => {})
+        if (row.data) {
+          result.set(row.bookId, new Blob([row.data], { type: row.mimeType || 'image/webp' }))
+        }
+        else if (cache && row.storedInCacheApi) {
+          const response = await safeCacheMatch(cache, buildMediaCachePath(
+            scope,
+            'cover',
+            row.bookId,
+            row.key,
+          ))
 
-        return res.blob()
-      }
+          if (response)
+            result.set(row.bookId, await response.blob())
+        }
+      }))
     }
 
-    const row = await safeRead(() => offlineDb.mediaBlobs.get([scope, 'cover', bookId, key]), () => offlineDb.mediaBlobs.delete([scope, 'cover', bookId, key]))
+    if (getCacheScope() !== scope)
+      return new Map()
 
-    if (!row?.data)
-      return null
+    if (result.size) {
+      const hits = keys.filter(([, , id]) => result.has(id))
+      void offlineDb.mediaBlobs.where(':id').anyOf(hits).modify({ accessedAt: now }).catch(() => {})
+    }
 
-    void offlineDb.mediaBlobs.update([scope, 'cover', bookId, key], { accessedAt: Date.now() }).catch(() => {})
-
-    return new Blob([row.data], { type: row.mimeType || 'image/webp' })
+    return result
   },
 
   async savePageDictionary(bookId: number, pageNum: number, dict: Record<string, PageDictEntry>) {
@@ -1045,36 +1060,14 @@ export const offlineService = {
     }
   },
 
+  async removeFromShelf(scope: string, bookId: number) {
+    await purgeBook(scope, bookId, true)
+  },
+
   async clearBookCache(bookId: number): Promise<void> {
     const scope = getCacheScope()
 
-    if (!scope)
-      return
-
-    try {
-      await offlineDb.transaction('rw', [
-        offlineDb.books,
-        offlineDb.bookPages,
-        offlineDb.bookPageDicts,
-        offlineDb.bookTocs,
-        offlineDb.bookHighlights,
-        offlineDb.mediaBlobs,
-      ], async () => {
-        await Promise.all([
-          offlineDb.books.delete([scope, bookId]),
-          offlineDb.bookPages.where('[scope+bookId]').equals([scope, bookId]).delete(),
-          offlineDb.bookPageDicts.where('[scope+bookId]').equals([scope, bookId]).delete(),
-          offlineDb.bookTocs.delete([scope, bookId]),
-          offlineDb.bookHighlights.delete([scope, bookId]),
-          offlineDb.mediaBlobs.where('[scope+bookId]').equals([scope, bookId]).delete(),
-        ])
-      })
-    }
-    catch (error) {
-      console.warn(`[OfflineService] Failed to clear IndexedDB cache for book ${bookId}:`, error)
-    }
-    finally {
-      await clearMediaCacheForBook(bookId, scope)
-    }
+    if (scope)
+      await purgeBook(scope, bookId, false)
   },
 }

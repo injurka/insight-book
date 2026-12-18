@@ -23,9 +23,11 @@ function goToPage(pageNum?: number) {
   <div v-if="libraryStore.currentBookInfo?.toc && libraryStore.currentBookInfo.toc.length > 0" class="toc-section">
     <h3>{{ t('bookInfo.tableOfContents') }}</h3>
     <div class="toc-list">
-      <div
+      <button
         v-for="item in libraryStore.currentBookInfo.toc"
         :key="item.id"
+        type="button"
+        :disabled="!item.pageNum"
         class="toc-item"
         :style="{ paddingLeft: `${(item.level - 1) * 16}px` }"
         @click="goToPage(item.pageNum)"
@@ -33,7 +35,7 @@ function goToPage(pageNum?: number) {
         <span class="toc-title">{{ item.title }}</span>
         <span class="toc-dots" />
         <span class="toc-page">{{ item.pageNum || '-' }}</span>
-      </div>
+      </button>
     </div>
   </div>
 </template>
@@ -53,6 +55,19 @@ function goToPage(pageNum?: number) {
     gap: 6px;
   }
   .toc-item {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: start;
+
+    &:disabled {
+      cursor: default;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--fg-accent-color);
+    }
+
     display: flex;
     align-items: flex-end;
     padding: 6px 8px;

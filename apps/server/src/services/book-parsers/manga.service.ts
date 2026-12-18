@@ -8,6 +8,7 @@ import { createExtractorFromData } from 'node-unrar-js'
 import { normalizeLanguageCode } from '~/utils/helpers'
 import { ERROR_CODES } from '../../constants/error-codes'
 import { db } from '../../db'
+import { bookSearchFields } from '../../db/book-search'
 import * as schema from '../../db/schema'
 import { AppError } from '../../utils/errors'
 import { logger } from '../../utils/logger'
@@ -203,6 +204,7 @@ export async function processCbz(filePath: string, filename: string, userId: num
         userId,
         type: 'manga',
         title,
+        ...bookSearchFields({ title, author }),
         author,
         coverUrl,
         filePath: mangaDir,

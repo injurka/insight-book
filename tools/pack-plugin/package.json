@@ -10,12 +10,13 @@
     "pack": "bun run src/index.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "typecheck": "bunx tsc --noEmit"
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@antfu/eslint-config": "9.5.1",
+    "@antfu/eslint-config": "10.0.0",
     "@types/bun": "catalog:",
     "eslint": "catalog:",
-    "eslint-plugin-format": "2.0.1"
+    "eslint-plugin-format": "2.0.1",
+    "typescript": "catalog:"
   }
 }

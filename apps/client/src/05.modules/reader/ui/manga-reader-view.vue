@@ -69,11 +69,11 @@ const {
 const { isHeaderVisible, onScroll } = useReaderScroll(saveScrollPosition, closeBubblePopover, isRestoringScroll)
 const { parallelTranslations } = useReaderContent()
 
-const BubblePopover = lazyComponent(() => import('~/04.features/analysis/ui/popover/bubble-popover.vue'))
+const BubblePopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/bubble-popover.vue'))
 const PageAnalysisModal = lazyComponent(() => import('~/04.features/analysis/ui/modal/page-analysis-modal.vue'))
-const SelectionTooltip = lazyComponent(() => import('~/04.features/analysis/ui/selection-tooltip.vue'))
-const SentenceAnalysis = lazyComponent(() => import('~/04.features/analysis/ui/sentence-analysis.vue'))
-const WordPopover = lazyComponent(() => import('~/04.features/analysis/ui/popover/word-popover.vue'))
+const SelectionTooltip = lazyComponent(() => import('~/05.modules/analysis/ui/selection-tooltip.vue'))
+const SentenceAnalysis = lazyComponent(() => import('~/05.modules/analysis/ui/sentence-analysis.vue'))
+const WordPopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/word-popover.vue'))
 
 watch(() => readerStore.currentPage, () => {
   resetZoom()

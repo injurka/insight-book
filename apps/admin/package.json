@@ -26,7 +26,7 @@
     "@injurka/insight-book-contracts": "workspace:*",
     "@injurka/insight-book-theme": "workspace:*",
     "@injurka/insight-book-ui-kit": "workspace:*",
-    "@sentry/vue": "^11.22.0",
+    "@sentry/vue": "^11.27.0",
     "ofetch": "^1.5.1",
     "pinia": "catalog:",
     "sass": "catalog:",

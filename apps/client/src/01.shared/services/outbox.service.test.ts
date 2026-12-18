@@ -1,5 +1,6 @@
-import type { Highlight } from '~/01.shared/types/models'
+import type { Book, Highlight } from '~/01.shared/types/models'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerAuthContext, resetAuthContext } from '~/01.shared/lib/auth-context'
 import { registerForcedOfflineReader, resetForcedOfflineReader } from '~/01.shared/lib/network-state'
 import { acceptAuthSession, clearAuthSession } from './auth-session.service'
 import 'fake-indexeddb/auto'
@@ -7,6 +8,9 @@ import 'fake-indexeddb/auto'
 const apiMocks = vi.hoisted(() => ({
   books: {
     updateInfo: vi.fn(),
+    delete: vi.fn(),
+    list: vi.fn(),
+    getInfo: vi.fn(),
   },
   dictionary: {
     submitReview: vi.fn(),
@@ -47,6 +51,137 @@ beforeEach(async () => {
 })
 
 describe('outboxService', () => {
+  it('keeps unsent progress visible across a restart and allows a manual retry', async () => {
+    const book = { id: 52, currentPage: 1, title: 'Novel', createdAt: '2026-01-01' } as Book
+    const { DefaultBookRepository } = await import('../repositories/book.repository')
+    const repo = new DefaultBookRepository()
+    await offlineService.saveBookInfo(52, book)
+    await offlineService.saveBooksList([book])
+    await repo.queueProgress(52, 37)
+
+    for (let i = 0; i < 5; i++) {
+      apiMocks.books.updateInfo.mockRejectedValueOnce(Object.assign(new Error('down'), { status: 503 }))
+      await offlineDb.outboxMutations.toCollection().modify({ nextRetryAt: 0 })
+      await outboxService.flush()
+    }
+
+    outboxService.resetRuntimeState()
+    apiMocks.books.getInfo.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(book)
+    expect((await repo.getInfo(52))?.currentPage).toBe(37)
+    expect((await repo.getInfo(52))?.currentPage).toBe(37)
+    await outboxService.retryFailedProgress()
+    expect(apiMocks.books.updateInfo).toHaveBeenCalledTimes(6)
+    expect(await offlineDb.outboxMutations.count()).toBe(0)
+    expect((await offlineService.getBooksList())?.[0]?.currentPage).toBe(37)
+  })
+
+  it('respects Retry-After and protects deliberate backwards navigation from a late response', async () => {
+    await offlineService.saveBookInfo(1, { id: 1, currentPage: 1 } as Book)
+    await outboxService.enqueueBookProgress(1, { currentPage: 37 })
+    const before = Date.now()
+    apiMocks.books.updateInfo.mockRejectedValueOnce(Object.assign(new Error('limit'), { status: 429, retryAfter: '60' }))
+    expect((await outboxService.flush()).remaining).toBe(1)
+    expect((await offlineDb.outboxMutations.toArray())[0].nextRetryAt).toBeGreaterThanOrEqual(before + 60_000)
+    await offlineDb.outboxMutations.toCollection().modify({ nextRetryAt: 0 })
+    apiMocks.books.updateInfo.mockImplementationOnce(() => outboxService.enqueueBookProgress(1, { currentPage: 12 }))
+    await outboxService.flush()
+    expect((await offlineService.getBookInfo(1))?.currentPage).toBe(12)
+    await outboxService.flush()
+  })
+
+  it('removes the deleted book, pages and pending progress only from the original account', async () => {
+    const { DefaultBookRepository } = await import('../repositories/book.repository')
+    const repo = new DefaultBookRepository()
+    const book = { id: 52, currentPage: 1, title: 'Novel', createdAt: '2026-01-01' } as Book
+    await offlineService.saveBooksList([book])
+    await offlineService.saveBookInfo(52, book)
+    await offlineService.saveToc(52, [])
+    await repo.queueProgress(52, 37)
+    apiMocks.books.delete.mockImplementationOnce(async () => {
+      localStorage.setItem('insight_uid', '2')
+      await offlineService.saveBookInfo(52, book)
+
+      return { success: true }
+    })
+    await repo.delete(52)
+    expect(await offlineService.getBookInfo(52)).toEqual(book)
+    localStorage.setItem('insight_uid', '1')
+    expect(await offlineService.getBooksList()).toEqual([])
+    expect(await offlineService.getBookInfo(52)).toBeNull()
+    expect(await offlineDb.bookTocs.count()).toBe(0)
+    expect(await outboxService.pendingBookPages()).toEqual(new Map())
+  })
+
+  it('ignores a stale shelf response after deletion and keeps a refused removal intact', async () => {
+    const { DefaultBookRepository } = await import('../repositories/book.repository')
+    const repo = new DefaultBookRepository()
+    const books = [52, 53].map(id => ({ id, currentPage: 1, title: 'Novel', createdAt: '2026-01-01' } as Book))
+    await offlineService.saveBooksList(books)
+    await repo.queueProgress(52, 37)
+    registerAuthContext(() => ({ userId: 1, isSingleMode: false }))
+
+    try {
+      apiMocks.books.delete.mockRejectedValueOnce(new Error('refused'))
+      await expect(repo.delete(52)).rejects.toThrow('refused')
+      expect(await offlineService.getBooksList()).toHaveLength(2)
+      expect((await outboxService.pendingBookPages()).get(52)).toBe(37)
+      apiMocks.books.delete.mockResolvedValueOnce({ success: true })
+      apiMocks.books.list.mockImplementationOnce(async () => {
+        await repo.delete(52)
+
+        return books
+      })
+      expect((await repo.list()).map(book => book.id)).toEqual([53])
+      apiMocks.books.list.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      expect((await new DefaultBookRepository().list()).map(book => book.id)).toEqual([53])
+      await repo.flushProgress()
+      expect(apiMocks.books.updateInfo).not.toHaveBeenCalled()
+    }
+    finally {
+      resetAuthContext()
+    }
+  })
+
+  it('retries a failed local purge after restart without sending the deleted progress', async () => {
+    const { DefaultBookRepository } = await import('../repositories/book.repository')
+    const repo = new DefaultBookRepository()
+    await offlineService.saveBookInfo(52, { id: 52, currentPage: 1 } as Book)
+    await repo.queueProgress(52, 37)
+    const purge = vi.spyOn(offlineService, 'removeFromShelf').mockRejectedValueOnce(new Error('busy'))
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      apiMocks.books.delete.mockResolvedValueOnce({ success: true })
+      await repo.delete(52)
+      await repo.flushProgress()
+      expect(apiMocks.books.updateInfo).not.toHaveBeenCalled()
+      apiMocks.books.getInfo.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await expect(new DefaultBookRepository().getInfo(52)).rejects.toThrow('Failed to fetch')
+      expect(purge).toHaveBeenCalledTimes(2)
+      expect(await offlineService.getBookInfo(52)).toBeNull()
+    }
+    finally {
+      log.mockRestore()
+      purge.mockRestore()
+    }
+  })
+
+  it('retains the latest position per book across a rapid switch', async () => {
+    const book = { id: 1, currentPage: 1 } as Book
+    await offlineService.saveBooksList([book])
+    await offlineService.saveBookInfo(1, book)
+    await outboxService.enqueueBookProgress(1, { currentPage: 33 })
+    await outboxService.enqueueBookProgress(1, { currentPage: 34 })
+    await outboxService.enqueueBookProgress(2, { currentPage: 7 })
+    expect(await outboxService.pendingBookPages()).toEqual(new Map([[1, 34], [2, 7]]))
+    await outboxService.flush()
+    expect(apiMocks.books.updateInfo).toHaveBeenCalledWith(1, { currentPage: 34 })
+    expect(apiMocks.books.updateInfo).toHaveBeenCalledWith(2, { currentPage: 7 })
+    expect((await outboxService.pendingBookPages()).size).toBe(0)
+    expect((await offlineService.getBookInfo(1))?.currentPage).toBe(34)
+    expect((await offlineService.getBooksList())?.[0]?.currentPage).toBe(34)
+  })
+
   it('coalesces repeated book progress updates into a single mutation with latest page', async () => {
     await outboxService.enqueueBookProgress(7, { currentPage: 2, lastReadPosition: 0.2 })
     await outboxService.enqueueBookProgress(7, { currentPage: 5 })

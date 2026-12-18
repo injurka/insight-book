@@ -55,7 +55,9 @@ export function useEditBookForm(bookProp: Ref<Book | null>, emit: (event: 'save'
     if (payload.textDirection === 'auto')
       payload.textDirection = null
 
-    payload.currentPage = Number(payload.currentPage) || 1
+    // Reading position is managed by the reader, never by a metadata draft.
+    delete payload.currentPage
+    delete payload.progressUpdatedAt
     emit('save', { bookData: payload, coverFile: editingCoverFile.value })
   }
 

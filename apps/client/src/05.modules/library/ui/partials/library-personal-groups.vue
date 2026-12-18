@@ -2,26 +2,53 @@
 import type { DisplayGroup } from '../../model'
 import type { Book } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { useVirtualList } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import BookCard from '../book-card.vue'
+import BooksVirtualGrid from './books-virtual-grid.vue'
 
 interface Props {
   groups: DisplayGroup[]
   currentView: string
+  filtered: boolean
 }
 
-defineProps<Props>()
-
+const props = defineProps<Props>()
 const emit = defineEmits<{
+  (e: 'reset'): void
+  (e: 'showBooks'): void
   (e: 'openBook', book: Book): void
   (e: 'editBook', book: Book): void
 }>()
-
 const activeFolder = defineModel<string | null>('activeFolder')
 
 const { t } = useI18n()
 
+const emptyKeys: Record<string, string> = {
+  'favorites': 'library.emptyFavorites',
+  'to-read': 'library.emptyToRead',
+  'have-read': 'library.emptyRead',
+  'reading-now': 'library.emptyReading',
+}
+
+const emptyKey = computed(() => props.filtered ? 'library.noMatches' : emptyKeys[props.currentView] || 'library.emptySection')
+// Only one folder index is active at a time.
+const folders = computed(() => props.groups[0]?.folders ?? [])
+
+const { list, containerProps, wrapperProps, scrollTo } = useVirtualList(folders, { itemHeight: 68 })
+
+const virtualFolders = computed(() => folders.value.length > 50)
+const visibleFolders = computed(() => virtualFolders.value ? list.value.map(item => item.data) : folders.value)
+
+watch(folders, () => {
+  if (virtualFolders.value && containerProps.ref.value)
+    scrollTo(0)
+})
+
+function setFolderViewport(element: unknown) {
+  containerProps.ref.value = element instanceof HTMLElement && virtualFolders.value ? element : null
+}
 function getFolderIcon(view: string) {
   if (view === 'authors')
     return 'mdi:account'
@@ -44,6 +71,7 @@ function getFolderIcon(view: string) {
           <KitBtn
             v-if="group.isFolderContent"
             icon="mdi:arrow-left"
+            :aria-label="t('reader.back')"
             variant="text"
             size="xs"
             class="back-btn"
@@ -53,36 +81,51 @@ function getFolderIcon(view: string) {
           <span class="text">{{ group.seriesName }}</span>
         </h3>
 
-        <div v-if="group.folders" class="folders-list">
-          <div v-if="group.folders.length === 0" class="empty-state">
-            <h2>{{ t('library.emptySection') }}</h2>
-          </div>
-          <div
-            v-for="folder in group.folders"
-            v-else
-            :key="folder.name"
-            class="folder-item"
-            @click="activeFolder = folder.name"
-          >
-            <Icon :icon="getFolderIcon(currentView)" class="folder-icon" />
-            <span class="folder-name">{{ folder.name }}</span>
-            <span class="folder-count">{{ folder.count }}</span>
+        <div v-if="!group.folders?.length && !group.books?.length" class="empty-state" role="status">
+          <h2>{{ t(emptyKey) }}</h2>
+          <KitBtn v-if="filtered" variant="tonal" @click="emit('reset')">
+            {{ t('library.clearFilters') }}
+          </KitBtn>
+          <KitBtn v-else-if="currentView !== 'books'" variant="tonal" @click="emit('showBooks')">
+            {{ t('library.menuBooks') }}
+          </KitBtn>
+        </div>
+
+        <div
+          v-else-if="group.folders"
+          :ref="setFolderViewport"
+          :class="{ 'folder-viewport': virtualFolders }"
+          @scroll="containerProps.onScroll"
+        >
+          <div class="folders-list" v-bind="virtualFolders ? wrapperProps : {}">
+            <button
+              v-for="folder in visibleFolders"
+              :key="folder.name"
+              type="button"
+              class="folder-item"
+              @click="activeFolder = folder.name"
+            >
+              <Icon :icon="getFolderIcon(currentView)" class="folder-icon" />
+              <span class="folder-name">{{ folder.name }}</span>
+              <span class="folder-count">{{ folder.count }}</span>
+            </button>
           </div>
         </div>
 
-        <div v-else>
-          <div v-if="group.books?.length === 0" class="empty-state">
-            <h2>{{ t('library.emptySection') }}</h2>
-          </div>
-          <div v-else-if="group.books" class="books-grid">
-            <BookCard
-              v-for="book in group.books"
-              :key="book.id"
-              :book="book"
-              @click="emit('openBook', book)"
-              @edit="emit('editBook', book)"
-            />
-          </div>
+        <BooksVirtualGrid
+          v-else-if="group.books && group.books.length > 48"
+          :books="group.books"
+          @open-book="emit('openBook', $event)"
+          @edit-book="emit('editBook', $event)"
+        />
+        <div v-else class="books-grid">
+          <BookCard
+            v-for="book in group.books"
+            :key="book.id"
+            :book="book"
+            @click="emit('openBook', book)"
+            @edit="emit('editBook', book)"
+          />
         </div>
       </div>
     </template>
@@ -106,7 +149,8 @@ function getFolderIcon(view: string) {
   margin: 0 0 16px 0;
   border-bottom: 2px solid var(--border-secondary-color);
   padding-bottom: 8px;
-  height: 28px;
+  min-height: 28px;
+  overflow-wrap: anywhere;
 
   .back-btn {
     margin-right: -4px;
@@ -117,6 +161,11 @@ function getFolderIcon(view: string) {
   }
 }
 
+.folder-viewport {
+  height: max(320px, calc(100dvh - 260px));
+  overflow-y: auto;
+}
+
 .folders-list {
   display: flex;
   flex-direction: column;
@@ -124,6 +173,15 @@ function getFolderIcon(view: string) {
 }
 
 .folder-item {
+  flex: 0 0 58px;
+  text-align: start;
+  font: inherit;
+  min-width: 0;
+
+  &:focus-visible {
+    outline: 2px solid var(--fg-accent-color);
+    outline-offset: -2px;
+  }
   display: flex;
   align-items: center;
   background-color: var(--bg-secondary-color);

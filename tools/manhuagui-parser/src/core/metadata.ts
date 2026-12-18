@@ -10,7 +10,7 @@ export function writeComicInfo(
   mangaDir: string,
   title: string,
   pageCount: number,
-  bookmarks: BookmarkInfo[]
+  bookmarks: BookmarkInfo[],
 ) {
   // Экранируем спецсимволы для XML
   const escapeXml = (unsafe: string) =>
@@ -26,7 +26,7 @@ export function writeComicInfo(
     })
 
   let pagesXml = bookmarks.map(b =>
-    `    <Page Image="${b.pageIndex}" Bookmark="${escapeXml(b.title)}" />`
+    `    <Page Image="${b.pageIndex}" Bookmark="${escapeXml(b.title)}" />`,
   ).join('\n')
 
   if (bookmarks.length === 0 || bookmarks[0].pageIndex !== 0) {

@@ -71,6 +71,11 @@ const { list, containerProps, wrapperProps } = useVirtualList(rows, {
   overscan: 2,
 })
 
+watch(() => props.books[0]?.id, () => {
+  if (containerRef.value)
+    containerRef.value.scrollTop = 0
+})
+
 watch(() => containerProps.ref.value, (el) => {
   if (el)
     containerRef.value = el
@@ -79,13 +84,17 @@ watch(() => containerProps.ref.value, (el) => {
 useInfiniteScroll(containerRef, () => {
   if (props.hasMore && !props.isLoading)
     emit('loadMore')
-}, { distance: 800 })
+}, {
+  distance: 800,
+  canLoadMore: () => !!props.hasMore && !props.isLoading,
+})
 </script>
 
 <template>
   <KitScrollArea
     v-model:viewport="containerProps.ref.value"
     class="books-virtual-container"
+    viewport-class="library-scroll-viewport"
     @scroll="containerProps.onScroll"
   >
     <div v-bind="wrapperProps">
@@ -119,7 +128,7 @@ useInfiniteScroll(containerRef, () => {
 
 <style lang="scss" scoped>
 .books-virtual-container {
-  flex-grow: 1;
+  height: max(320px, calc(100dvh - 260px));
   min-height: 0;
   padding: 4px 0;
 }
@@ -127,6 +136,7 @@ useInfiniteScroll(containerRef, () => {
 .books-grid-row {
   display: grid;
   align-items: stretch;
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .loading-more {

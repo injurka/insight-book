@@ -20,7 +20,6 @@
   },
   "devDependencies": {
     "@injurka/insight-book-eslint-config": "workspace:*",
-    "@types/dompurify": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",
     "vue-tsc": "catalog:"

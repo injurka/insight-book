@@ -17,6 +17,12 @@ describe('env', () => {
     expect(API_URL).toBe('https://runtime-api.com')
   })
 
+  it('resolves protected book URLs when the API uses the same origin', async () => {
+    vi.stubEnv('VITE_API_URL', '/')
+    const { getApiEndpointUrl } = await import('./env')
+    expect(getApiEndpointUrl('/api/books/37/pages/1.png')).toBe(`${window.location.origin}/api/books/37/pages/1.png`)
+  })
+
   it('uses VITE_API_URL when set in web', async () => {
     vi.stubEnv('VITE_API_URL', 'https://mock-api.com')
     const { API_URL } = await import('./env')

@@ -14,7 +14,6 @@ const { t } = useI18n()
   <OnboardingStepLayout
     :title="t('onboarding.step0_title')"
     :description="t('onboarding.step0_desc')"
-    @click="emit('next')"
   >
     <template #icon>
       <div class="logo-onboarding-container">
@@ -24,15 +23,18 @@ const { t } = useI18n()
       </div>
     </template>
 
-    <div class="hint-action blink" @click="emit('next')">
+    <button type="button" class="hint-action blink" @click="emit('next')">
       <Icon icon="mdi:gesture-tap" />
       <span>{{ t('onboarding.step0_action') }}</span>
-    </div>
+    </button>
   </OnboardingStepLayout>
 </template>
 
 <style lang="scss" scoped>
 .hint-action {
+  background: transparent;
+  border: 0;
+  padding: 12px;
   display: flex;
   align-items: center;
   gap: 8px;

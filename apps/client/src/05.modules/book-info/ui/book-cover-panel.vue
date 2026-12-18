@@ -26,6 +26,9 @@ const { t } = useI18n()
 
 const coverInputRef = ref<HTMLInputElement | null>(null)
 
+const canEditCover = computed(() => !!authStore.user && libraryStore.currentBookInfo?.userId === authStore.user.id)
+const guest = computed(() => !authStore.user && !authStore.isSingleMode)
+
 function handleOpenSync() {
   if (networkStore.effectiveOffline) {
     toast.warn(t('network.needOnline'))
@@ -45,7 +48,7 @@ function handleOpenAppendChapter() {
   emit('openAppendChapter')
 }
 function triggerCoverInput() {
-  if (!authStore.user)
+  if (!canEditCover.value)
     return
 
   coverInputRef.value?.click()
@@ -53,12 +56,12 @@ function triggerCoverInput() {
 function onCoverChange(e: Event) {
   const target = e.target as HTMLInputElement
 
-  if (target.files && target.files.length > 0 && libraryStore.currentBookInfo)
+  if (canEditCover.value && target.files && target.files.length > 0 && libraryStore.currentBookInfo)
     libraryStore.updateBookCover(libraryStore.currentBookInfo.id, target.files[0])
 }
 async function startReading() {
-  if (!authStore.user && !authStore.isSingleMode) {
-    router.push(AppRoutePaths.SignIn)
+  if (guest.value && libraryStore.currentBookInfo) {
+    router.push({ path: AppRoutePaths.SignIn, query: { bookId: libraryStore.currentBookInfo.id } })
 
     return
   }
@@ -82,7 +85,12 @@ async function startReading() {
   <div class="cover-col">
     <div
       class="cover-wrapper group"
-      :class="{ 'is-editable': authStore.user && libraryStore.currentBookInfo?.userId === authStore.user?.id }"
+      :class="{ 'is-editable': canEditCover }"
+      :role="canEditCover ? 'button' : undefined"
+      :aria-label="canEditCover ? t('bookInfo.changeCover') : undefined"
+      :tabindex="canEditCover ? 0 : undefined"
+      @keydown.enter.prevent="triggerCoverInput"
+      @keydown.space.prevent="triggerCoverInput"
       @click="triggerCoverInput"
     >
       <KitImage
@@ -90,14 +98,16 @@ async function startReading() {
         fallback-icon="mdi:book-open-blank-variant"
       />
 
-      <div v-if="authStore.user && libraryStore.currentBookInfo?.userId === authStore.user?.id" class="cover-overlay">
+      <div v-if="canEditCover" class="cover-overlay">
         <Icon icon="mdi:image-edit" /> {{ t('bookInfo.changeCover') }}
       </div>
       <input
+        v-if="canEditCover"
         ref="coverInputRef"
         type="file"
         accept="image/*"
         hidden
+        @click.stop
         @change="onCoverChange"
       >
     </div>
@@ -109,7 +119,7 @@ async function startReading() {
         class="primary-action-btn full-width"
         @click="startReading"
       >
-        {{ (libraryStore.currentBookInfo?.currentPage || 1) > 1 ? t('bookInfo.continueReading') : t('bookInfo.startReading') }}
+        {{ guest ? t('bookInfo.loginAndRead') : (libraryStore.currentBookInfo?.currentPage || 1) > 1 ? t('bookInfo.continueReading') : t('bookInfo.startReading') }}
       </KitBtn>
 
       <!-- Desktop secondary buttons -->
@@ -125,7 +135,7 @@ async function startReading() {
         </KitBtn>
 
         <KitBtn
-          v-if="authStore.user && libraryStore.currentBookInfo?.userId === authStore.user?.id && libraryStore.currentBookInfo?.type === 'manga'"
+          v-if="canEditCover && libraryStore.currentBookInfo?.type === 'manga'"
           variant="tonal"
           color="accent"
           class="full-width"
@@ -150,7 +160,7 @@ async function startReading() {
         </KitTooltip>
 
         <KitTooltip
-          v-if="authStore.user && libraryStore.currentBookInfo?.userId === authStore.user?.id && libraryStore.currentBookInfo?.type === 'manga'"
+          v-if="canEditCover && libraryStore.currentBookInfo?.type === 'manga'"
           :text="t('bookInfo.addPages')"
           placement="top"
         >
@@ -182,6 +192,12 @@ async function startReading() {
   border-radius: 12px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.15);
   margin-bottom: 24px;
+
+  @include media-down(md) {
+    align-self: center;
+    width: min(64%, 25dvh, 220px);
+    margin-bottom: 16px;
+  }
 
   :deep(.fallback-icon) {
     font-size: 6rem;

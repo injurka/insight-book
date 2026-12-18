@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ head: vi.fn(), bars: vi.fn() }))
 const preference = ref('system')
 const dark = ref(false)
 vi.mock('@vueuse/core', () => ({ useStorage: () => preference, usePreferredDark: () => dark }))
-vi.mock('@vueuse/head', () => ({ useHead: mocks.head }))
+vi.mock('@unhead/vue', () => ({ useHead: mocks.head }))
 vi.mock('~/01.shared/lib/env', () => ({ isMobileApp: true }))
 vi.mock('~/01.shared/services/system-bars.service', () => ({ syncSystemBarsTheme: mocks.bars }))
 

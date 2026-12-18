@@ -9,6 +9,8 @@ import { useLibraryStore } from './library.store'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  updateInfo: vi.fn(),
+  getPublic: vi.fn(),
   getInfo: vi.fn(),
   delete: vi.fn(),
 }))
@@ -18,7 +20,7 @@ vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => ({ user: { 
 vi.mock('~/01.shared/composables/use-tracking', () => ({ useTracking: () => ({ trackEvent: vi.fn() }) }))
 vi.mock('../services/book-sync.service', () => ({ cancelSync: vi.fn(), startWholeBookSync: vi.fn() }))
 vi.mock('../services/book-cover.service', () => ({
-  attachCachedCovers: vi.fn().mockResolvedValue(undefined),
+  attachCachedCover: vi.fn().mockResolvedValue(undefined),
   revokeAllBookCoverUrls: vi.fn(),
   revokeBookCoverUrl: vi.fn(),
 }))
@@ -104,4 +106,46 @@ describe('library book deletion', () => {
     expect(store.isDeletingBook).toBe(false)
     expect(store.books.map(b => b.id)).toEqual([book.id, otherBook.id])
   })
+})
+
+it('keeps the original title in the list and details after a failed save', async () => {
+  const store = useLibraryStore()
+  await flushPromises()
+  store.currentBookInfo = { ...book }
+  mocks.updateInfo.mockRejectedValue(new Error('500'))
+  await expect(store.updateBookInfo(42, { title: 'unsaved' })).rejects.toThrow('500')
+  expect(store.books[0]?.title).toBe('Book')
+  expect(store.currentBookInfo.title).toBe('Book')
+})
+
+it('ignores stale catalog responses and keeps loaded items on a pagination failure', async () => {
+  const store = useLibraryStore()
+  let resolve!: (value: unknown) => void
+  mocks.getPublic.mockImplementationOnce(() => new Promise((done) => {
+    resolve = done
+  }))
+  const first = store.fetchPublicBooks(1)
+  mocks.getPublic.mockResolvedValueOnce({
+    data: [otherBook],
+    page: 1,
+    total: 2,
+    limit: 1,
+    languages: ['ja', 'en'],
+  })
+  await store.fetchPublicBooks(1, undefined, 'new')
+  resolve({ data: [book], page: 1, total: 1, limit: 1 })
+  await first
+  expect(store.publicBooks).toEqual([otherBook])
+  expect(store.publicLanguages).toEqual(['ja', 'en'])
+  mocks.getPublic.mockRejectedValueOnce(new Error('offline'))
+  await store.fetchPublicBooks(
+    2,
+    undefined,
+    'new',
+    undefined,
+    true,
+  )
+  expect(store.publicError).toBe(true)
+  expect(store.publicBooks).toEqual([otherBook])
+  expect(store.publicPage).toBe(1)
 })

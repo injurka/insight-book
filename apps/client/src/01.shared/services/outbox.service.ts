@@ -17,6 +17,7 @@ import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
 import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
 import { HighlightSchema } from '~/01.shared/types/schemas/highlight.schema'
 import { api } from './api.service'
+import { cacheBookPosition, pendingRemovals } from './offline-book'
 import { cloneForStorage, offlineDb } from './offline-db'
 import { getCacheScope, offlineService } from './offline.service'
 
@@ -41,6 +42,7 @@ let outboxHandlers: OutboxHandlers = {}
 let activeFlushPromise: Promise<OutboxFlushResult> | null = null
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 
+export const failedProgressCount = ref(0)
 export const pendingOutboxCount = ref(0)
 export const isOutboxSyncing = ref(false)
 
@@ -70,6 +72,7 @@ function domainForMutation(type: OutboxMutationType): OutboxSyncedDomain {
 
 async function refreshPendingCountForScope(scope: string | null): Promise<number> {
   if (!scope) {
+    failedProgressCount.value = 0
     pendingOutboxCount.value = 0
 
     return 0
@@ -80,6 +83,15 @@ async function refreshPendingCountForScope(scope: string | null): Promise<number
       .where('[scope+status]')
       .equals([scope, 'pending'])
       .count()
+    const failed = await offlineDb.outboxMutations.where('[scope+status]')
+      .equals([scope, 'failed'])
+      .filter(row => row.type === 'book.progress')
+      .count()
+
+    if (scope !== getCacheScope())
+      return pendingOutboxCount.value
+
+    failedProgressCount.value = failed
     pendingOutboxCount.value = count
 
     return count
@@ -255,7 +267,26 @@ async function executeOutboxRecord(record: OutboxMutationRecord): Promise<void> 
   switch (record.type) {
     case 'book.progress': {
       const payload = record.payload as BookProgressPayload
+
+      if (pendingRemovals(record.scope).includes(payload.bookId)) {
+        await matchingRevision(record).delete()
+
+        return
+      }
+
       await api.books.updateInfo(payload.bookId, payload.data)
+      // A newer page, or a deletion, may have won while the HTTP call was in flight.
+      await offlineDb.transaction('rw', [offlineDb.outboxMutations, offlineDb.booksList, offlineDb.books], async () => {
+        if (await matchingRevision(record).count()) {
+          await cacheBookPosition(
+            record.scope,
+            payload.bookId,
+            payload.data,
+            true,
+          )
+          await matchingRevision(record).delete()
+        }
+      })
 
       return
     }
@@ -307,6 +338,17 @@ function isIgnorableMissingResourceError(record: OutboxMutationRecord, error: un
   return status === 404 && (record.type === 'highlights.delete' || record.type === 'dictionary.remove')
 }
 
+function retryAfterMs(error: unknown): number {
+  const value = (error as { retryAfter?: string } | null)?.retryAfter
+
+  if (!value)
+    return 0
+
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now()
+
+  return Number.isFinite(ms) ? Math.min(ms, 2_147_483_647) : 0
+}
+
 async function handleExecutionError(record: OutboxMutationRecord, error: unknown): Promise<'stop' | 'continue'> {
   if (record.id === undefined)
     return 'continue'
@@ -320,11 +362,14 @@ async function handleExecutionError(record: OutboxMutationRecord, error: unknown
   const nextAttempts = record.attempts + 1
   const errorMessage = error instanceof Error ? error.message : String(error)
 
-  if (canUseOfflineFallback(error) && nextAttempts < MAX_OUTBOX_ATTEMPTS) {
+  const status = getHttpStatus(error)
+  const transient = canUseOfflineFallback(error) || status === 429 || status === 408
+
+  if (transient && nextAttempts < MAX_OUTBOX_ATTEMPTS) {
     const delay = Math.min(MAX_RETRY_DELAY_MS, BASE_RETRY_DELAY_MS * 2 ** (nextAttempts - 1))
     const changed = await matchingRevision(record).modify({
       attempts: nextAttempts,
-      nextRetryAt: Date.now() + delay,
+      nextRetryAt: Date.now() + Math.max(delay, retryAfterMs(error)),
       lastError: errorMessage,
       updatedAt: Date.now(),
     })
@@ -346,7 +391,7 @@ async function processOutboxRecord(record: OutboxMutationRecord, touched: Set<Ou
   try {
     await executeOutboxRecord(record)
 
-    if (record.id !== undefined && record.type !== 'highlights.create')
+    if (record.id !== undefined && record.type !== 'highlights.create' && record.type !== 'book.progress')
       await matchingRevision(record).delete()
 
     touched.add(domainForMutation(record.type))
@@ -491,8 +536,60 @@ export const outboxService = {
 
   resetRuntimeState(): void {
     clearRetryTimer()
+    failedProgressCount.value = 0
     pendingOutboxCount.value = 0
     isOutboxSyncing.value = false
+  },
+
+  async retryFailedProgress() {
+    const scope = getCacheScope()
+
+    if (!scope || isEffectivelyOffline())
+      return
+
+    await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
+      const rows = await offlineDb.outboxMutations.where('[scope+status]')
+        .equals([scope, 'failed'])
+        .filter(row => row.type === 'book.progress')
+        .toArray()
+
+      for (const row of rows) {
+        const newer = await offlineDb.outboxMutations.where('[scope+dedupeKey]')
+          .equals([scope, row.dedupeKey])
+          .filter(item => item.id! > row.id!)
+          .count()
+
+        if (newer)
+          await offlineDb.outboxMutations.delete(row.id!)
+        else
+          await offlineDb.outboxMutations.update(row.id!, { status: 'pending', attempts: 0, nextRetryAt: 0 })
+      }
+    })
+    await refreshPendingCountForScope(scope)
+
+    if (getCacheScope() === scope)
+      await flush()
+  },
+
+  async pendingBookPages() {
+    const scope = getCacheScope()
+    const pages = new Map<number, number>()
+
+    if (scope) {
+      const rows = await offlineDb.outboxMutations.where('scope').equals(scope).sortBy('id')
+
+      for (const row of rows) {
+        if (row.type !== 'book.progress')
+          continue
+
+        const { bookId, data } = row.payload as BookProgressPayload
+
+        if (typeof data.currentPage === 'number')
+          pages.set(bookId, data.currentPage)
+      }
+    }
+
+    return pages
   },
 
   async enqueueBookProgress(bookId: number, data: Partial<Book>): Promise<void> {
@@ -501,27 +598,40 @@ export const outboxService = {
     if (!scope)
       return
 
-    await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
-      const dedupeKey = `book.progress:${bookId}`
-      const existing = await offlineDb.outboxMutations
-        .where('[scope+dedupeKey]')
-        .equals([scope, dedupeKey])
-        .filter(item => item.status === 'pending')
-        .first()
+    await offlineDb.transaction(
+      'rw',
+      offlineDb.outboxMutations,
+      offlineDb.books,
+      async () => {
+        const dedupeKey = `book.progress:${bookId}`
 
-      const prevData = existing ? (existing.payload as BookProgressPayload).data : {}
-      const merged: BookProgressPayload = {
-        bookId,
-        data: { ...prevData, ...data },
-      }
+        await offlineDb.outboxMutations.where('[scope+dedupeKey]').equals([scope, dedupeKey]).filter(item => item.status === 'failed').delete()
+        await cacheBookPosition(
+          scope,
+          bookId,
+          cloneForStorage(data),
+          false,
+        )
+        const existing = await offlineDb.outboxMutations
+          .where('[scope+dedupeKey]')
+          .equals([scope, dedupeKey])
+          .filter(item => item.status === 'pending')
+          .first()
 
-      await upsertCoalescedMutation(
-        scope,
-        'book.progress',
-        dedupeKey,
-        merged,
-      )
-    })
+        const prevData = existing ? (existing.payload as BookProgressPayload).data : {}
+        const merged: BookProgressPayload = {
+          bookId,
+          data: { ...prevData, ...data },
+        }
+
+        await upsertCoalescedMutation(
+          scope,
+          'book.progress',
+          dedupeKey,
+          merged,
+        )
+      },
+    )
   },
 
   async enqueueDictionaryReview(wordId: number, grade: number): Promise<void> {

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { useHead } from '@vueuse/head'
+import { useHead } from '@unhead/vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { AppRoutePaths } from '~/01.shared/constants/routes'
+import { libraryReturnPath } from '~/01.shared/lib/router'
+import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
 import { useLibraryStore } from '~/05.modules/library'
@@ -15,17 +16,30 @@ import BookTocPanel from './book-toc-panel.vue'
 const route = useRoute()
 const router = useRouter()
 const libraryStore = useLibraryStore()
+const network = useNetworkStore()
 const { t } = useI18n()
 
-const SelectionTooltip = lazyComponent(() => import('~/04.features/analysis/ui/selection-tooltip.vue'))
-const SentenceAnalysis = lazyComponent(() => import('~/04.features/analysis/ui/sentence-analysis.vue'))
-const WordPopover = lazyComponent(() => import('~/04.features/analysis/ui/popover/word-popover.vue'))
+const SelectionTooltip = lazyComponent(() => import('~/05.modules/analysis/ui/selection-tooltip.vue'))
+const SentenceAnalysis = lazyComponent(() => import('~/05.modules/analysis/ui/sentence-analysis.vue'))
+const WordPopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/word-popover.vue'))
 const AppendMangaModal = lazyComponent(() => import('./modal/append-manga-modal.vue'))
 const BookSyncModal = lazyComponent(() => import('./modal/book-sync-modal.vue'))
 const isEditingStats = ref(false)
 const isSyncModalOpen = ref(false)
 const isAppendChapterOpen = ref(false)
 
+const errorMessage = computed(() => {
+  const error = libraryStore.bookInfoError
+  const status = error && 'status' in error ? error.status : null
+
+  if (status === 404)
+    return 'bookInfo.unavailable'
+
+  if (status === 403 || status === 401)
+    return 'bookInfo.restricted'
+
+  return network.effectiveOffline ? 'bookInfo.notCached' : 'bookInfo.loadFailed'
+})
 const bookId = computed(() => Number(route.params.id))
 const isBookReady = computed(() =>
   libraryStore.hasLoadedBookInfo && libraryStore.currentBookInfo?.id === bookId.value)
@@ -36,7 +50,7 @@ watch(bookId, (newId) => {
 }, { immediate: true })
 
 function goBack() {
-  router.replace(AppRoutePaths.Home)
+  router.replace(libraryReturnPath())
 }
 
 useHead({
@@ -50,11 +64,25 @@ useHead({
 
     <div class="book-info-page">
       <header class="page-header">
-        <KitBtn icon="mdi:arrow-left" variant="text" @click="goBack" />
+        <KitBtn
+          icon="mdi:arrow-left"
+          :aria-label="t('reader.back')"
+          variant="text"
+          @click="goBack"
+        />
         <span class="header-title">{{ t('bookInfo.aboutBook') }}</span>
       </header>
 
-      <div v-if="!libraryStore.hasLoadedBookInfo || libraryStore.currentBookInfo" class="book-container" :aria-busy="!isBookReady">
+      <div v-if="!bookId || (libraryStore.hasLoadedBookInfo && !isBookReady)" class="book-error" role="alert">
+        <p>{{ t(!bookId ? 'bookInfo.unavailable' : errorMessage) }}</p>
+        <KitBtn v-if="bookId && ['bookInfo.loadFailed', 'bookInfo.notCached'].includes(errorMessage)" icon="mdi:refresh" @click="libraryStore.fetchBookInfo(bookId)">
+          {{ t('network.retryBtn') }}
+        </KitBtn>
+        <KitBtn variant="text" @click="goBack">
+          {{ t('reader.back') }}
+        </KitBtn>
+      </div>
+      <div v-else class="book-container" :aria-busy="!isBookReady">
         <div v-if="isBookReady" class="layout-top">
           <BookCoverPanel
             @open-sync="isSyncModalOpen = true"
@@ -103,6 +131,16 @@ useHead({
   @include media-down(md) {
     max-width: 500px;
     padding: 16px 8px;
+  }
+}
+
+.book-error {
+  text-align: center;
+  margin: 12dvh auto;
+  max-width: 32rem;
+
+  p {
+    margin-bottom: 20px;
   }
 }
 

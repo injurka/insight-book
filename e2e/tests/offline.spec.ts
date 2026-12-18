@@ -1,29 +1,8 @@
 import { expect, openAsAdmin, test } from '../fixtures'
 import { OMEGA_BOOK, uploadEpubViaApi, ZETA_BOOK } from '../offline.helpers'
 
-/**
- * Путь «Оффлайн режим».
- *
- * ВАЖНО про Service Worker:
- * e2e-инфраструктура поднимает клиент через `vite dev`, а в
- * apps/client/build/cfg/pwa.ts `devOptions.enabled = false` — Service Worker
- * в dev-режиме НЕ регистрируется. Поэтому сценарий «setOffline → перезагрузка
- * страницы → приложение загрузилось из SW-кэша» в этой инфраструктуре
- * невозможен без включения PWA devOptions (вариант (а) из постановки —
- * отклонён, чтобы не менять общий vite-конфиг ради e2e).
- *
- * Выбран вариант (б): оффлайн проверяется на уровне данных — после
- * кэширования книги (book-sync-modal) контент сохраняется в локальные
- * репозитории (Dexie/offlineService), и при `context.setOffline(true)`
- * книга открывается из кэша через SPA-навигацию БЕЗ перезагрузки страницы.
- * Это покрывает пользовательский сценарий «ушёл в оффлайн с уже открытым
- * приложением» — именно так оффлайн реализован на уровне данных
- * (book.repository: getPage/getInfo/list сначала смотрят в offlineService).
- *
- * TTS/LLM-анализ в синке отключены (дефолтные опции модалки: только
- * cachePages), поэтому отсутствие LLM в e2e-окружении не мешает синку
- * завершиться успешно.
- */
+// This suite exercises IndexedDB in a live SPA. release-smoke.spec.ts also
+// covers a full offline restart with the production service worker.
 test.describe('offline', () => {
   test('закэшированная книга читается в оффлайне из локального кэша', async ({ page, context }) => {
     await openAsAdmin(page)

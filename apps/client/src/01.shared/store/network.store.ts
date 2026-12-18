@@ -1,5 +1,5 @@
 import { registerForcedOfflineReader } from '~/01.shared/lib/network-state'
-import { outboxService } from '~/01.shared/services/outbox.service'
+import { failedProgressCount, isOutboxSyncing, outboxService } from '~/01.shared/services/outbox.service'
 
 export interface NetworkState {
   isOnline: boolean
@@ -23,12 +23,18 @@ export const useNetworkStore = defineStore('network', {
   }),
 
   getters: {
+    unsyncedProgress: () => failedProgressCount.value > 0,
+    isSyncing: () => isOutboxSyncing.value,
     effectiveOffline(state): boolean {
       return !state.isOnline || state.isForcedOffline
     },
   },
 
   actions: {
+    retryProgress() {
+      return outboxService.retryFailedProgress()
+    },
+
     initListeners() {
       registerForcedOfflineReader(() => this.isForcedOffline)
 

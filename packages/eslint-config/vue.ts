@@ -13,6 +13,8 @@ export function insightBookVueConfig({ ignores = [] }: InsightBookVueConfigOptio
     node: false,
     ignores,
     rules: {
+      // Preserve the project's explicit style/* multiline thresholds.
+      'antfu/reasonable-newline': 'off',
       'ts/no-explicit-any': 'error',
       'style/padding-line-between-statements': ['error', { blankLine: 'always', prev: 'import', next: '*' }, { blankLine: 'never', prev: 'import', next: 'import' }, { blankLine: 'always', prev: '*', next: ['if', 'for', 'while', 'switch', 'try'] }, { blankLine: 'always', prev: ['if', 'for', 'while', 'switch', 'try'], next: '*' }, { blankLine: 'always', prev: '*', next: 'return' }],
       'complexity': ['error', { max: 10 }],

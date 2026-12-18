@@ -107,6 +107,7 @@
     "installOpenFailedToast": "The APK has been downloaded, but Android could not open the installer. Tap 'Install' to try again."
   },
   "network": {
+    "progressFailed": "Reading position not synced",
     "timeoutTitle": "Slow Internet Connection",
     "timeoutDesc": "Loading is taking longer than 5 seconds. You can switch to offline mode using local data or retry connecting.",
     "workOfflineBtn": "Work Offline",
@@ -132,6 +133,11 @@
     }
   },
   "bookInfo": {
+    "loginAndRead": "Sign in to read",
+    "unavailable": "Book not found or removed",
+    "restricted": "You do not have access to this book",
+    "notCached": "No saved copy. Connect to the internet to open this book.",
+    "loadFailed": "Could not load this book",
     "aboutBook": "About the Book",
     "changeCover": "Change",
     "continueReading": "Continue Reading",
@@ -462,6 +468,15 @@
     "emptyStateGuest": "Sign in to upload and read books.",
     "loadErrorTitle": "Failed to load books",
     "loadErrorDesc": "The server returned an unexpected response. Please try again.",
+    "filterCount": "Active filters {count}",
+    "noMatches": "No matches. Try a different search or filters.",
+    "clearFilters": "Clear search and filters",
+    "emptyFavorites": "Add books to your favorites to see them here.",
+    "emptyToRead": "Books you want to read will appear here.",
+    "emptyRead": "Books marked as read will appear here.",
+    "emptyReading": "Choose a book to start reading.",
+    "catalogError": "Could not load the catalog.",
+    "addFirstBook": "Add your first book",
     "emptySection": "This section is empty for now",
     "hidePromptTitle": "Hide book",
     "hidePromptDesc": "Hide this public book from your library? Your personal reading progress will be deleted.",
@@ -1326,6 +1341,10 @@
   "translatedWords": "Translated words",
   "voicedTts": "Voiced",
   "onboarding": {
+    "skipTour": "Skip",
+    "prevStep": "Previous step",
+    "nextStep": "Next step",
+    "stepIndex": "Step {step} of {total}",
     "step0_title": "Path of the Polyglot",
     "step0_desc": "Reading in the original language is the best way to learn. But usually it's painful: dictionaries, obscure grammar, loss of context... We created InsightBook to turn this pain into pure magic. Spoiler: all the following steps are just an interactive tutorial.",
     "step0_action": "Dust off the book",

@@ -2,7 +2,7 @@
 # =================================================================
 # Stage 1: Prune monorepo to @injurka/insight-book-admin graph
 # =================================================================
-FROM oven/bun:1.4-slim AS pruner
+FROM oven/bun:1.4.5-slim AS pruner
 
 WORKDIR /app
 COPY . .
@@ -11,7 +11,7 @@ RUN bunx turbo@2.10.12 prune @injurka/insight-book-admin --docker
 # =================================================================
 # Stage 2: Install dependencies and build production admin bundle
 # =================================================================
-FROM oven/bun:1.4-slim AS builder
+FROM oven/bun:1.4.5-slim AS builder
 
 WORKDIR /usr/src/app
 

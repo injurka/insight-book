@@ -1,6 +1,6 @@
-import AdmZip from 'adm-zip'
-import path from 'node:path'
 import { rmSync } from 'node:fs'
+import path from 'node:path'
+import AdmZip from 'adm-zip'
 
 export function packToCbz(sourceDir: string, destDir: string, safeTitle: string): string {
   const zip = new AdmZip()

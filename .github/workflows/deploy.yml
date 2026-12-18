@@ -13,8 +13,14 @@ env:
   ADMIN_IMAGE: injurka/insight-book-admin
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   # ─── JOB 1: Сборка и пуш клиента ───────────────────────────────
   build-client:
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -67,6 +73,7 @@ jobs:
 
   # ─── JOB 2: Сборка и пуш сервера ───────────────────────────────
   build-server:
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -115,6 +122,7 @@ jobs:
 
   # ─── JOB 2.1: Сборка и пуш админки ───────────────────────────────
   build-admin:
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -165,6 +173,7 @@ jobs:
 
   # ─── JOB 2.2: Деплой клиента на S3/CDN ──────────────────────────
   deploy-cdn:
+    needs: checks
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -200,6 +209,7 @@ jobs:
 
   # ─── JOB 2.3: Деплой Quickshell SRS ──────────────────────────
   publish-quickshell:
+    needs: checks
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -218,6 +228,7 @@ jobs:
 
   # ─── JOB 3: Создание draft-релиза ──────────
   create-release:
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -1,7 +1,7 @@
 import type { VitePWA } from 'vite-plugin-pwa'
 import { criticalFontPaths } from '../lib/font-assets.ts'
 
-export function pwaCfg(revision: string) {
+export function pwaCfg(revision: string, shell: Set<string>) {
   return {
     strategies: 'injectManifest',
     srcDir: '01.shared/workers/service',
@@ -59,16 +59,20 @@ export function pwaCfg(revision: string) {
         'configs/app-config.js',
         'fonts/fonts.css',
         'fonts/split-v2/*/result-critical.css',
-        'assets/index-*.{js,css}',
-        'assets/di-*.js',
-        'assets/offline-db-*.js',
-        'assets/router-*.js',
-        'assets/ru-*.js',
-        'assets/icons-bundle-*.js',
-        'assets/_virtual_mf_*.js',
-        'assets/vendor-{core,storage,ui,html,others}-*.js',
-        'assets/library*.{js,css}',
-        'assets/07.views-*.{js,css}',
+        'assets/*.{js,css}',
+        'remoteEntry*.js',
+      ],
+      manifestTransforms: [
+        async (entries) => {
+          const manifest = entries.filter(entry => !entry.url.startsWith('assets/') || shell.has(entry.url))
+          const urls = new Set(manifest.map(entry => entry.url))
+          const missing = [...shell].filter(name => !urls.has(name))
+
+          if (missing.length)
+            throw new Error(`Incomplete offline app shell: ${missing.join(', ')}`)
+
+          return { manifest, warnings: [] }
+        },
       ],
       globIgnores: [
         'emojis/**',

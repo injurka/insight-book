@@ -75,7 +75,15 @@ export class BookService {
       analysesCount: countMap.get(r.book.id) || 0,
     }))
 
-    return { data, total, page, limit }
+    const languages = page === 1 ? await this.bookRepo.getPublicLanguages() : undefined
+
+    return {
+      data,
+      total,
+      page,
+      limit,
+      languages,
+    }
   }
 
   async getUserBooks(userId: number, targetLang: string) {

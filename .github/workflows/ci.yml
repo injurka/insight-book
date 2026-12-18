@@ -1,9 +1,10 @@
 name: CI
 
 on:
+  pull_request:
   push:
-    tags:
-      - 'v*.*.*'
+    branches: [master]
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -18,6 +19,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -48,6 +54,13 @@ jobs:
 
       - name: Unit tests
         run: bun run test
+
+      - name: Check standalone parser
+        working-directory: tools/manhuagui-parser
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun run lint
+          bun run typecheck
 
       - name: Verify clean DB boot & /health/ready
         run: |
@@ -84,6 +97,15 @@ jobs:
           bun --cwd=apps/client run build:tauri
         env:
           VITE_APP_VERSION: ci-${{ github.sha }}
+          VITE_API_URL: /
+
+      - name: Install Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Exercise production navigation, deletion and offline restart
+        run: bun run test:e2e release-smoke.spec.ts
+        env:
+          E2E_PREVIEW: '1'
 
   quickshell-tests:
     name: Quickshell Python Tests
@@ -125,5 +147,5 @@ jobs:
       - name: Cargo check & test
         working-directory: apps/native/src-tauri
         run: |
-          cargo check
-          cargo test
+          cargo check --locked
+          cargo test --locked

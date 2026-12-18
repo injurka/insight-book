@@ -5,7 +5,8 @@ import { normalizeLanguageCode } from '@injurka/insight-book-language-utils'
 import { computed, onBeforeUnmount, onDeactivated, useTemplateRef, watch } from 'vue'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
-import { SentenceAnalysis, useTextSelection, WordPopover } from '~/04.features/analysis'
+import { useTextSelection } from '~/04.features/analysis'
+import { SentenceAnalysis, WordPopover } from '~/05.modules/analysis'
 import { segmentEncounter } from '../../lib/segment-encounter'
 
 interface Props {

@@ -2,7 +2,7 @@
 import type { Book } from '~/01.shared/types/models'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  attachCachedCovers,
+  attachCachedCover,
   registerBookCoverUrl,
   revokeAllBookCoverUrls,
   revokeBookCoverUrl,
@@ -50,13 +50,13 @@ describe('book-cover.service', () => {
     expect(revokeObjectUrlSpy).toHaveBeenCalledExactlyOnceWith('blob:cover-1')
   })
 
-  it('reuses already registered Blob URL across repeated attachCachedCovers calls', async () => {
+  it('reuses already registered Blob URL across repeated attachCachedCover calls', async () => {
     mocks.getLocalCover.mockResolvedValue(new Blob(['cover']))
     const first = { id: 7, coverUrl: '/api/cover/7' } as Book
     const second = { id: 7, coverUrl: '/api/cover/7' } as Book
 
-    await attachCachedCovers([first])
-    await attachCachedCovers([second])
+    await attachCachedCover(first)
+    await attachCachedCover(second)
 
     expect(mocks.getLocalCover).toHaveBeenCalledTimes(1)
     expect(createObjectUrlSpy).toHaveBeenCalledTimes(1)

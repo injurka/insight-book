@@ -8,6 +8,15 @@ const pwaStore = usePwaStore()
 const { t } = useI18n()
 
 const { offlineReady, needRefresh } = storeToRefs(pwaStore)
+
+// A readiness notice should not cover reading controls indefinitely.
+watch([offlineReady, needRefresh], ([ready, update], _, onCleanup) => {
+  if (!ready || update)
+    return
+
+  const timeout = setTimeout(() => pwaStore.setOfflineReady(false), 4000)
+  onCleanup(() => clearTimeout(timeout))
+}, { immediate: true })
 </script>
 
 <template>
@@ -16,7 +25,7 @@ const { offlineReady, needRefresh } = storeToRefs(pwaStore)
       <div
         v-if="offlineReady || needRefresh"
         class="reload-prompt"
-        role="alert"
+        :role="needRefresh ? 'alert' : 'status'"
       >
         <div class="prompt-main">
           <div class="prompt-icon-container" :class="{ 'is-ready': offlineReady }">
@@ -30,7 +39,7 @@ const { offlineReady, needRefresh } = storeToRefs(pwaStore)
               {{ offlineReady ? t('pwa.offlineReadyDesc') : t('pwa.updateAvailableDesc') }}
             </div>
           </div>
-          <button class="prompt-close-btn" aria-label="Close" @click="pwaStore.closePrompt()">
+          <button class="prompt-close-btn" :aria-label="t('kit.dialog.close')" @click="pwaStore.closePrompt()">
             <Icon icon="mdi:close" />
           </button>
         </div>

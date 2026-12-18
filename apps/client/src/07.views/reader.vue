@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useHead } from '@vueuse/head'
+import { useHead } from '@unhead/vue'
 import { useI18n } from 'vue-i18n'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { lazyComponent } from '~/01.shared/lib/lazy-component'
@@ -37,6 +37,10 @@ async function initBookSession(bookId: number, page?: number) {
 
 useHead({
   title: computed(() => store.currentBook ? `${store.currentBook.title} — ${t('routes.reader')}` : t('routes.reader')),
+})
+
+onUnmounted(() => {
+  void store.flushReadingProgress()
 })
 
 onMounted(async () => {

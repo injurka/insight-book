@@ -4,17 +4,30 @@ import { useTracking } from '~/01.shared/composables/use-tracking'
 import { AppRouteNames } from '~/01.shared/constants/routes'
 import { getApiEndpointUrl, isTauri } from '~/01.shared/lib/env'
 import { isProtectedRoute, shouldWaitForAuth } from '~/01.shared/lib/router-auth'
+import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
 import { useAuthStore } from '~/01.shared/store/auth.store'
+import { bookQuery } from './book-navigation'
 
-const MAIN_SCROLLER_SELECTOR = '.main-content'
+const MAIN_SCROLLER_SELECTOR = '.main-scroll-viewport'
 
-const mainScrollPositions = new Map<string, number>()
+interface ScrollPosition {
+  main: number
+  grid: number
+}
+
+const topPosition: ScrollPosition = { main: 0, grid: 0 }
+const mainScrollPositions = new Map<string, ScrollPosition>()
+let lastLibraryPath = '/'
+
+export function libraryReturnPath() {
+  return lastLibraryPath
+}
 
 let scrollRestorationRevision = 0
 
-let pendingMainScrollTop: number | null = null
+let pendingMainScrollTop: ScrollPosition | null = null
 
-/** Скролл-контейнер приложения (.main-content из DefaultLayout, общий для всех страниц) */
+/** Скролл-контейнер приложения (.main-scroll-viewport из DefaultLayout, общий для всех страниц) */
 function findScroller(): HTMLElement | null {
   return document.querySelector<HTMLElement>(MAIN_SCROLLER_SELECTOR)
 }
@@ -25,7 +38,7 @@ function findScroller(): HTMLElement | null {
  * неполного контента. Поэтому повторяем попытку несколько кадров, пока
  * позиция не «приклеится».
  */
-function restoreScrollTop(top: number): void {
+function restoreScrollTop(position: ScrollPosition): void {
   const revision = ++scrollRestorationRevision
   let attempts = 0
   const tick = () => {
@@ -41,8 +54,15 @@ function restoreScrollTop(top: number): void {
       return
     }
 
-    if (scroller.scrollTop !== top) {
-      scroller.scrollTop = top
+    const grid = scroller.querySelector<HTMLElement>('.library-scroll-viewport')
+    const gridTop = grid?.scrollTop ?? 0
+
+    if (scroller.scrollTop !== position.main || gridTop !== position.grid) {
+      scroller.scrollTop = position.main
+
+      if (grid && gridTop !== position.grid)
+        grid.scrollTop = position.grid
+
       requestAnimationFrame(tick)
     }
   }
@@ -85,9 +105,9 @@ export const router = createRouter({
     }
 
     if (to.path === from.path)
-      restoreScrollTop(0)
+      restoreScrollTop(topPosition)
     else
-      pendingMainScrollTop = 0
+      pendingMainScrollTop = topPosition
   },
 
   routes: [
@@ -189,15 +209,38 @@ export const router = createRouter({
 
 const LAST_VIEW_QUERY_KEY = 'library_last_view_query'
 
+registerSessionCleanup(() => {
+  lastLibraryPath = '/'
+  mainScrollPositions.clear()
+  scrollRestorationRevision++
+  pendingMainScrollTop = null
+
+  try {
+    localStorage.removeItem(LAST_VIEW_QUERY_KEY)
+  }
+  catch { /* Storage may be disabled. */ }
+})
+
 router.beforeEach((_to, from) => {
   scrollRestorationRevision++
   pendingMainScrollTop = null
 
+  if (from.name === AppRouteNames.Home)
+    lastLibraryPath = from.fullPath
+
   if (from.name) {
     const scroller = findScroller()
 
-    if (scroller)
-      mainScrollPositions.set(from.fullPath, scroller.scrollTop)
+    if (scroller) {
+      mainScrollPositions.set(from.fullPath, {
+        main: scroller.scrollTop,
+        grid: scroller.querySelector<HTMLElement>('.library-scroll-viewport')?.scrollTop ?? 0,
+      })
+
+      // Bound the history even when each search keystroke changes the query.
+      if (mainScrollPositions.size > 100)
+        mainScrollPositions.delete(mainScrollPositions.keys().next().value!)
+    }
   }
 })
 
@@ -328,8 +371,11 @@ router.beforeEach(async (to, from) => {
 
   const onboardingRedirect = getOnboardingRedirect(to.name, hasSeenOnboarding)
 
-  if (onboardingRedirect)
-    return onboardingRedirect
+  if (onboardingRedirect) {
+    const query = bookQuery(to)
+
+    return query ? { ...onboardingRedirect, query } : onboardingRedirect
+  }
 
   const savedQueryRedirect = getSavedHomeQueryRedirect(to.name, to.query, from.name)
 
@@ -338,8 +384,11 @@ router.beforeEach(async (to, from) => {
 
   const authRedirect = getAuthRedirect(to.name, !!authStore.user, !!authStore.isSingleMode)
 
-  if (authRedirect)
-    return authRedirect
+  if (authRedirect) {
+    const query = bookQuery(to)
+
+    return query ? { ...authRedirect, query } : authRedirect
+  }
 
   if (to.matched.length === 0 && to.path.startsWith('/plugin/'))
     return await resolvePluginRoute(to)

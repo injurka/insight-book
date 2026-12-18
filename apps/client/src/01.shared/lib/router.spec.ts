@@ -63,7 +63,7 @@ beforeEach(() => {
   mocks.env.getApiEndpointUrl.mockReturnValue('https://api.example.com/api/auth/yandex/callback')
   localStorage.clear()
   localStorage.setItem('insight_onboarding_completed', 'true')
-  document.body.innerHTML = '<main class="main-content"></main>'
+  document.body.innerHTML = '<main class="main-content"><div class="main-scroll-viewport"></div></main>'
   frames = []
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     frames.push(callback)
@@ -95,6 +95,15 @@ describe('router guards', () => {
     expect(await guard(route(AppRouteNames.Reader), route(AppRouteNames.Home))).toBeUndefined()
     mocks.auth.user = { id: 1 }
     expect(await guard(route(AppRouteNames.SignIn), route(AppRouteNames.Home))).toEqual({ name: AppRouteNames.Home })
+  })
+  it('keeps only the validated book coordinates through onboarding and login', async () => {
+    const { guard } = await setup()
+    const query = { bookId: '37', page: '12' }
+    const reader = route(AppRouteNames.Reader, '/reader', { ...query, redirect: 'https://example.com' })
+    localStorage.removeItem('insight_onboarding_completed')
+    expect(await guard(reader, route(undefined))).toEqual({ name: AppRouteNames.Onboarding, query })
+    localStorage.setItem('insight_onboarding_completed', 'true')
+    expect(await guard(reader, route(AppRouteNames.Onboarding))).toEqual({ name: AppRouteNames.SignIn, query })
   })
   it('allows public navigation without waiting for background auth', async () => {
     const { guard } = await setup()
@@ -165,7 +174,7 @@ describe('router guards', () => {
 describe('main container scroll', () => {
   it('defers resetting scroll until the page transition finishes', async () => {
     const { options, applyPendingMainScroll } = await setup()
-    const element = document.querySelector<HTMLElement>('.main-content')!
+    const element = document.querySelector<HTMLElement>('.main-scroll-viewport')!
     element.scrollTop = 200
     await options.scrollBehavior!(route(AppRouteNames.About, '/about'), route(AppRouteNames.Home), null)
     expect(element.scrollTop).toBe(200)
@@ -176,7 +185,7 @@ describe('main container scroll', () => {
   })
   it('restores home scroll after book details and saved back navigation', async () => {
     const { save, options, applyPendingMainScroll } = await setup()
-    const element = document.querySelector<HTMLElement>('.main-content')!
+    const element = document.querySelector<HTMLElement>('.main-scroll-viewport')!
     const home = route(AppRouteNames.Home)
     const book = route(AppRouteNames.BookInfo, '/book/1')
     element.scrollTop = 240
@@ -190,9 +199,38 @@ describe('main container scroll', () => {
     applyPendingMainScroll()
     expect(element.scrollTop).toBe(240)
   })
+  it('restores a filtered virtual grid even when the viewport mounts after navigation', async () => {
+    const { save, options, applyPendingMainScroll, libraryReturnPath } = await setup()
+    const main = document.querySelector<HTMLElement>('.main-scroll-viewport')!
+    const home = route(AppRouteNames.Home, '/?search=war&tag=2')
+    const book = route(AppRouteNames.BookInfo, '/book/8')
+    const grid = document.createElement('div')
+    grid.className = 'library-scroll-viewport'
+    main.append(grid)
+    grid.scrollTop = 432
+    main.scrollTop = 24
+    save(book, home)
+    expect(libraryReturnPath()).toBe(home.fullPath)
+    grid.remove()
+    await options.scrollBehavior!(book, home, null)
+    applyPendingMainScroll()
+    expect(main.scrollTop).toBe(0)
+    save(home, book)
+    await options.scrollBehavior!(home, book, null)
+    applyPendingMainScroll()
+    grid.scrollTop = 0
+    main.append(grid)
+
+    while (frames.length)
+      frames.shift()!(0)
+
+    expect(main.scrollTop).toBe(24)
+    expect(grid.scrollTop).toBe(432)
+  })
+
   it('immediately resets query-only navigation and cancels older frame retries', async () => {
     const { save, options } = await setup()
-    const element = document.querySelector<HTMLElement>('.main-content')!
+    const element = document.querySelector<HTMLElement>('.main-scroll-viewport')!
     let top = 10
     Object.defineProperty(element, 'scrollTop', { configurable: true, get: () => top, set: () => {} })
     await options.scrollBehavior!(route(AppRouteNames.Home), route(AppRouteNames.Home), null)

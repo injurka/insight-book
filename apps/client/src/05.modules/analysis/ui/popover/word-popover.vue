@@ -16,9 +16,9 @@ import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
+import { WordPopoverActionsMenu } from '~/04.features/analysis'
 import { useLibraryStore } from '~/05.modules/library'
 import { useReaderStore } from '~/05.modules/reader'
-import WordPopoverActionsMenu from './word-popover-actions-menu.vue'
 
 interface Props {
   hideDictionaryActions?: boolean
@@ -45,7 +45,7 @@ const reasonHost = useTemplateRef<HTMLElement>('reasonHost')
 const actionsMenu = useTemplateRef<InstanceType<typeof WordPopoverActionsMenu>>('actionsMenu')
 
 const parentDialogZIndex = inject<Ref<number> | undefined>('kit-dialog-z-index', undefined)
-const AiExamplesModal = lazyComponent(() => import('../modal/ai-examples-modal.vue'))
+const AiExamplesModal = lazyComponent(() => import('~/04.features/analysis/ui/modal/ai-examples-modal.vue'))
 const LlmChatModal = lazyComponent(() => import('~/04.features/llm-chat/ui/llm-chat-modal.vue'))
 const popoverRef = ref<HTMLElement | null>(null)
 const isAiModalOpen = ref(false)

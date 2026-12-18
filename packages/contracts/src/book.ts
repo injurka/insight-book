@@ -113,6 +113,7 @@ export const BookSchema = z.object({
 })
 
 export const PublicBooksResponseSchema = z.object({
+  languages: z.array(z.string()).optional(),
   data: z.array(BookSchema).default([]),
   total: z.number().default(0),
   page: z.number().default(1),

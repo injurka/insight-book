@@ -35,9 +35,10 @@ export async function downloadImageNode(url: string, savePathWithoutExt: string,
       const finalPath = `${savePathWithoutExt}${ext}`
       writeFileSync(finalPath, finalBuffer)
       return finalPath
-
-    } catch (error) {
-      if (i === retries - 1) throw new Error(`Ошибка скачивания: ${url} (${error})`)
+    }
+    catch (error) {
+      if (i === retries - 1)
+        throw new Error(`Ошибка скачивания: ${url} (${error})`)
       await new Promise(resolve => setTimeout(resolve, 1000 * (i + 1)))
     }
   }

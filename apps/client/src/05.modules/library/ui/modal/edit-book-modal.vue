@@ -20,6 +20,7 @@ type PublishStatus = NonNullable<Book['publicStatus']>
 
 interface Props {
   book: Book | null
+  saving?: boolean
 }
 
 const props = defineProps<Props>()
@@ -83,7 +84,7 @@ async function updatePublishStatus(next: PublishStatus) {
   const bookId = editingBook.value.id
   const previous = editingBook.value.publicStatus ?? 'private'
 
-  if (bookId === undefined || bookId === null || next === previous)
+  if (props.saving || isPublishLoading.value || bookId === undefined || bookId === null || next === previous)
     return
 
   if (networkStore.effectiveOffline) {
@@ -118,12 +119,13 @@ function onPublishCancel() {
 
 <template>
   <KitDialog
-    v-model:visible="visible"
+    :visible="visible"
     :title="t('library.editBook')"
     icon="mdi:file-document-edit-outline"
     :max-width="640"
+    @update:visible="value => { if (!saving) visible = value }"
   >
-    <div class="edit-book-form">
+    <div class="edit-book-form" :inert="saving" :aria-busy="saving">
       <div class="book-identity">
         <button
           type="button"
@@ -252,16 +254,21 @@ function onPublishCancel() {
         variant="text"
         class="mr-auto"
         color="error"
-        :disabled="isPublishLoading"
+        :disabled="saving || isPublishLoading"
         @click="handleDelete"
       >
         {{ t('dictionary.deleteItem') }}
       </KitBtn>
       <div class="spacer" />
-      <KitBtn variant="tonal" @click="visible = false">
+      <KitBtn variant="tonal" :disabled="saving" @click="visible = false">
         {{ t('dictionary.cancel') }}
       </KitBtn>
-      <KitBtn color="primary" :disabled="isReadOnly" @click="handleSave">
+      <KitBtn
+        color="primary"
+        :loading="saving"
+        :disabled="isReadOnly || isPublishLoading"
+        @click="handleSave"
+      >
         {{ t('dictionary.save') }}
       </KitBtn>
     </template>

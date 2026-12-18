@@ -7,7 +7,7 @@ import { createI18n } from 'vue-i18n'
 import en from '~/01.shared/locales/en.json'
 import ru from '~/01.shared/locales/ru.json'
 import { useAppUpdateStore } from '~/01.shared/store/app-update.store'
-import KitAppUpdatePrompt from './kit-app-update-prompt.vue'
+import KitAppUpdatePrompt from './app-update-prompt.vue'
 
 let pinia: Pinia
 

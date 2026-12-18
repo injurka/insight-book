@@ -7,6 +7,7 @@ import { useToast } from '~/01.shared/composables/use-toast'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { BOOK_TAGS } from '~/01.shared/constants/tags'
 import { useAuthStore } from '~/01.shared/store/auth.store'
+import { useNetworkStore } from '~/01.shared/store/network.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
@@ -22,12 +23,14 @@ import LibrarySkeletonGrid from './partials/library-skeleton-grid.vue'
 
 const store = useLibraryStore()
 const authStore = useAuthStore()
+const networkStore = useNetworkStore()
 const settingsStore = useGlobalSettingsStore()
 const router = useRouter()
 const toast = useToast()
 const { t } = useI18n()
 const {
   searchQuery,
+  publicTagFilter,
   selectedLang,
   currentView,
   activeFolder,
@@ -39,14 +42,15 @@ const {
 const EditBookModal = lazyComponent(() => import('./modal/edit-book-modal.vue'))
 const UploadBookModal = lazyComponent(() => import('./modal/upload-book-modal.vue'))
 const editModalOpen = ref(false)
+const saving = ref(false)
 const selectedBookToEdit = ref<Book | null>(null)
 const isDeletePromptOpen = ref(false)
 const deleteTarget = ref<{ id: number, hide: boolean } | null>(null)
 const isMobileMenuOpen = ref(false)
 const isUploadModalOpen = ref(false)
-const publicTagFilter = ref('all')
 // --- Поллинг статуса обработки книг ---
-let pollInterval: ReturnType<typeof setInterval> | null = null
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+const searching = ref(false)
 let initialAuthResolved = false
 
 const tagOptions = computed(() => {
@@ -64,7 +68,6 @@ const isInitialLoading = computed(() => {
   return (isAuthBootstrapLoading.value || !store.isInitialized || store.isLoading)
     && (!store.books.length && !store.publicBooks.length)
 })
-
 const menuItems = computed(() => {
   const items = []
 
@@ -84,36 +87,79 @@ const menuItems = computed(() => {
 
   return items
 })
+const filtered = computed(() => !!searchQuery.value.trim() || selectedLang.value !== 'all'
+  || (currentView.value === 'public-catalog' && publicTagFilter.value !== 'all'))
 
-watch([searchQuery, selectedLang, publicTagFilter], () => {
-  if (currentView.value === 'public-catalog')
-    loadPublic(1)
-})
-watch(currentView, (val) => {
-  activeFolder.value = null
+watch([currentView, searchQuery, selectedLang, publicTagFilter], ([view, search], [oldView, oldSearch]) => {
+  clearTimeout(searchTimer)
+  searching.value = false
 
-  if (val === 'public-catalog' && store.publicBooks.length === 0)
+  if (view !== 'public-catalog')
+    return
+
+  if (oldView === view && search !== oldSearch && search.trim()) {
+    searching.value = true
+    searchTimer = setTimeout(() => {
+      searching.value = false
+      loadPublic(1)
+    }, 300)
+  }
+  else {
     loadPublic(1)
+  }
 })
-watch(() => store.books, () => {
-  setupPolling()
-}, { deep: true })
+watch(() => store.books.some(book => book.processStatus === 'processing'), (processing, _, cleanup) => {
+  if (!processing)
+    return
+
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout>
+  async function poll() {
+    try {
+      await store.fetchBooks()
+    }
+    finally {
+      if (!stopped)
+        timer = setTimeout(poll, 3000)
+    }
+  }
+  timer = setTimeout(poll, 3000)
+  cleanup(() => {
+    stopped = true
+    clearTimeout(timer)
+  })
+}, { immediate: true })
 watch(() => authStore.isAuthRefreshing, (isRefreshing) => {
   if (!isRefreshing)
     resolveInitialView()
 }, { immediate: true })
 
-function loadPublic(page: number, append = false) {
+function resetFilters() {
+  searchQuery.value = ''
+  selectedLang.value = 'all'
+  publicTagFilter.value = 'all'
+}
+function openUpload() {
+  if (networkStore.effectiveOffline) {
+    toast.warn(t('network.needOnline'))
+
+    return
+  }
+
+  isUploadModalOpen.value = true
+}
+function loadPublic(page: number, append = false, reuse = false) {
   store.fetchPublicBooks(
     page,
     publicTagFilter.value === 'all' ? undefined : publicTagFilter.value,
-    searchQuery.value,
+    searchQuery.value.trim() || undefined,
     selectedLang.value === 'all' ? undefined : selectedLang.value,
     append,
+    reuse,
   )
 }
 function loadMorePublic() {
-  if (store.publicHasMore)
+  if (!searching.value && store.publicHasMore)
     loadPublic(store.publicPage + 1, true)
 }
 function openBookInfo(book: Book) {
@@ -137,6 +183,11 @@ function openDeletePrompt(id: number, hide = false) {
   isDeletePromptOpen.value = true
 }
 async function handleSaveEdit({ bookData, coverFile }: { bookData: Partial<Book>, coverFile: File | null }) {
+  if (saving.value || store.isDeletingBook)
+    return
+
+  saving.value = true
+
   try {
     if (coverFile) {
       await store.updateBookCover(bookData.id!, coverFile)
@@ -148,7 +199,11 @@ async function handleSaveEdit({ bookData, coverFile }: { bookData: Partial<Book>
     toast.success(t('library.bookUpdated'))
   }
   catch (e) {
-    toast.error(e instanceof Error ? e.message : t('library.updateError'))
+    if (!(e instanceof Error && 'status' in e && e.status))
+      toast.error(t('library.updateError'))
+  }
+  finally {
+    saving.value = false
   }
 }
 async function handleDeleteBook() {
@@ -172,39 +227,16 @@ async function handleDeleteBook() {
       toast.error(t('library.deleteError'))
   }
 }
-function setupPolling() {
-  if (pollInterval)
-    clearInterval(pollInterval)
-
-  if (store.books.some(b => b.processStatus === 'processing')) {
-    pollInterval = setInterval(async () => {
-      await store.fetchBooks()
-
-      if (!store.books.some(b => b.processStatus === 'processing')) {
-        clearInterval(pollInterval!)
-        pollInterval = null
-      }
-    }, 3000)
-  }
-}
 function resolveInitialView() {
   if (initialAuthResolved || authStore.isAuthRefreshing)
     return
 
   initialAuthResolved = true
 
-  if (!authStore.user && !authStore.isSingleMode) {
-    if (currentView.value !== 'public-catalog')
-      currentView.value = 'public-catalog'
-    else if (store.publicBooks.length === 0)
-      loadPublic(1)
-  }
-  else {
-    if (currentView.value === 'public-catalog' && store.publicBooks.length === 0)
-      loadPublic(1)
-
-    setupPolling()
-  }
+  if (!authStore.user && !authStore.isSingleMode && currentView.value !== 'public-catalog')
+    currentView.value = 'public-catalog'
+  else if (currentView.value === 'public-catalog')
+    loadPublic(1, false, true)
 }
 
 onMounted(() => {
@@ -214,8 +246,7 @@ onMounted(() => {
   resolveInitialView()
 })
 onUnmounted(() => {
-  if (pollInterval)
-    clearInterval(pollInterval)
+  clearTimeout(searchTimer)
 })
 </script>
 
@@ -242,7 +273,7 @@ onUnmounted(() => {
             :show-tag-filter="currentView === 'public-catalog'"
             :show-menu-btn="menuItems.length > 1"
             @open-menu="isMobileMenuOpen = true"
-            @open-upload-modal="isUploadModalOpen = true"
+            @open-upload-modal="openUpload"
           />
 
           <LibrarySkeletonGrid v-if="isInitialLoading" :show-title="true" />
@@ -250,8 +281,12 @@ onUnmounted(() => {
           <LibraryPublicCatalog
             v-else-if="currentView === 'public-catalog'"
             :books="store.publicBooks"
-            :is-loading="store.isPublicLoading"
+            :is-loading="store.isPublicLoading || searching"
+            :failed="store.publicError && !searching"
+            :filtered="filtered"
             :has-more="store.publicHasMore"
+            @reset="resetFilters"
+            @retry="store.publicBooks.length ? loadMorePublic() : loadPublic(1)"
             @load-more="loadMorePublic"
             @open-book="openBookInfo"
             @edit-book="openEditModal"
@@ -273,13 +308,24 @@ onUnmounted(() => {
             <p v-else>
               {{ t('library.emptyStateGuest') }}
             </p>
+            <KitBtn
+              v-if="authStore.user"
+              class="retry-btn"
+              icon="mdi:plus"
+              @click="openUpload"
+            >
+              {{ t('library.addFirstBook') }}
+            </KitBtn>
           </div>
 
           <LibraryPersonalGroups
             v-else
             v-model:active-folder="activeFolder"
             :groups="displayGroups"
+            :filtered="filtered"
             :current-view="currentView"
+            @reset="resetFilters"
+            @show-books="currentView = 'books'"
             @open-book="openBookInfo"
             @edit-book="openEditModal"
           />
@@ -289,6 +335,7 @@ onUnmounted(() => {
       <EditBookModal
         v-model:visible="editModalOpen"
         :book="selectedBookToEdit"
+        :saving="saving"
         @save="handleSaveEdit"
         @delete="openDeletePrompt"
       />

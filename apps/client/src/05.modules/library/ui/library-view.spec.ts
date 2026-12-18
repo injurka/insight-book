@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
     isLoading: false,
     isDeletingBook: false,
     deleteBook: vi.fn(),
+    updateBookInfo: vi.fn(),
+    fetchPublicBooks: vi.fn(),
   },
   success: vi.fn(),
   error: vi.fn(),
@@ -21,12 +23,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => ({ user: { id: 1 }, isSingleMode: false, isAuthRefreshing: false }) }))
+vi.mock('~/01.shared/store/network.store', () => ({ useNetworkStore: () => ({ effectiveOffline: false }) }))
 vi.mock('~/01.shared/store/settings.store', () => ({ useGlobalSettingsStore: () => ({ appLanguage: 'ru' }) }))
 vi.mock('~/01.shared/composables/use-toast', () => ({ useToast: () => ({ success: mocks.success, error: mocks.error }) }))
 vi.mock('../store/library.store', () => ({ useLibraryStore: () => reactive(mocks.store) }))
 vi.mock('../composables/use-library-display', () => ({
   useLibraryDisplay: () => ({
     searchQuery: ref(''),
+    publicTagFilter: ref('all'),
     selectedLang: ref('all'),
     currentView: ref('books'),
     activeFolder: ref(null),
@@ -36,10 +40,10 @@ vi.mock('../composables/use-library-display', () => ({
 }))
 vi.mock('~/01.shared/lib/lazy-component', () => ({ lazyComponent: () => ({ props: ['visible', 'book'], emits: ['delete'], template: '<div />' }) }))
 vi.mock('~/07.views/book.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('./library-header.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('./library-header.vue', () => ({ default: { name: 'LibraryHeader', emits: ['update:search'], template: '<div />' } }))
 vi.mock('./partials/library-personal-groups.vue', () => ({ default: { name: 'LibraryPersonalGroups', emits: ['editBook'], template: '<div />' } }))
 vi.mock('./partials/library-public-catalog.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('./partials/library-sidebar.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('./partials/library-sidebar.vue', () => ({ default: { name: 'LibrarySidebar', emits: ['select'], template: '<div />' } }))
 
 function renderView() {
   return shallowMount(LibraryView, { global: { stubs: { RouterLink: true } } })
@@ -105,4 +109,51 @@ describe('library delete confirmation', () => {
     expect(mocks.error).toHaveBeenCalledWith('library.deleteError')
     wrapper.unmount()
   })
+})
+
+it('blocks duplicate saves and permits retry after failure', async () => {
+  mocks.store.updateBookInfo.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined)
+  const wrapper = renderView()
+  const editor = wrapper.findComponent({ name: 'EditBookModal' })
+  const save = () => editor.vm.$emit('save', { bookData: { id: 42 }, coverFile: null })
+  save()
+  save()
+  await flushPromises()
+  expect(mocks.store.updateBookInfo).toHaveBeenCalledTimes(1)
+  expect(mocks.error).toHaveBeenCalledWith('library.updateError')
+  save()
+  await flushPromises()
+  expect(mocks.success).toHaveBeenCalledWith('library.bookUpdated')
+  wrapper.unmount()
+})
+
+it('debounces catalog search and refreshes the active query when returning', async () => {
+  vi.useFakeTimers()
+  const wrapper = renderView()
+
+  try {
+    const sidebar = wrapper.findComponent({ name: 'LibrarySidebar' })
+    const header = wrapper.findComponent({ name: 'LibraryHeader' })
+    sidebar.vm.$emit('select', 'public-catalog')
+    await vi.advanceTimersByTimeAsync(1)
+    header.vm.$emit('update:search', 'bo')
+    await vi.advanceTimersByTimeAsync(150)
+    header.vm.$emit('update:search', 'book')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(mocks.store.fetchPublicBooks).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(101)
+    expect(mocks.store.fetchPublicBooks).toHaveBeenCalledTimes(2)
+    sidebar.vm.$emit('select', 'books')
+    await vi.advanceTimersByTimeAsync(1)
+    header.vm.$emit('update:search', 'other')
+    await vi.advanceTimersByTimeAsync(301)
+    sidebar.vm.$emit('select', 'public-catalog')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mocks.store.fetchPublicBooks).toHaveBeenCalledTimes(3)
+    expect(mocks.store.fetchPublicBooks.mock.calls[2]?.[2]).toBe('other')
+  }
+  finally {
+    wrapper.unmount()
+    vi.useRealTimers()
+  }
 })

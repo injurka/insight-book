@@ -151,6 +151,10 @@ describe('book repository', () => {
 
     apiMocks.list.mockRejectedValueOnce(networkError)
     offlineMocks.getBooksList.mockResolvedValueOnce([])
+    await expect(repo.list()).resolves.toEqual([])
+
+    apiMocks.list.mockRejectedValueOnce(networkError)
+    offlineMocks.getBooksList.mockResolvedValueOnce(null)
     await expect(repo.list()).rejects.toBe(networkError)
   })
 

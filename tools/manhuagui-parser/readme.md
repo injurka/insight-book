@@ -10,7 +10,10 @@
 
 ### Использование
 
+Парсер устанавливается отдельно от основного приложения, чтобы Chromium и его зависимости не попадали в сборки клиента и сервера. Для установки из корня проекта выполните первую команду один раз и повторяйте её после изменений в lock-файле.
+
 ```bash
+bun --cwd ./tools/manhuagui-parser install --frozen-lockfile
 bun --cwd ./tools/manhuagui-parser run start
 # или сразу с указанием URL
 bun --cwd ./tools/manhuagui-parser run start https://www.manhuagui.com/comic/19430/

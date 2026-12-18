@@ -1,11 +1,13 @@
 import type { SQL } from 'drizzle-orm'
 import type { DatabaseExecutor } from '../db'
 import type { IBookRepository } from './interfaces'
-import { and, desc, eq, exists, inArray, isNotNull, like, or, sql } from 'drizzle-orm'
+import { normalizeBookSearch } from '@injurka/insight-book-language-utils'
+import { and, desc, eq, exists, getTableColumns, inArray, isNotNull, like, or, sql } from 'drizzle-orm'
 import { compressData, decompressData } from '~/utils/compression'
 import { isOldFormatAnalysis } from '~/utils/helpers'
 import { logger } from '~/utils/logger'
 import { db } from '../db'
+import { bookSearchFields } from '../db/book-search'
 import * as schema from '../db/schema'
 
 export class BookRepository implements IBookRepository {
@@ -16,8 +18,10 @@ export class BookRepository implements IBookRepository {
       conditions.push(like(schema.bookStats.tags, `%${tag}%`))
     }
 
-    if (search) {
-      conditions.push(like(schema.books.title, `%${search}%`))
+    const term = normalizeBookSearch(search)
+
+    if (term) {
+      conditions.push(or(sql`instr(coalesce(${schema.books.searchTitle}, lower(${schema.books.title})), ${term}) > 0`, sql`instr(coalesce(${schema.books.searchAuthor}, lower(${schema.books.author})), ${term}) > 0`))
     }
 
     if (language) {
@@ -27,10 +31,19 @@ export class BookRepository implements IBookRepository {
     return conditions
   }
 
+  async getPublicLanguages() {
+    const rows = await db.selectDistinct({ language: schema.books.language })
+      .from(schema.books)
+      .where(eq(schema.books.isPublic, true))
+      .orderBy(schema.books.language)
+
+    return rows.map(row => row.language).filter(language => !!language)
+  }
+
   async getPublicBooksBaseQuery(page: number, limit: number, conditions: (SQL | undefined)[]) {
     // Не тащим тяжёлые toc, posDistribution и topWords в ответ каталога — они нужны только в /api/books/:id/info
-    const { toc: _toc, ...bookColumns } = schema.books
-    const { posDistribution: _posDistribution, topWords: _topWords, ...statsColumns } = schema.bookStats
+    const { toc: _toc, searchTitle: _searchTitle, searchAuthor: _searchAuthor, ...bookColumns } = getTableColumns(schema.books)
+    const { posDistribution: _posDistribution, topWords: _topWords, ...statsColumns } = getTableColumns(schema.bookStats)
 
     return db.select({
       book: bookColumns,
@@ -39,7 +52,7 @@ export class BookRepository implements IBookRepository {
       .from(schema.books)
       .leftJoin(schema.bookStats, eq(schema.books.id, schema.bookStats.bookId))
       .where(and(...conditions))
-      .orderBy(desc(schema.books.createdAt))
+      .orderBy(desc(schema.books.createdAt), desc(schema.books.id))
       .limit(limit)
       .offset((page - 1) * limit)
   }
@@ -106,7 +119,7 @@ export class BookRepository implements IBookRepository {
       where: or(eq(schema.books.userId, userId), and(eq(schema.books.isPublic, true), exists(db.select({ one: sql`1` })
         .from(schema.readingProgress)
         .where(and(eq(schema.readingProgress.bookId, schema.books.id), eq(schema.readingProgress.userId, userId)))))),
-      columns: { toc: false },
+      columns: { toc: false, searchTitle: false, searchAuthor: false },
       with: { progresses: { where: eq(schema.readingProgress.userId, userId), limit: 1 } },
       orderBy: [desc(schema.books.updatedAt)],
     })
@@ -124,6 +137,7 @@ export class BookRepository implements IBookRepository {
 
     return db.query.books.findFirst({
       where: condition,
+      columns: { searchTitle: false, searchAuthor: false },
       with: {
         progresses: userId ? { where: eq(schema.readingProgress.userId, userId), limit: 1 } : undefined,
         stats: true,
@@ -213,17 +227,18 @@ export class BookRepository implements IBookRepository {
   }
 
   async updateBook(id: number, data: Partial<typeof schema.books.$inferInsert>) {
-    return db.update(schema.books).set(data).where(eq(schema.books.id, id))
+    return db.update(schema.books).set({ ...data, ...bookSearchFields(data) }).where(eq(schema.books.id, id))
   }
 
   async upsertReadingProgress(bookId: number, userId: number, payload: Partial<typeof schema.readingProgress.$inferInsert>) {
-    const now = new Date().toISOString()
+    // Database defaults apply only on insert. Drizzle skips undefined update
+    // columns, while explicit false and null still clear a favorite or folder.
     const values = {
-      currentPage: payload.currentPage ?? 1,
-      status: payload.status ?? 'reading',
-      isFavorite: payload.isFavorite ?? false,
-      collection: payload.collection ?? null,
-      updatedAt: now,
+      currentPage: payload.currentPage,
+      status: payload.status,
+      isFavorite: payload.isFavorite,
+      collection: payload.collection,
+      updatedAt: new Date().toISOString(),
     }
 
     return db.insert(schema.readingProgress).values({
@@ -256,7 +271,7 @@ export class BookRepository implements IBookRepository {
 
   async createCustomBookWithProgress(data: typeof schema.books.$inferInsert, userId: number) {
     return db.transaction(async (tx) => {
-      const [book] = await tx.insert(schema.books).values(data).returning()
+      const [book] = await tx.insert(schema.books).values({ ...data, ...bookSearchFields({ ...data, author: data.author ?? null }) }).returning()
       await tx.insert(schema.readingProgress).values({
         bookId: book.id,
         userId,

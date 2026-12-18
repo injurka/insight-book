@@ -27,11 +27,14 @@ function handleReconnect() {
 <template>
   <Teleport to="body">
     <Transition name="badge-fade">
-      <div
+      <component
+        :is="isForcedOffline ? 'button' : 'span'"
         v-if="effectiveOffline"
+        :type="isForcedOffline ? 'button' : undefined"
+        :aria-label="t('network.offlineModeActive')"
         class="offline-badge"
         :class="{ 'is-forced': isForcedOffline }"
-        role="status"
+        :role="isForcedOffline ? undefined : 'status'"
         :title="t('network.offlineModeActive')"
         @click="handleBadgeClick"
       >
@@ -39,8 +42,19 @@ function handleReconnect() {
           icon="mdi:wifi-off"
           class="badge-icon"
         />
-      </div>
+      </component>
     </Transition>
+
+    <div v-if="networkStore.unsyncedProgress && !effectiveOffline" class="offline-badge sync-error" role="status">
+      <span>{{ t('network.progressFailed') }}</span>
+      <KitBtn
+        size="sm"
+        :loading="networkStore.isSyncing"
+        @click="networkStore.retryProgress()"
+      >
+        {{ t('network.retryBtn') }}
+      </KitBtn>
+    </div>
 
     <KitDialog
       v-model:visible="isDialogOpen"
@@ -92,6 +106,12 @@ function handleReconnect() {
   color: var(--fg-secondary-color);
   border: 1px solid var(--border-primary-color);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+
+  &.sync-error {
+    max-width: min(420px, calc(100vw - 40px));
+    font-size: 0.9rem;
+    border-radius: 12px;
+  }
 
   &.is-forced {
     padding: 12px;

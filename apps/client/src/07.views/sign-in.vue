@@ -11,6 +11,7 @@ import { ThemesVariant, useChangeTheme } from '~/01.shared/composables/use-chang
 import { useToast } from '~/01.shared/composables/use-toast'
 import { useTracking } from '~/01.shared/composables/use-tracking'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
+import { resumeBook, saveOAuthBook } from '~/01.shared/lib/book-navigation'
 import { isTauri } from '~/01.shared/lib/env'
 import { clearNativeOAuthAttempt, loadNativeOAuthAttempt, OAUTH_ATTEMPT_TTL_MS, oauthErrorKey, saveNativeOAuthAttempt, WEB_OAUTH_ATTEMPT_KEY, WEB_OAUTH_SECRET_KEY, webOAuthAttemptValue } from '~/01.shared/lib/oauth-flow'
 import { hasOAuthSession, isOAuthAborted, OAuthTimeoutError, pollOAuthStatus } from '~/01.shared/lib/poll-oauth-status'
@@ -147,7 +148,7 @@ async function handleSignIn(payload: { username: string, password: string }) {
     await refreshAuthenticatedUser()
 
     trackEvent('login_success')
-    router.push('/')
+    router.replace(resumeBook(router.currentRoute.value.query))
   }
   catch (e) {
     toast.error(e instanceof Error ? e.message : t('signIn.errorAuth'))
@@ -184,7 +185,7 @@ async function handleRegister(payload: { email: string, code: string, password: 
     await repos.auth.register({ email: payload.email, code: payload.code, password: payload.password })
     await refreshAuthenticatedUser()
     trackEvent('register_success')
-    router.push('/')
+    router.replace(resumeBook(router.currentRoute.value.query))
   }
   catch (e: unknown) {
     toast.error(e instanceof Error ? e.message : String(e))
@@ -216,6 +217,7 @@ async function loginYandex() {
 
     sessionStorage.setItem(WEB_OAUTH_ATTEMPT_KEY, webOAuthAttemptValue(sessionId, identity))
     sessionStorage.setItem(WEB_OAUTH_SECRET_KEY, pollSecret)
+    saveOAuthBook(router.currentRoute.value.query)
     window.location.assign(redirectUrl)
   }
   catch {
@@ -252,7 +254,7 @@ async function finishNativeOAuth(attempt: NativeOAuthAttempt, url?: string) {
 
     await refreshAuthenticatedUser()
     trackEvent('login_success')
-    await router.push('/')
+    await router.replace(resumeBook(router.currentRoute.value.query))
   }
   catch (error) {
     if (!isOAuthAborted(controller.signal, error)) {

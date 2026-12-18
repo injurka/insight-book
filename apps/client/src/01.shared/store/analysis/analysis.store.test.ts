@@ -57,6 +57,35 @@ describe('analysisStore page queue', () => {
     mocks.analysisRepo.checkCache.mockResolvedValue({ results: [] })
   })
 
+  it('reads the page in one batch and ignores a late result after cancellation', async () => {
+    const store = useAnalysisStore()
+    const options = { sentences: true, words: false, ttsSentences: false, ttsWords: false }
+    const hits = new Map([
+      ['First sentence.', { translation: 'Первое.' }],
+      ['Second sentence.', { translation: 'Второе.' }],
+    ])
+    let resolveCache!: (value: typeof hits) => void
+    mocks.analysisRepo.getLocalAnalyses.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveCache = resolve
+    }))
+
+    await store.analyzeWholePage(options)
+    expect(mocks.analysisRepo.getLocalAnalyses).toHaveBeenCalledExactlyOnceWith([...hits.keys()], 'en')
+    store.cancelPageAnalysis()
+    resolveCache(hits)
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(store.analysisHistory).toHaveLength(0)
+    expect(store.queueDone).toBe(0)
+    expect(store.isQueueProcessing).toBe(false)
+    mocks.analysisRepo.getLocalAnalyses.mockResolvedValueOnce(hits)
+    await store.analyzeWholePage(options)
+    await vi.waitFor(() => expect(store.isQueueProcessing).toBe(false))
+    expect(store.analysisHistory).toHaveLength(2)
+    expect(store.pageAnalysisSentencesCurrent).toBe(2)
+    expect(mocks.analysisRepo.checkCache).not.toHaveBeenCalled()
+  })
+
   it('finishes page analysis when an LLM batch fails', async () => {
     mocks.analysisRepo.analyzeBatch.mockRejectedValue(new Error('LLM unavailable'))
     const store = useAnalysisStore()

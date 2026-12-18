@@ -1,16 +1,17 @@
-import { intro, outro, text, select, multiselect, spinner, isCancel, cancel, log } from '@clack/prompts'
-import pc from 'picocolors'
-import process from 'node:process'
-import path from 'node:path'
-import { mkdirSync, readFileSync, existsSync } from 'node:fs'
-
-import { launchBrowser } from './core/browser'
-import { getMangaInfo, downloadChapter } from './core/parser'
-import { packToCbz } from './core/zipper'
-import { downloadImageNode } from './core/downloader'
-import { writeComicInfo, BookmarkInfo } from './core/metadata'
-import { parseMangaConfig } from './utils/config'
+import type { BookmarkInfo } from './core/metadata'
 import type { MangaConfig } from './types'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
+
+import { cancel, intro, isCancel, log, multiselect, outro, select, spinner, text } from '@clack/prompts'
+import pc from 'picocolors'
+import { launchBrowser } from './core/browser'
+import { downloadImageNode } from './core/downloader'
+import { writeComicInfo } from './core/metadata'
+import { downloadChapter, getMangaInfo } from './core/parser'
+import { packToCbz } from './core/zipper'
+import { parseMangaConfig } from './utils/config'
 
 const DOWNLOADS_DIR = path.resolve(process.cwd(), 'downloads')
 
@@ -23,7 +24,7 @@ function getTimestamp(): string {
 async function main() {
   intro(pc.bgCyan(pc.black(' 📖 Manhuagui Parser ')))
 
-  let targetArg = process.argv[2]
+  const targetArg = process.argv[2]
   let targetUrl: string | undefined
   let autoConfig: MangaConfig | undefined
 
@@ -37,11 +38,13 @@ async function main() {
       const content = readFileSync(fullPath, 'utf-8')
       autoConfig = parseMangaConfig(content)
       targetUrl = autoConfig.url
-    } catch (err: any) {
+    }
+    catch (err: any) {
       cancel(`❌ Ошибка чтения конфига: ${err.message}`)
       process.exit(1)
     }
-  } else {
+  }
+  else {
     targetUrl = targetArg
   }
 
@@ -52,9 +55,11 @@ async function main() {
         : 'Введите URL манги (или путь к .json конфигу):',
       placeholder: 'https://www.manhuagui.com/comic/19430/',
       validate(value) {
-        if (!value!.trim()) return 'Обязательное поле'
-        if (!value!.includes('manhuagui.com')) return 'Пожалуйста, введите корректный URL manhuagui.com'
-      }
+        if (!value!.trim())
+          return 'Обязательное поле'
+        if (!value!.includes('manhuagui.com'))
+          return 'Пожалуйста, введите корректный URL manhuagui.com'
+      },
     })
 
     if (isCancel(urlPrompt)) {
@@ -87,12 +92,13 @@ async function main() {
     if (autoConfig && autoConfig.groups && autoConfig.groups.length > 0) {
       const filters = autoConfig.groups
       selectedGroups = mangaInfo.groups.filter(g =>
-        filters.some(filter => g.name.toLowerCase().includes(filter.toLowerCase()))
+        filters.some(filter => g.name.toLowerCase().includes(filter.toLowerCase())),
       )
 
       if (selectedGroups.length === 0) {
         log.warn('⚠️ Заданные в конфиге группы не найдены на странице. Выберите их вручную.')
-      } else {
+      }
+      else {
         log.info(`⚙️ Автоматически выбрано групп: ${pc.cyan(selectedGroups.map(g => g.name).join(', '))}`)
       }
     }
@@ -101,7 +107,7 @@ async function main() {
     if (selectedGroups.length === 0) {
       const groupOptions = mangaInfo.groups.map((g, idx) => ({
         value: idx,
-        label: `${g.name} (${g.chapters.length} глав)`
+        label: `${g.name} (${g.chapters.length} глав)`,
       }))
 
       const selectedIndices = await multiselect({
@@ -120,20 +126,21 @@ async function main() {
 
     const chaptersToDownload = selectedGroups.flatMap(g => g.chapters).filter(c => c.pages > 0)
 
-    let batches: { title: string; chapters: typeof chaptersToDownload }[] = []
+    const batches: { title: string, chapters: typeof chaptersToDownload }[] = []
     let finalSeriesName = mangaInfo.title
     let mode: string
 
     if (autoConfig) {
       mode = 'split'
       log.info('⚙️ Используется предзагруженный JSON-конфиг для разбивки на тома.')
-    } else {
+    }
+    else {
       const modePrompt = await select({
         message: 'Как скачивать выбранные главы?',
         options: [
           { value: 'single', label: 'Одной пачкой (обычный режим)' },
-          { value: 'split', label: 'Разбить на тома/арки по строгому JSON-конфигу' }
-        ]
+          { value: 'split', label: 'Разбить на тома/арки по строгому JSON-конфигу' },
+        ],
       })
       if (isCancel(modePrompt)) {
         cancel('Отменено.')
@@ -149,11 +156,12 @@ async function main() {
           message: 'Укажите путь к JSON-файлу конфига (например, config.json):',
           placeholder: './config.json',
           validate(val) {
-            if (!val!.trim()) return 'Путь не может быть пустым'
+            if (!val!.trim())
+              return 'Путь не может быть пустым'
             if (!existsSync(path.resolve(process.cwd(), val!.trim()))) {
               return 'Файл не найден'
             }
-          }
+          },
         })
 
         if (isCancel(configPath)) {
@@ -166,7 +174,8 @@ async function main() {
 
         try {
           config = parseMangaConfig(content)
-        } catch (err: any) {
+        }
+        catch (err: any) {
           cancel(`❌ Ошибка чтения конфига: ${err.message}`)
           return
         }
@@ -191,9 +200,10 @@ async function main() {
         if (volChapters.length > 0) {
           batches.push({
             title: vol.title,
-            chapters: volChapters
+            chapters: volChapters,
           })
-        } else {
+        }
+        else {
           log.warn(`⚠️ Том "${vol.title}" пропущен (главы ${vol.start}-${vol.end} вне диапазона выбранных групп)`)
         }
       }
@@ -202,14 +212,17 @@ async function main() {
         cancel('❌ Ни один том не содержит валидных глав для скачивания из выбранных групп.')
         return
       }
-    } else {
+    }
+    else {
       const rangePrompt = await text({
         message: `Выбрано ${chaptersToDownload.length} глав. Введите диапазон (например: 1-10, 5) или оставьте пустым для скачивания всех:`,
         placeholder: `1-${chaptersToDownload.length}`,
         validate(value) {
-          if (!value!.trim()) return
+          if (!value!.trim())
+            return
           const match = value!.match(/^(\d+)(?:\s*-\s*(\d+))?$/)
-          if (!match) return 'Введите в формате "Начало-Конец" (например: 1-5) или просто одно число'
+          if (!match)
+            return 'Введите в формате "Начало-Конец" (например: 1-5) или просто одно число'
 
           const start = parseInt(match[1], 10)
           const end = match[2] ? parseInt(match[2], 10) : start
@@ -217,7 +230,7 @@ async function main() {
           if (start < 1 || start > chaptersToDownload.length || end < 1 || end > chaptersToDownload.length || start > end) {
             return `Допустимый диапазон: от 1 до ${chaptersToDownload.length}`
           }
-        }
+        },
       })
 
       if (isCancel(rangePrompt)) {
@@ -235,7 +248,7 @@ async function main() {
 
       batches.push({
         title: getTimestamp(),
-        chapters: finalChapters
+        chapters: finalChapters,
       })
     }
 
@@ -243,8 +256,8 @@ async function main() {
       message: 'Выберите формат вывода:',
       options: [
         { value: 'cbz', label: 'CBZ архив', hint: 'удобно для Insight Book' },
-        { value: 'folder', label: 'Обычная папка с изображениями' }
-      ]
+        { value: 'folder', label: 'Обычная папка с изображениями' },
+      ],
     })
 
     if (isCancel(format)) {
@@ -253,13 +266,13 @@ async function main() {
     }
 
     const isCbz = format === 'cbz'
-    const safeTitle = finalSeriesName.replace(/[^\wА-Яа-я0-9 \-]/gi, '_')
+    const safeTitle = finalSeriesName.replace(/[^\w\p{Script=Cyrillic} -]/gu, '_')
     const baseMangaDir = path.join(DOWNLOADS_DIR, safeTitle)
 
     log.info(`🚀 Всего будет скачано частей/томов: ${batches.length}`)
 
     for (const [batchIdx, batch] of batches.entries()) {
-      const batchTitleSafe = batch.title.replace(/[^\wА-Яа-я0-9 \-]/gi, '_')
+      const batchTitleSafe = batch.title.replace(/[^\w\p{Script=Cyrillic} -]/gu, '_')
       const mangaDir = path.join(baseMangaDir, batchTitleSafe)
 
       mkdirSync(mangaDir, { recursive: true })
@@ -275,14 +288,15 @@ async function main() {
         try {
           await downloadImageNode(fullCoverUrl, path.join(mangaDir, '000_cover'), targetUrl)
           globalPageCounter++
-        } catch (err) {
+        }
+        catch {
           log.warn(`Не удалось скачать обложку для ${batch.title}`)
         }
       }
 
       for (const [idx, chapter] of batch.chapters.entries()) {
         const folderPrefix = String(idx + 1).padStart(3, '0')
-        const safeChapterTitle = chapter.title.replace(/[^\wА-Яа-я0-9 \-]/gi, '_')
+        const safeChapterTitle = chapter.title.replace(/[^\w\p{Script=Cyrillic} -]/gu, '_')
         const chapterDirName = `${folderPrefix}_${safeChapterTitle}`
         const chapterDir = path.join(mangaDir, chapterDirName)
 
@@ -290,7 +304,7 @@ async function main() {
 
         bookmarks.push({
           pageIndex: globalPageCounter,
-          title: chapter.title
+          title: chapter.title,
         })
 
         s.start(`[${idx + 1}/${batch.chapters.length}] Скачивается: ${chapter.title} (0/${chapter.pages} стр.)`)
@@ -301,7 +315,8 @@ async function main() {
           })
           globalPageCounter += downloadedPages
           s.stop(`✅ [${idx + 1}/${batch.chapters.length}] Глава "${chapter.title}" скачана.`)
-        } catch (err: any) {
+        }
+        catch (err: any) {
           s.stop(`❌ Ошибка в главе "${chapter.title}": ${err.message}`)
           log.warn(`Глава ${chapter.title} была пропущена из-за ошибки.`)
         }
@@ -314,16 +329,19 @@ async function main() {
         s.start(`Упаковка ${batch.title} в CBZ архив...`)
         const cbzPath = packToCbz(mangaDir, baseMangaDir, batchTitleSafe)
         s.stop(`📦 Архив сохранен: ${cbzPath}`)
-      } else {
+      }
+      else {
         log.success(`📁 Манга сохранена в папку: ${mangaDir}`)
       }
     }
 
     outro(pc.green('🎉 Работа успешно завершена!'))
-  } catch (error: any) {
+  }
+  catch (error: any) {
     s.stop('❌ Произошла ошибка')
     cancel(error.message || String(error))
-  } finally {
+  }
+  finally {
     await browser.close()
   }
 }

@@ -19,6 +19,7 @@ vi.mock('@tauri-apps/plugin-http', () => ({
 
 vi.mock('~/01.shared/lib/env', () => ({
   API_URL: 'https://api.example.test',
+  getApiEndpointUrl: (path: string) => new URL(path, window.location.origin).href,
   get isTauri() {
     return transportMocks.isTauri
   },
@@ -195,6 +196,15 @@ describe('api service', () => {
       .toMatchObject({ status: 409 })
 
     errorSpy.mockRestore()
+  })
+
+  it('uses the session transport and an absolute API URL for private manga pages', async () => {
+    const { api } = await import('./api.service')
+    transportMocks.rawFetch.mockResolvedValueOnce(new Response('protected image'))
+    const path = '/api/books/37/pages/1.png'
+    const image = await api.books.fetchImageBlob(path)
+    expect(await image.text()).toBe('protected image')
+    expect(String(transportMocks.rawFetch.mock.calls[0][0])).toBe(new URL(path, window.location.origin).href)
   })
 
   it('fetches image blobs without Authorization via browser fetch or Tauri fetch', async () => {

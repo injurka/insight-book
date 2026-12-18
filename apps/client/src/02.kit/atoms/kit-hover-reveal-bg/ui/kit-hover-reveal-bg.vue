@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useMouse } from '@vueuse/core'
-import { computed, ref, watch } from 'vue'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { computed, inject, ref, watch } from 'vue'
+import { hoverRevealEnabled } from './settings'
 
 interface Props {
   text?: string
@@ -69,9 +69,9 @@ const props = withDefaults(defineProps<Props>(), {
   ].join(' ✨ '),
 })
 
-const settingsStore = useGlobalSettingsStore()
 const { x: mouseX, y: mouseY } = useMouse({ type: 'client' })
 
+const enabled = inject(hoverRevealEnabled, ref(true))
 // 1. Создаем ссылку на корневой элемент
 const bgRef = ref<HTMLElement | null>(null)
 
@@ -94,8 +94,9 @@ watch([mouseX, mouseY], ([x, y]) => {
 <template>
   <!-- 4. Вешаем ref и привязываем только статичные стили -->
   <div
-    v-if="settingsStore.enableHoverRevealBg"
+    v-if="enabled"
     ref="bgRef"
+    aria-hidden="true"
     class="hover-reveal-bg"
     :style="staticBgStyle"
   >

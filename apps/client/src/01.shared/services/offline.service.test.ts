@@ -234,6 +234,25 @@ describe('books, media, analysis, cache stats, and LRU eviction', () => {
     expect(await (await offlineService.getCover(8))?.text()).toBe('jpg-data')
   })
 
+  it('looks up visible covers with one bulk read and isolates account data', async () => {
+    await offlineService.saveCover(7, new Blob(['seven']))
+    await offlineService.saveCover(9, new Blob(['nine']))
+    const bulk = vi.spyOn(offlineDb.mediaBlobs, 'bulkGet')
+
+    try {
+      const covers = await offlineService.getCovers([7, 8, 9])
+      expect(bulk).toHaveBeenCalledOnce()
+      expect(await covers.get(7)?.text()).toBe('seven')
+      expect(covers.has(8)).toBe(false)
+      expect(await covers.get(9)?.text()).toBe('nine')
+      localStorage.setItem('insight_uid', '2')
+      expect((await offlineService.getCovers([7, 8, 9])).size).toBe(0)
+    }
+    finally {
+      bulk.mockRestore()
+    }
+  })
+
   it('uses L1 RAM cache and L2 Dexie for LLM analysis and clears L1 on clearMemoryCache()', async () => {
     localStorage.clear()
     localStorage.setItem('insight_auth_mode', 'single')
