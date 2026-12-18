@@ -3,6 +3,7 @@ import type { TagKey } from '~/01.shared/constants/tags'
 import { Icon } from '@iconify/vue'
 import { computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { formatDifficultyLabel } from '~/01.shared/constants/difficulties'
 import { BOOK_TAGS } from '~/01.shared/constants/tags'
 import { useAuthStore } from '~/01.shared/store/auth.store'
 import { useCacheStore } from '~/01.shared/store/cache.store'
@@ -136,7 +137,7 @@ onMounted(() => {
           <div class="stat-item">
             <span class="stat-label">{{ t('bookStats.difficulty') }}</span>
             <span class="stat-value difficulty-badge" :class="difficultyLevelClass">
-              {{ libraryStore.currentBookInfo.stats.difficulty || '?' }}
+              {{ formatDifficultyLabel(libraryStore.currentBookInfo.stats.difficulty, libraryStore.currentBookInfo.language) || '?' }}
             </span>
           </div>
           <template v-if="libraryStore.currentBookInfo.type !== 'manga'">

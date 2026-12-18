@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BookDeckWord } from '~/01.shared/types/schemas/book-deck.schema'
-import { isWordContentComplete, missingWordContentFields } from '@injurka/insight-book-language-utils'
+import { formatDifficultyLabel, isWordContentComplete, missingWordContentFields } from '@injurka/insight-book-language-utils'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
@@ -48,7 +48,7 @@ const forms = computed(() => {
           <p v-if="entry.content?.transcription" class="transcription">
             {{ entry.content.transcription }}
           </p>
-          <span v-if="entry.content?.difficulty" class="difficulty-badge">{{ t('dictionary.difficulty') }}: <strong>{{ entry.content.difficulty }}</strong></span>
+          <span v-if="entry.content?.difficulty" class="difficulty-badge">{{ t('dictionary.difficulty') }}: <strong>{{ formatDifficultyLabel(entry.content.difficulty) }}</strong></span>
         </div>
         <KitSafeHtml v-if="entry.content?.translation" class="translation" :html="entry.content.translation" />
         <p v-else class="translation">

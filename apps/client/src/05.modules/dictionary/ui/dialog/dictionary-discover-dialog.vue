@@ -5,6 +5,7 @@ import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
+import { formatDifficultyLabel } from '~/01.shared/constants/difficulties'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
@@ -369,7 +370,7 @@ onMounted(() => {
                 </p>
                 <div class="card-footer">
                   <div class="footer-stats">
-                    <span>{{ deck.difficulty || t('dictionary.discover.all_levels') }}</span>
+                    <span>{{ deck.difficulty ? formatDifficultyLabel(deck.difficulty, deck.language) : t('dictionary.discover.all_levels') }}</span>
                     <span>{{ t('dictionary.discover.words_count', { count: deck.wordCount }) }}</span>
                   </div>
                   <KitBtn

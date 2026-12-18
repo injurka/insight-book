@@ -108,7 +108,7 @@ ColumnLayout {
                 SrsText {
                     id: difficultyText
                     anchors.centerIn: parent
-                    text: root.card?.difficulty || ""
+                    text: root.card?.difficulty === "HSK 6" ? "HSK 6+" : (root.card?.difficulty || "")
                     color: root.difficultyColor
                     font.pixelSize: Appearance.font.pixelSize.small * 0.78
                 }

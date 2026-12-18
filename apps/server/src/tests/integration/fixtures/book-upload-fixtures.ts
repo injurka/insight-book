@@ -62,24 +62,28 @@ function epub(version: 2 | 3) {
       <manifest>
         <item id="first" href="one/chapter.xhtml" media-type="application/xhtml+xml"/>
         <item id="second" href="two/chapter.xhtml" media-type="application/xhtml+xml"/>
+        <item id="illustration-one" href="illustration-one.xhtml" media-type="application/xhtml+xml"/>
+        <item id="illustration-two" href="illustration-two.xhtml" media-type="application/xhtml+xml"/>
         <item id="image" href="picture.png" media-type="image/png" properties="cover-image"/>
         ${version === 2 ? '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>' : '<item id="nav" href="navigation/nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'}
       </manifest>
-      <spine ${version === 2 ? 'toc="ncx"' : ''}><itemref idref="first"/><itemref idref="second"/></spine>
+      <spine ${version === 2 ? 'toc="ncx"' : ''}><itemref idref="first"/><itemref idref="second"/><itemref idref="illustration-one"/><itemref idref="illustration-two"/></spine>
     </package>`,
     'OPS/one/chapter.xhtml': chapter(`<p>${chineseText.repeat(90)}</p>`),
     'OPS/two/chapter.xhtml': chapter(`<h1 id="second">第二章</h1><p>${chineseText.repeat(90)}</p><h2 id="detail">小节标题</h2><p>小节正文。</p><img src="../picture.png"/>`),
+    'OPS/illustration-one.xhtml': chapter('<div id="first-image"><p><img src="picture.png"/></p></div>'),
+    'OPS/illustration-two.xhtml': chapter('<div id="second-image"><p><img src="picture.png"/></p></div>'),
     'OPS/picture.png': png,
   }
 
   return zip(version === 2
     ? {
         ...entries,
-        'OPS/toc.ncx': `${xml}<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap><navPoint id="second" playOrder="1"><navLabel><text>第二章</text></navLabel><content src="two/chapter.xhtml#second"/><navPoint id="detail" playOrder="2"><navLabel><text>小节标题</text></navLabel><content src="two/chapter.xhtml#detail"/></navPoint></navPoint></navMap></ncx>`,
+        'OPS/toc.ncx': `${xml}<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap><navPoint id="second" playOrder="1"><navLabel><text>第二章</text></navLabel><content src="two/chapter.xhtml#second"/><navPoint id="detail" playOrder="2"><navLabel><text>小节标题</text></navLabel><content src="two/chapter.xhtml#detail"/></navPoint></navPoint><navPoint id="illustration-one" playOrder="3"><navLabel><text>插图一</text></navLabel><content src="illustration-one.xhtml#first-image"/></navPoint><navPoint id="illustration-two" playOrder="4"><navLabel><text>插图二</text></navLabel><content src="illustration-two.xhtml#second-image"/></navPoint></navMap></ncx>`,
       }
     : {
         ...entries,
-        'OPS/navigation/nav.xhtml': `${xml}<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="../two/chapter.xhtml#second">第二章</a><ol><li><a href="../two/chapter.xhtml#detail">小节标题</a></li></ol></li></ol></nav></body></html>`,
+        'OPS/navigation/nav.xhtml': `${xml}<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="../two/chapter.xhtml#second">第二章</a><ol><li><a href="../two/chapter.xhtml#detail">小节标题</a></li></ol></li><li><a href="../illustration-one.xhtml#first-image">插图一</a></li><li><a href="../illustration-two.xhtml#second-image">插图二</a></li></ol></nav></body></html>`,
       })
 }
 

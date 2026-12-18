@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
-import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
+import { DIFFICULTY_SYSTEMS, formatDifficultyLabel } from '~/01.shared/constants/difficulties'
 import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
 
 interface Props {
@@ -27,6 +27,7 @@ interface VocabAchievement {
 interface QuizAchievement {
   type: 'quiz'
   lang: string
+  levelValue: string
   current: string
   testPassed: boolean
   testScore: number
@@ -280,7 +281,7 @@ function buildQuizAchievements(quizProgress: NonNullable<NonNullable<Props['stat
       highestQuizPerLang[quizItem.language] = {
         ...quizItem,
         levelIdx: qLevelIdx,
-        current: quizItem.levelValue,
+        current: formatDifficultyLabel(quizItem.levelValue, quizItem.language),
       }
     }
   }
@@ -291,6 +292,7 @@ function buildQuizAchievements(quizProgress: NonNullable<NonNullable<Props['stat
     achs.push({
       type: 'quiz',
       lang,
+      levelValue: quizItem.levelValue,
       current: quizItem.current,
       testPassed: true,
       testScore: quizItem.bestScore,
@@ -372,7 +374,7 @@ onMounted(async () => {
           :key="`${lvl.lang}-${lvl.type}`"
           class="level-card"
           :class="{ 'is-interactive': lvl.type === 'quiz' }"
-          @click="lvl.type === 'quiz' ? emit('clickLevel', { language: lvl.lang, levelValue: lvl.current }) : undefined"
+          @click="lvl.type === 'quiz' ? emit('clickLevel', { language: lvl.lang, levelValue: lvl.levelValue }) : undefined"
         >
           <div class="level-header">
             <div class="level-main-info">

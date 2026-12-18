@@ -127,7 +127,7 @@ onUnmounted(() => window.removeEventListener('resize', close))
       </div>
       <div v-if="character" class="facts" aria-label="Сведения об иероглифе">
         <span>{{ character.strokeCount }} черт</span>
-        <span v-if="character.hskLevel">HSK {{ character.hskLevel }}</span>
+        <span v-if="character.hskLevel">HSK {{ character.hskLevel >= 6 ? '6+' : character.hskLevel }}</span>
         <span>Уровень {{ character.tier }}</span>
       </div>
     </div>

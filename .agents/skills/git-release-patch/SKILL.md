@@ -1,6 +1,6 @@
 ---
 name: git-release-patch
-description: Применяется, когда пользователь просит выпустить патч-релиз (patch release), обновить патч-версию тега, создать новый git-тег и отправить его в репозиторий.
+description: "Патч-релиз (git-patch-release): новый патч-тег и push."
 ---
 
 # Git Release Patch Workflow

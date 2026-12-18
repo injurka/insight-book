@@ -37,6 +37,11 @@ const categoryFallbackKeys: Record<string, string> = {
 const formattedExplanation = computed(() => {
   return formatMarkdown(props.explanation || '')
 })
+const levelLabel = computed(() => {
+  const raw = (props.rule?.level || props.rule?.hskLevel || '').trim()
+
+  return raw.toLowerCase() === 'hsk6' ? 'HSK 6+' : raw.toUpperCase()
+})
 
 function onPractice() {
   if (props.rule) {
@@ -74,7 +79,7 @@ function categoryLabel(cat?: string) {
             {{ categoryLabel(rule.category) }}
           </span>
           <span class="level-badge">
-            {{ (rule.level || rule.hskLevel || '').toUpperCase() }}
+            {{ levelLabel }}
           </span>
         </div>
 

@@ -313,8 +313,18 @@ export async function processEpub(filePath: string, filename: string, userId: nu
         imageCache,
       )
       const chapterPath = normalizeArchivePath(item.href)
+      const blocks = extractBlocks(root.querySelector('body') || root)
+      // Illustrated EPUBs often use one XHTML spine item per scanned/comic page.
+      // Their blocks have zero text length, so character-based pagination alone
+      // would merge hundreds of images into a single reader page.
+      const imageOnlyChapter = blocks.length > 0
+        && blocks.every(block => block.length === 0)
+        && Boolean(root.querySelector('img, image, svg'))
 
-      for (const block of extractBlocks(root.querySelector('body') || root)) {
+      if (imageOnlyChapter)
+        builder.forcePageBreak()
+
+      for (const block of blocks) {
         const pageNum = builder.getPageNumForNextBlock(block.length)
 
         if (!targets.has(chapterPath))
@@ -325,6 +335,9 @@ export async function processEpub(filePath: string, filename: string, userId: nu
 
         builder.pushBlock(`${block.html}\n`, block.length)
       }
+
+      if (imageOnlyChapter)
+        builder.forcePageBreak()
     }
 
     const pages = builder.finalize()

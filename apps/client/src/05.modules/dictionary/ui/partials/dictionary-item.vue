@@ -3,7 +3,7 @@ import type { UserDictItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
+import { DIFFICULTY_SYSTEMS, formatDifficultyLabel } from '~/01.shared/constants/difficulties'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 
@@ -76,7 +76,7 @@ function getDifficultyClass(lang: string, diffValue: string | null) {
           class="diff-badge"
           :class="getDifficultyClass(item.language, item.difficulty)"
         >
-          {{ item.difficulty }}
+          {{ formatDifficultyLabel(item.difficulty, item.language) }}
         </span>
         <span
           v-if="item.deckIds && item.deckIds.length > 1"

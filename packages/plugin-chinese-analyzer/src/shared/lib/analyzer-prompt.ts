@@ -39,7 +39,7 @@ Return STRICT RAW JSON matching this exact structure (no markdown code fences):
     "pinyin": "Full sentence pinyin with tone marks",
     "translation": "Natural literary translation in ${targetLangName}. If there are multiple sentences, separate each sentence with a newline (\\n).",
     "literalTranslation": "Word-by-word literal gloss showing Chinese structural logic (e.g. 'Я / недавно / по отношению к / китайской традиционной культуре / всё более / испытывать интерес / [смена состояния]'). If there are multiple sentences, separate each sentence with a newline (\\n).",
-    "hskLevel": "HSK 1" | "HSK 2" | "HSK 3" | "HSK 4" | "HSK 5" | "HSK 6",
+    "hskLevel": "HSK 1" | "HSK 2" | "HSK 3" | "HSK 4" | "HSK 5" | "HSK 6+",
     "register": "Разговорный / Нейтральный / Официальный / Книжный",
     "sentenceType": "Grammatical sentence type (e.g. Топик-комментарий, Конструкция с 把, Повествовательное SVO)",
     "structuralFormula": "High-level syntactic formula (e.g. [Субъект] + [Время] + 对 + [Объект] + [Степень] + [Предикат] + 了). If there are multiple sentences, put each sentence's formula on a separate line (\\n)."
@@ -68,7 +68,7 @@ Return STRICT RAW JSON matching this exact structure (no markdown code fences):
       "syntacticRole": "Exact syntactic role in this sentence (e.g. Подлежащее, Обстоятельство времени, Предлог направления, Сказуемое)",
       "meaning": "Meaning in this specific sentence",
       "dictionaryMeaning": "Broader dictionary meanings separated by commas",
-      "hsk": "HSK 1..6",
+      "hsk": "HSK 1" | "HSK 2" | "HSK 3" | "HSK 4" | "HSK 5" | "HSK 6+",
       "grammarNote": "Detailed explanation of how this word operates grammatically here and why it occupies this position",
       "collocations": [
         { "hanzi": "collocation", "pinyin": "pinyin", "translation": "translation" }
@@ -189,6 +189,12 @@ function asString(val: unknown, fallback = ''): string {
   return typeof val === 'string' && val.trim() ? val.trim() : fallback
 }
 
+function normalizeHskLabel(val: unknown, fallback = 'HSK'): string {
+  const str = asString(val, fallback)
+
+  return /^HSK\s*[6-9](?:\s*[-–]\s*[7-9])?\+?$/i.test(str) ? 'HSK 6+' : str
+}
+
 function asArray(val: unknown): unknown[] {
   return Array.isArray(val) ? val : []
 }
@@ -304,7 +310,7 @@ function normalizeToken(raw: unknown, idx: number): LexemeToken {
     syntacticRole: asString(obj.syntacticRole, 'Член предложения'),
     meaning: asString(obj.meaning, ''),
     dictionaryMeaning: asString(obj.dictionaryMeaning, asString(obj.meaning, '')),
-    hsk: asString(obj.hsk, 'HSK'),
+    hsk: normalizeHskLabel(obj.hsk, 'HSK'),
     grammarNote: asString(obj.grammarNote, ''),
     collocations: asArray(obj.collocations).map(normalizeCollocation).filter(c => Boolean(c.hanzi)),
     characters,
@@ -384,7 +390,7 @@ function normalizeGrammarPattern(raw: unknown, idx: number): GrammarPatternItem 
     id: asString(obj.id, `g${idx + 1}`),
     name: asString(obj.name, `Грамматическая конструкция ${idx + 1}`),
     formula: asString(obj.formula, ''),
-    level: asString(obj.level, 'HSK'),
+    level: normalizeHskLabel(obj.level, 'HSK'),
     explanation: asString(obj.explanation, ''),
     commonMistakes: asString(obj.commonMistakes, ''),
     examples: asArray(obj.examples).map(normalizeCollocation).filter(e => Boolean(e.hanzi)),
@@ -431,7 +437,7 @@ function normalizeSentenceOverview(raw: unknown, originalInput: string, tokens: 
     pinyin: asString(obj.pinyin, tokens.map(t => t.pinyin).join(' ')),
     translation: asString(obj.translation, ''),
     literalTranslation: asString(obj.literalTranslation, ''),
-    hskLevel: asString(obj.hskLevel, 'HSK 3'),
+    hskLevel: normalizeHskLabel(obj.hskLevel, 'HSK 3'),
     register: asString(obj.register, 'Нейтральный'),
     sentenceType: asString(obj.sentenceType, 'Повествовательное'),
     structuralFormula: asString(obj.structuralFormula, 'Субъект + Предикат + Объект'),

@@ -4,7 +4,7 @@ import { Icon } from '@iconify/vue'
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useTts } from '~/01.shared/composables/use-tts'
-import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
+import { DIFFICULTY_SYSTEMS, formatDifficultyLabel } from '~/01.shared/constants/difficulties'
 import { vLongPress } from '~/01.shared/directives/v-long-press'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { useAuthStore } from '~/01.shared/store/auth.store'
@@ -122,7 +122,7 @@ function getStatusLabel(state: number) {
           {{ getStatusLabel(word.state).label }}
         </span>
         <span v-if="word.difficulty" class="diff-badge" :class="difficultyClass">
-          {{ word.difficulty }}
+          {{ formatDifficultyLabel(word.difficulty, word.language) }}
         </span>
 
         <h2 class="main-word">

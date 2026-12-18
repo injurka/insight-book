@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BookDeckWord } from '~/01.shared/types/schemas/book-deck.schema'
 import { Icon } from '@iconify/vue'
-import { isWordContentComplete } from '@injurka/insight-book-language-utils'
+import { formatDifficultyLabel, isWordContentComplete } from '@injurka/insight-book-language-utils'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { POS_TAGS_MAP } from '~/01.shared/constants/pos-tags'
@@ -54,7 +54,7 @@ const partsOfSpeech = computed(() => [...new Set(readyWords.value.map(word => wo
 const themes = computed(() => [...new Set(readyWords.value.flatMap(word => parseTags(word.content?.tags)))].sort((a, b) => a.localeCompare(b)))
 const difficultyOptions = computed(() => [
   { value: 'all', label: t('bookDeck.filterAll') },
-  ...difficulties.value.map(value => ({ value, label: value })),
+  ...difficulties.value.map(value => ({ value, label: formatDifficultyLabel(value) })),
 ])
 const partOfSpeechOptions = computed(() => [
   { value: 'all', label: t('bookDeck.filterAll') },

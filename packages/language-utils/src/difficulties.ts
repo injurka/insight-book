@@ -41,3 +41,32 @@ export const DIFFICULTY_SYSTEMS: Record<string, DifficultyLevel[]> = {
     { value: 'N1', label: 'JLPT N1', level: 6 },
   ],
 }
+
+const CONCRETE_DIFFICULTY_SYSTEMS = Object.entries(DIFFICULTY_SYSTEMS)
+  .filter(([key]) => key !== 'all')
+  .map(([, items]) => items)
+
+export function formatDifficultyLabel(difficulty?: string | null, language?: string | null): string {
+  const trimmed = difficulty?.trim()
+
+  if (!trimmed)
+    return ''
+
+  if (language) {
+    const normalizedLang = language.trim().toLowerCase().split(/[-,;]/)[0]
+    const system = DIFFICULTY_SYSTEMS[normalizedLang] || DIFFICULTY_SYSTEMS.default
+    const match = system.find(item => item.value === trimmed || item.label === trimmed)
+
+    if (match)
+      return match.label
+  }
+
+  for (const system of CONCRETE_DIFFICULTY_SYSTEMS) {
+    const match = system.find(item => item.value === trimmed || item.label === trimmed)
+
+    if (match)
+      return match.label
+  }
+
+  return trimmed
+}

@@ -1,4 +1,5 @@
 import type { DeepDiveQuizResponse, LlmConfig, ModelMessage, QuizQuestion } from '../types'
+import { formatDifficultyLabel } from '@injurka/insight-book-language-utils'
 import { ERROR_CODES } from '../constants/error-codes'
 import { getDeepDivePrompt, getLangName, getQuizGenerationPrompt } from '../prompts'
 import { AppError } from '../utils/errors'
@@ -261,14 +262,15 @@ export async function generateLevelQuiz(
 
         const srcLangName = getLangName(language)
         const targetLangName = getLangName(targetLang)
+        const levelLabel = formatDifficultyLabel(levelValue, language)
 
         const reviewerMessages: ModelMessage[] = [
           {
             role: 'system',
-            content: `You are an expert ${srcLangName} linguist and test reviewer for the ${levelValue} level. 
+            content: `You are an expert ${srcLangName} linguist and test reviewer for the ${levelLabel} level. 
 Your task is to review the provided JSON quiz.
 1. Fix any grammatical or logical errors in the questions, options, or explanations.
-2. Ensure that the vocabulary and grammar strictly adhere to the ${levelValue} level. Simplify overly complex sentences or words.
+2. Ensure that the vocabulary and grammar strictly adhere to the ${levelLabel} level. Simplify overly complex sentences or words.
 3. Ensure the 'correctAnswer' perfectly solves the question and is mathematically/logically sound.
 4. For 'reorder' questions, YOU MUST ENSURE the translation perfectly matches the 'correctAnswer' and NO WORDS ARE DROPPED (e.g., if there's 'now' or 'initially', it must be translated).
 5. For 'reorder' questions, you MUST brainstorm and add ALL possible valid word orders to the 'acceptableAnswers' array to prevent failing students for alternative valid wordings.

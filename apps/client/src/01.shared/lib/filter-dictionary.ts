@@ -1,6 +1,6 @@
 import type { UserDictItem } from '~/01.shared/types/models'
 import type { DictionaryPageOptions } from '~/01.shared/types/schemas/dictionary.schema'
-import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
+import { DIFFICULTY_SYSTEMS, formatDifficultyLabel } from '~/01.shared/constants/difficulties'
 
 export function filterDictionary(words: UserDictItem[], options: DictionaryPageOptions): UserDictItem[] {
   const language = options.language
@@ -53,7 +53,7 @@ export function filterDictionary(words: UserDictItem[], options: DictionaryPageO
 }
 
 function matchesSearchTerm(item: UserDictItem, lowerTerm: string): boolean {
-  const fields = [item.word, item.transcription, item.translation, item.notes, item.tags, item.difficulty]
+  const fields = [item.word, item.transcription, item.translation, item.notes, item.tags, item.difficulty, formatDifficultyLabel(item.difficulty, item.language)]
 
   return fields.some(field => field && field.toLowerCase().includes(lowerTerm))
 }

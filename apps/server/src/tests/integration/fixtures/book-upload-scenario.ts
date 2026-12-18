@@ -163,8 +163,16 @@ async function verifyText(
   }
 
   if (fixture.type === 'epub') {
-    assert.deepEqual(toc.map(item => [item.title, item.level, item.pageNum]), [['第二章', 1, 2], ['小节标题', 2, 4]], name)
+    assert.deepEqual(toc.map(item => [item.title, item.level, item.pageNum]), [['第二章', 1, 2], ['小节标题', 2, 4], ['插图一', 1, 5], ['插图二', 1, 6]], name)
     const assetRe = new RegExp(`/api/books/${bookId}/assets/[a-f0-9]{16}\\.webp`)
+    assert.equal(totalPages, 6, name)
+
+    for (const page of pages.slice(-2)) {
+      assert(assetRe.test(page.content), `${name}: expected isolated illustration page`)
+      assert.equal(parse(page.content).querySelectorAll('img').length, 1, name)
+      assert.equal(parse(page.content).textContent.trim(), '', name)
+    }
+
     const imagePage = pages.find(page => assetRe.test(page.content))
     assert(imagePage, `${name}: expected extracted book asset URL in book_pages`)
     assert(pages.every(page => !page.content.includes('data:image/')), `${name}: expected no base64 data:image in SQLite book_pages`)

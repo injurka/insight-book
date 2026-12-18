@@ -1,3 +1,4 @@
+import { formatDifficultyLabel } from '@injurka/insight-book-language-utils'
 import { ALLOWED_TAG_KEYS } from '../constants/tags'
 import { normalizeLanguageCode } from '../utils/helpers'
 
@@ -262,7 +263,7 @@ export function getWordAutoFillPrompt(language: string, targetLanguage: string):
   let difficultyContext = '"A1", "A2", "B1", "B2", "C1", "C2"'
 
   if (language.toLowerCase() === 'zh')
-    difficultyContext = '"HSK 1", "HSK 2", "HSK 3", "HSK 4", "HSK 5", "HSK 6"'
+    difficultyContext = '"HSK 1", "HSK 2", "HSK 3", "HSK 4", "HSK 5", "HSK 6" (use "HSK 6" for HSK 6+ / HSK 6-9)'
   else if (language.toLowerCase() === 'ja')
     difficultyContext = '"N5", "N4", "N3", "N2", "N1"'
 
@@ -291,7 +292,7 @@ export function getMangaAnalysisPrompt(language: string): string {
   let difficultyContext = '"A1", "A2", "B1", "B2", "C1", "C2"'
 
   if (language.toLowerCase() === 'zh')
-    difficultyContext = '"HSK 1", "HSK 2", "HSK 3", "HSK 4", "HSK 5", "HSK 6"'
+    difficultyContext = '"HSK 1", "HSK 2", "HSK 3", "HSK 4", "HSK 5", "HSK 6" (use "HSK 6" for HSK 6+ / HSK 6-9)'
   else if (language.toLowerCase() === 'ja')
     difficultyContext = '"N5", "N4", "N3", "N2", "N1"'
 
@@ -330,7 +331,7 @@ MANDATORY: Return STRICTLY valid JSON without markdown (\`\`\`json).
 Output STRICT JSON ONLY. Never use backticks for strings.
 Difficulty must be EXACTLY ONE from:
 - European: "A1", "A2", "B1", "B2", "C1", "C2"
-- Chinese: "HSK 1", "HSK 2", "HSK 3", "HSK 4", "HSK 5", "HSK 6"
+- Chinese: "HSK 1", "HSK 2", "HSK 3", "HSK 4", "HSK 5", "HSK 6" (use "HSK 6" for HSK 6+ / HSK 6-9)
 - Japanese: "N5", "N4", "N3", "N2", "N1"
 
 JSON Schema:
@@ -436,11 +437,12 @@ CRITICAL CONCISENESS & SPAM PREVENTION INSTRUCTIONS:
 export function getQuizGenerationPrompt(language: string, targetLanguage: string, levelValue: string): string {
   const srcLang = getLangName(language)
   const tgtLang = getLangName(targetLanguage)
+  const levelLabel = formatDifficultyLabel(levelValue, language)
 
-  return `You are a professional ${srcLang} language teacher. Your task is to generate 15 high-quality quiz questions to assess whether a student is proficient in level "${levelValue}" of ${srcLang}.
+  return `You are a professional ${srcLang} language teacher. Your task is to generate 15 high-quality quiz questions to assess whether a student is proficient in level "${levelLabel}" of ${srcLang}.
 The student's native language is ${tgtLang}, so all translations, explanations, and instructions should be in ${tgtLang}.
 
-You must generate questions based on the list of target words of level ${levelValue} provided.
+You must generate questions based on the list of target words of level ${levelLabel} provided.
 Create a balance of 3 types of questions:
 1. "choice" (Vocabulary multiple choice): A question testing the meaning of a word, synonyms/antonyms, or direct translation. The question text itself MUST be in ${tgtLang}.
 2. "cloze" (Fill in the blank): A sentence in ${srcLang} with a blank "____" where the student must select the correct word that fits contextually and grammatically.
@@ -463,7 +465,7 @@ CRITICAL RULES FOR "reorder" TYPE:
 - To prevent giving away the first word, ALL words in "options", "correctAnswer", and "acceptableAnswers" MUST be entirely lowercase. Do not include punctuation in the options.
 
 GENERAL RULES:
-- Only use grammar and vocabulary appropriate for level "${levelValue}" or below.
+- Only use grammar and vocabulary appropriate for level "${levelLabel}" or below.
 - Do NOT generate options that are obviously incorrect or silly; distractors must be plausible grammatical or lexical options.
 - To prevent capitalization hints, ALL strings inside "options", "correctAnswer", and "acceptableAnswers" MUST be strictly in lowercase (e.g. "apple", "утро", "i always eat an apple").
 - The JSON response MUST be a raw JSON array of objects. Do not wrap in markdown \`\`\`json.

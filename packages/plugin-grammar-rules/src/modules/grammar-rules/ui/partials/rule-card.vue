@@ -35,7 +35,9 @@ const categoryFallbackKeys: Record<string, string> = {
 }
 
 const levelLabel = computed(() => {
-  return (props.rule.level || props.rule.hskLevel || '').toUpperCase()
+  const raw = (props.rule.level || props.rule.hskLevel || '').trim()
+
+  return raw.toLowerCase() === 'hsk6' ? 'HSK 6+' : raw.toUpperCase()
 })
 const remainingExamplesCount = computed(() => {
   return (props.rule.examples?.length || 0) - 1

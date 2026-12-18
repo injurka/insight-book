@@ -5,6 +5,7 @@ import { useMediaQuery } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
+import { formatDifficultyLabel } from '~/01.shared/constants/difficulties'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitTabs } from '~/02.kit/molecules/kit-tabs/ui'
@@ -367,7 +368,7 @@ function exitQuiz() {
                 :class="{ 'locked': !lvl.unlocked, 'passed': lvl.bestScore >= 80, 'is-active-target': lvl.levelValue === activeLevelValue }"
               >
                 <div class="node-header">
-                  <span class="node-level">{{ lvl.levelValue }}</span>
+                  <span class="node-level">{{ formatDifficultyLabel(lvl.levelValue, tab.id) }}</span>
                   <div class="node-stars">
                     <Icon
                       v-for="n in 3"
@@ -412,7 +413,7 @@ function exitQuiz() {
         <p class="loader-text">
           {{ t('dictionary.quiz.loadingTitle') }}
         </p>
-        <span class="loader-subtext">{{ t('dictionary.quiz.loadingDesc', { level: selectedLevel }) }}</span>
+        <span class="loader-subtext">{{ t('dictionary.quiz.loadingDesc', { level: formatDifficultyLabel(selectedLevel, selectedLang) }) }}</span>
       </div>
     </div>
 
@@ -560,7 +561,7 @@ function exitQuiz() {
         <Icon icon="mdi:lock-open-variant-outline" class="unlock-icon" />
         <div>
           <h4>{{ t('dictionary.quiz.nextLevelUnlocked') }}</h4>
-          <p>{{ t('dictionary.quiz.nextLevelDesc', { level: testResult.nextLevelValue }) }}</p>
+          <p>{{ t('dictionary.quiz.nextLevelDesc', { level: formatDifficultyLabel(testResult.nextLevelValue, selectedLang) }) }}</p>
         </div>
       </div>
 
@@ -644,7 +645,7 @@ function exitQuiz() {
           variant="solid"
           @click="startQuizFlow(testResult.nextLevelValue)"
         >
-          {{ t('dictionary.quiz.nextLevelBtn', { level: testResult.nextLevelValue }) }}
+          {{ t('dictionary.quiz.nextLevelBtn', { level: formatDifficultyLabel(testResult.nextLevelValue, selectedLang) }) }}
         </KitBtn>
         <KitBtn
           v-else

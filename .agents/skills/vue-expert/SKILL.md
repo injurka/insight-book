@@ -1,6 +1,6 @@
 ---
 name: vue-expert
-description: Автоматически применяется для работы с проектами на Vue 3 + Vite. Применяется для всех файлов в apps/client/
+description: "Insight Book client: Vue 3 + Vite, Composition API, Pinia."
 ---
 
 # Vue 3 Development
@@ -41,3 +41,4 @@ description: Автоматически применяется для работ
 ## Работа с документацией (MCP)
 - Если ты сомневаешься в синтаксисе Vue 3, Pinia или Vue Router, **не выдумывай код!** Сначала вызови инструменты из MCP-сервера `vue-docs` (например, `vue_api_lookup` или `pinia_docs_search`), прочитай официальный ответ, и только потом пиши реализацию.
 - Для поиска готовых композитных функций (composables) всегда сначала ищи их в документации VueUse через этот же MCP-сервер.
+- **Версии и статусы** проверяй по npm (`npm view <pkg> dist-tags`, `npm view <pkg> time --json`) и официальным `llms-full.txt`/CHANGELOG: MCP и сайт документации описывают последний опубликованный стабильный релиз и могут отставать от npm на мажор. Не называй RC или экспериментальное стабильным: Vapor Mode — RC, `<Suspense>` — экспериментален, file-based routing уже в ядре vue-router 5, Pinia 4 — ESM-only, Vite 8 — на Rolldown, TypeScript 7 — нативный компилятор.
