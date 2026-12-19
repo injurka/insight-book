@@ -16,7 +16,7 @@
     "@iconify/vue": "catalog:",
     "@injurka/insight-book-plugin-api": "workspace:*",
     "pinia": "catalog:",
-    "pixi.js": "^8.20.1",
+    "pixi.js": "^8.23.0",
     "simplebar": "^6.3.3",
     "vue": "catalog:",
     "vue-i18n": "catalog:",
