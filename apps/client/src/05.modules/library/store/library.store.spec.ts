@@ -41,6 +41,19 @@ beforeEach(() => {
 
 afterEach(() => disposePinia(pinia))
 
+it('keeps book info visible while refreshing the same book', async () => {
+  mocks.getInfo.mockResolvedValue(book)
+  const store = useLibraryStore()
+  await store.fetchBookInfo(book.id)
+  await flushPromises()
+  expect(store.hasLoadedBookInfo).toBe(true)
+
+  const refresh = store.fetchBookInfo(book.id)
+  expect(store.hasLoadedBookInfo).toBe(true)
+  await refresh
+  expect(mocks.getInfo).toHaveBeenCalledTimes(2)
+})
+
 describe('library book deletion', () => {
   it('waits for deletion and cancels pending book info without refetching the deleted book', async () => {
     let resolveInfo!: (value: Book) => void

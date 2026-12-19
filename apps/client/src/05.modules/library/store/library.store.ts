@@ -255,7 +255,8 @@ export const useLibraryStore = defineStore('library', () => {
       hasLoadedBookInfo.value = false
     }
     else {
-      hasLoadedBookInfo.value = false
+      // Сохраняем открытые диалоги при фоновом обновлении текущей книги.
+      hasLoadedBookInfo.value = currentBookInfo.value?.id === id
 
       try {
         await refetchBookInfo()

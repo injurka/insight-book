@@ -227,6 +227,8 @@ export const request = ofetch.create({
       finalError.name = 'TimeoutError'
     else if (isAbort)
       finalError.name = 'AbortError'
+    else if (isNetworkError)
+      finalError.name = 'FetchError'
 
     throw finalError
   },

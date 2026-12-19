@@ -219,6 +219,26 @@ describe('authStore - checkAuth', () => {
     expect(localStorage.getItem('insight_user_data')).toBeNull()
   })
 
+  it('keeps the cached profile in a new offline tab with an active session hint', async () => {
+    const cachedUser = makeUser()
+    localStorage.setItem('insight_auth_active', '1')
+    localStorage.setItem('insight_auth_mode', 'multi')
+    localStorage.setItem('insight_user_data', JSON.stringify(cachedUser))
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+    try {
+      const store = useAuthStore()
+      store.init()
+      await store.checkAuth()
+
+      expect(store.user).toEqual(cachedUser)
+      expect(meMock).not.toHaveBeenCalled()
+    }
+    finally {
+      online.mockRestore()
+    }
+  })
+
   it('does not call the server when there is no token and the cached mode is multi', async () => {
     localStorage.setItem('insight_auth_mode', 'multi')
 

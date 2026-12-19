@@ -309,6 +309,12 @@ export const useAuthStore = defineStore('auth', () => {
     const cachedMode = localStorage.getItem('insight_auth_mode')
     const hasSameToken = () => authSessionIdentity() === identity && revision === authRefreshRevision
 
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      loadCachedUserSession()
+
+      return
+    }
+
     if (!token && cachedMode === 'multi') {
       if (isTauri) {
         loadCachedUserSession()
@@ -318,12 +324,6 @@ export const useAuthStore = defineStore('auth', () => {
         user.value = null
         setAuthQueryScope(null)
       }
-
-      return
-    }
-
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      loadCachedUserSession()
 
       return
     }
