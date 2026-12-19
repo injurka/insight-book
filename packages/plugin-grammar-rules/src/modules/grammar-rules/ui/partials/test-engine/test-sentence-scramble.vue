@@ -147,9 +147,7 @@ const { t } = useI18n()
   }
 
   .clear-tokens-btn {
-    position: absolute;
-    right: 8px;
-    top: 8px;
+    margin-inline-start: auto;
   }
 }
 
@@ -169,6 +167,8 @@ const { t } = useI18n()
 }
 
 .token-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   display: inline-flex;
   align-items: center;
   gap: 6px;

@@ -66,3 +66,36 @@ for (const { code } of getAvailableLanguages()) {
     })
   })
 }
+
+describe('HSK 3.0', () => {
+  const rules = loadLanguageRules('zh')
+  const tests = loadLanguageTests('zh')
+
+  test('all nine filters contain lessons with visual analysis and practice', () => {
+    const levels = getLanguageConfig('zh').levels.slice(1).map(l => l.id)
+    expect(levels).toEqual(Array.from({ length: 9 }, (_, i) => `hsk${i + 1}`))
+
+    for (const level of levels) {
+      const lessons = rules.filter(rule => rule.level === level)
+      expect(lessons.length).toBeGreaterThan(0)
+
+      for (const rule of lessons) {
+        expect(rule.breakdown?.map(part => part.text).join('')).toBe(rule.examples[0].sentence)
+        expect(rule.breakdown?.every(part => part.role.trim() && part.text.trim())).toBeTrue()
+        const gap = rule.examples.find(example => example.focus)!
+        const question = tests.find(test => test.ruleId === rule.id && test.type === 'cloze_choice')
+
+        if (!question || !('sentenceWithBlank' in question) || !('correctAnswer' in question))
+          throw new Error(rule.id)
+
+        expect(question.sentenceWithBlank.replace('___', question.correctAnswer)).toBe(gap.sentence)
+        expect(question.correctAnswer).toBe(gap.focus!)
+      }
+    }
+  })
+
+  test('gaps can target either occurrence of a repeated word', () => {
+    expect(tests.some(test => 'sentenceWithBlank' in test && test.sentenceWithBlank === '你要什么，我就买___。')).toBeTrue()
+    expect(tests.some(test => 'sentenceWithBlank' in test && test.sentenceWithBlank === '孩子高兴___不得了。')).toBeTrue()
+  })
+})

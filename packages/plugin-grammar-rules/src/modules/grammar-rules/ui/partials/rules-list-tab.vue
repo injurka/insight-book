@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { GrammarMasteryLevel, Rule, RuleTest } from '../../../../shared/types'
 import { Icon } from '@iconify/vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn, KitInput } from '~/02.kit'
 import { useRuleDetails } from '../../composables/use-rule-details'
@@ -14,7 +14,6 @@ interface OptionItem {
   count?: number
   color?: string
 }
-
 interface Props {
   filteredRules: Rule[]
   categoryOptions: OptionItem[]
@@ -24,12 +23,11 @@ interface Props {
   getRuleMastery?: (ruleId: string) => GrammarMasteryLevel
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
 const emit = defineEmits<{
   (e: 'addTests', tests: RuleTest[]): void
   (e: 'practiceRule', rule: Rule): void
 }>()
-
 const searchQuery = defineModel<string>('searchQuery', { required: true })
 const selectedCategory = defineModel<string>('selectedCategory', { required: true })
 const selectedLevel = defineModel<string>('selectedLevel', { required: true })
@@ -45,8 +43,17 @@ const {
   regenerate: regenerateExplanation,
 } = useRuleDetails()
 
+const pageSize = 24
+const visibleCount = ref(pageSize)
+
+const isChinese = computed(() => props.levelOptions.some(option => option.value === 'hsk1'))
+const visibleRules = computed(() => isChinese.value ? props.filteredRules.slice(0, visibleCount.value) : props.filteredRules)
 const isAnyFilterActive = computed(() => {
   return Boolean(searchQuery.value.trim()) || selectedCategory.value !== 'all' || selectedLevel.value !== 'all'
+})
+
+watch(() => props.filteredRules, () => {
+  visibleCount.value = pageSize
 })
 
 function onResetFilters() {
@@ -54,7 +61,6 @@ function onResetFilters() {
   selectedCategory.value = 'all'
   selectedLevel.value = 'all'
 }
-
 function onPracticeRule(rule: Rule) {
   emit('practiceRule', rule)
 }
@@ -76,7 +82,7 @@ function onPracticeRule(rule: Rule) {
       </div>
 
       <!-- Quick Level Pills Carousel -->
-      <div v-if="levelOptions.length > 1" class="chips-row-wrapper">
+      <div v-if="levelOptions.length > 1" class="chips-row-wrapper" :class="{ levels: isChinese }">
         <div class="chips-row">
           <button
             v-for="lvl in levelOptions"
@@ -84,6 +90,7 @@ function onPracticeRule(rule: Rule) {
             type="button"
             class="filter-chip"
             :class="{ 'is-active': selectedLevel === lvl.value }"
+            :aria-pressed="selectedLevel === lvl.value"
             @click="selectedLevel = lvl.value"
           >
             <span>{{ lvl.label }}</span>
@@ -94,6 +101,9 @@ function onPracticeRule(rule: Rule) {
         </div>
       </div>
 
+      <p v-if="isChinese" class="syllabus-note">
+        {{ t('plugins.grammar-rules.hskNote') }}
+      </p>
       <!-- Category Filter Pills -->
       <div v-if="categoryOptions.length > 1" class="chips-row-wrapper categories">
         <div class="chips-row">
@@ -161,7 +171,7 @@ function onPracticeRule(rule: Rule) {
     <!-- Rules Grid -->
     <div v-else class="rules-grid">
       <RuleCard
-        v-for="rule in filteredRules"
+        v-for="rule in visibleRules"
         :key="rule.id"
         :rule="rule"
         :mastery="getRuleMastery?.(rule.id)"
@@ -171,6 +181,13 @@ function onPracticeRule(rule: Rule) {
       />
     </div>
 
+    <KitBtn
+      v-if="visibleRules.length < filteredRules.length"
+      variant="outlined"
+      @click="visibleCount += pageSize"
+    >
+      {{ t('plugins.grammar-rules.loadMore', { shown: visibleRules.length, total: filteredRules.length }) }}
+    </KitBtn>
     <!-- Rule Deep Dive Modal -->
     <RuleDetailsModal
       v-model:visible="isModalOpen"
@@ -226,6 +243,18 @@ function onPracticeRule(rule: Rule) {
   align-items: center;
   gap: 8px;
   min-width: min-content;
+}
+
+.levels .chips-row {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.syllabus-note {
+  margin: 0;
+  color: var(--fg-secondary-color);
+  font-size: 0.82rem;
+  line-height: 1.5;
 }
 
 .filter-chip {

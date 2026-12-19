@@ -34,6 +34,17 @@ export default defineConfig(({ command }) => ({
   ],
   build: {
     target: 'esnext',
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'hsk-basic', test: /hsk[1-3]-rules\.json/ },
+            { name: 'hsk-intermediate', test: /hsk[4-6]-rules\.json/ },
+            { name: 'hsk-advanced', test: /hsk[7-9]-rules\.json/ },
+          ],
+        },
+      },
+    },
     minify: true,
     cssCodeSplit: false,
   },

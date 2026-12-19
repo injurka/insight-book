@@ -104,7 +104,7 @@ function evaluateAnswer(
   }
 }
 
-function shuffled<T>(items: T[]): T[] {
+export function shuffled<T>(items: T[]): T[] {
   const result = [...items]
 
   for (let i = result.length - 1; i > 0; i--) {
@@ -175,7 +175,13 @@ export function useTestEngine(tests: Ref<RuleTest[]>, rules: Ref<Rule[]>, option
     if (t.type === 'sentence_scramble') {
       const scrambleTest = t as SentenceScrambleTest
       // Shuffle tokens for scramble pool
-      scrambleAvailableTokens.value = shuffled(scrambleTest.tokens)
+      const pool = shuffled(scrambleTest.tokens)
+
+      if (pool.every((token, index) => token === scrambleTest.correctOrder[index])) {
+        pool.push(pool.shift()!)
+      }
+
+      scrambleAvailableTokens.value = pool
     }
   }
 

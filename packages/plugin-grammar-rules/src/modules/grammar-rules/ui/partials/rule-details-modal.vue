@@ -35,8 +35,8 @@ const categoryFallbackKeys: Record<string, string> = {
   measure_words: 'plugins.grammar-rules.catMeasureWords',
 }
 
-const lessonExamples = computed(() => props.rule?.examples.map((example) => {
-  const offset = example.focus ? example.sentence.indexOf(example.focus) : -1
+const lessonExamples = computed(() => props.rule?.examples.slice(props.rule.breakdown ? 1 : 0).map((example) => {
+  const offset = example.focusOffset ?? (example.focus ? example.sentence.indexOf(example.focus) : -1)
 
   return {
     ...example,
@@ -51,7 +51,7 @@ const formattedExplanation = computed(() => {
 const levelLabel = computed(() => {
   const raw = (props.rule?.level || props.rule?.hskLevel || '').trim()
 
-  return raw.toLowerCase() === 'hsk6' ? 'HSK 6+' : raw.toUpperCase()
+  return raw.toUpperCase().replace(/^HSK/, 'HSK ')
 })
 
 watch(() => [props.rule, visible.value], () => {
@@ -98,7 +98,7 @@ function categoryLabel(cat?: string) {
           </span>
         </div>
 
-        <div v-if="rule.pattern" class="pattern-box">
+        <div v-if="rule.pattern && !rule.breakdown" class="pattern-box">
           <span class="pattern-label">{{ t('plugins.grammar-rules.patternLabel') }}:</span>
           <template v-for="(part, index) in rule.pattern.split(' + ')" :key="index">
             <span v-if="index" aria-hidden="true">+</span>
@@ -107,6 +107,17 @@ function categoryLabel(cat?: string) {
         </div>
       </div>
 
+      <figure v-if="rule.breakdown" class="parse">
+        <figcaption>{{ t('plugins.grammar-rules.parseLabel') }}</figcaption>
+        <ol>
+          <li v-for="(part, index) in rule.breakdown" :key="index">
+            <strong lang="zh">{{ part.text }}</strong>
+            <span>{{ part.role }}</span>
+          </li>
+        </ol>
+        <p>{{ rule.examples[0].phonetic }}</p>
+        <p>{{ rule.examples[0].translation }}</p>
+      </figure>
       <p class="lesson-description">
         {{ rule.description }}
       </p>
@@ -210,6 +221,52 @@ function categoryLabel(cat?: string) {
 </template>
 
 <style lang="scss" scoped>
+.parse {
+  margin: 0;
+  line-height: 1.55;
+
+  figcaption {
+    font-weight: 600;
+  }
+  ol {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 0;
+    gap: 8px;
+    margin: 10px 0;
+    list-style: none;
+  }
+  li {
+    flex: 1 1 auto;
+    padding: 8px 10px;
+    text-align: center;
+    border-radius: 10px;
+    background: var(--bg-tertiary-color);
+    border-top: 3px solid var(--fg-accent-color);
+    overflow-wrap: anywhere;
+    &:nth-child(2n) {
+      border-color: var(--fg-info-color, currentColor);
+    }
+    &:nth-child(3n) {
+      border-color: var(--fg-success-color, currentColor);
+    }
+  }
+  strong {
+    display: block;
+    font-size: 1.2rem;
+  }
+  span {
+    font-size: 0.82rem;
+  }
+  span,
+  p:first-of-type {
+    color: var(--fg-secondary-color);
+  }
+  p {
+    margin: 0;
+  }
+}
+
 .timeline {
   display: flex;
   padding: 0;

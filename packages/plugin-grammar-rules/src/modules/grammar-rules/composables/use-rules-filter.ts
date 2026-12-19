@@ -11,7 +11,17 @@ function matchesSearch(rule: Rule, query: string): boolean {
   if (!query)
     return true
 
-  return [rule.title, rule.description, rule.pattern, ...rule.tags, ...rule.examples.flatMap(ex => [ex.sentence, ex.translation, ex.contextNotes, ex.phonetic])].some(text => text && normalize(text).includes(query))
+  if ([rule.title, rule.description, rule.pattern, ...rule.tags].some(text => text && normalize(text).includes(query)))
+    return true
+
+  const compact = query.replaceAll(' ', '')
+
+  return rule.examples.some((ex) => {
+    if ([ex.sentence, ex.translation, ex.contextNotes, ex.phonetic].some(text => text && normalize(text).includes(query)))
+      return true
+
+    return rule.lang === 'zh' && ex.phonetic && normalize(ex.phonetic).replaceAll(' ', '').includes(compact)
+  })
 }
 
 function matchesSelectedCategory(rule: Rule, category: string): boolean {

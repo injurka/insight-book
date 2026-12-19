@@ -13,7 +13,7 @@ import { computed, onMounted, onUnmounted, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit'
 import { useMistakeQueue } from '../../composables/use-mistake-queue'
-import { useTestEngine } from '../../composables/use-test-engine'
+import { shuffled, useTestEngine } from '../../composables/use-test-engine'
 import TestClozeInput from './test-engine/test-cloze-input.vue'
 import TestEmptyState from './test-engine/test-empty-state.vue'
 import TestFeedbackCard from './test-engine/test-feedback-card.vue'
@@ -46,10 +46,14 @@ const allTestsRef = toRef(props, 'tests')
 // 2. Mode: 'all' | 'srs' | 'mistakes'
 const testMode = ref<'all' | 'srs' | 'mistakes'>('all')
 
+const roundSize = 12
+const roundStart = ref(0)
 const scopedTests = computed(() => {
   const ids = new Set(props.targetRule ? [props.targetRule.id] : filteredRulesRef.value.map(rule => rule.id))
 
-  return allTestsRef.value.filter(test => ids.has(test.ruleId))
+  const scoped = allTestsRef.value.filter(test => ids.has(test.ruleId))
+
+  return scoped.length > roundSize ? shuffled(scoped) : scoped
 })
 const dueRuleIds = computed(() => new Set(rulesDueForReview.value
   .filter(rule => !props.targetRule || rule.id === props.targetRule.id)
@@ -59,10 +63,12 @@ const activeTests = computed(() => {
     return mistakes.value
 
   if (testMode.value === 'srs') {
-    return scopedTests.value.filter(test => dueRuleIds.value.has(test.ruleId))
+    const remaining = new Set(dueRuleIds.value)
+
+    return scopedTests.value.filter(test => remaining.delete(test.ruleId)).slice(0, roundSize)
   }
 
-  return scopedTests.value
+  return scopedTests.value.slice(roundStart.value, roundStart.value + roundSize)
 })
 
 // 3. Test Engine
@@ -133,20 +139,24 @@ const currentScrambleTest = computed<SentenceScrambleTest | null>(() => {
 })
 
 watch(() => props.targetRule, () => {
-  testMode.value = 'all'
-  restartTest()
+  setTestMode('all')
 })
 
 function setTestMode(mode: 'all' | 'srs' | 'mistakes') {
+  roundStart.value = 0
   testMode.value = mode
   restartTest()
 }
 function onRestartRound() {
+  if (testMode.value === 'all') {
+    const next = roundStart.value + roundSize
+    roundStart.value = next >= scopedTests.value.length ? 0 : next
+  }
+
   restartTest()
 }
 function onReviewMistakes() {
-  testMode.value = 'mistakes'
-  restartTest()
+  setTestMode('mistakes')
 }
 // Global keyboard navigation: Enter to submit/advance
 function handleKeyDown(e: KeyboardEvent) {

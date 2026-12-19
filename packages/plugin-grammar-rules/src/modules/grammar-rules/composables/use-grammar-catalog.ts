@@ -1,5 +1,5 @@
 import type { LanguageConfig, Rule, RuleTest, SupportedLanguage } from '../../../shared/types'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import {
   getAvailableLanguages,
   getLanguageConfig,
@@ -71,10 +71,6 @@ export function useGrammarCatalog() {
     saveCustomTests(lang, updatedCustom)
     tests.value = [...tests.value, ...newTests]
   }
-
-  watch(currentLanguage, (newLang) => {
-    loadData(newLang)
-  })
 
   return {
     currentLanguage,
