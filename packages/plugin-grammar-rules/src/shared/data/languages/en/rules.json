@@ -6,9 +6,15 @@
     "pattern": "Subject + Verb(s/es) + Object",
     "level": "a1",
     "category": "tenses",
-    "tags": ["present", "routines", "facts"],
+    "tags": [
+      "present",
+      "routines",
+      "facts"
+    ],
     "description": "Используется для повторяющихся действий, регулярных привычек, общеизвестных фактов и постоянных ситуаций. Для местоимений he/she/it к глаголу добавляется окончание -s/-es.",
-    "contrastWith": ["en_a1_02"],
+    "contrastWith": [
+      "en_a1_02"
+    ],
     "examples": [
       {
         "sentence": "She works in a hospital.",
@@ -17,9 +23,24 @@
       },
       {
         "sentence": "Water boils at 100 degrees Celsius.",
-        "phonetic": "/ˈwɔːtər bɔɪlz æt wʌn ˈhʌndrəd dɪˈɡriːz/",
+        "phonetic": "/ˈwɔːtə bɔɪlz æt wʌn ˈhʌndrəd dɪˈɡriːz ˈselsiəs/",
         "translation": "Вода закипает при 100 градусах Цельсия."
+      },
+      {
+        "sentence": "Does he work on Sundays?",
+        "translation": "Он работает по воскресеньям?",
+        "focus": "work",
+        "contextNotes": "В вопросе окончание третьего лица уже выражено в does. После него нужен work.",
+        "distractors": [
+          "works",
+          "working"
+        ]
       }
+    ],
+    "timeline": [
+      "Обычная смена",
+      "Выходной",
+      "Снова смена"
     ]
   },
   {
@@ -29,9 +50,15 @@
     "pattern": "Subject + am/is/are + Verb-ing",
     "level": "a1",
     "category": "tenses",
-    "tags": ["present", "now", "temporary"],
+    "tags": [
+      "present",
+      "now",
+      "temporary"
+    ],
     "description": "Используется для действий, происходящих прямо сейчас (в момент речи), а также для временных ситуаций в текущий период времени.",
-    "contrastWith": ["en_a1_01"],
+    "contrastWith": [
+      "en_a1_01"
+    ],
     "examples": [
       {
         "sentence": "They are watching a movie right now.",
@@ -42,6 +69,217 @@
         "sentence": "I am living with my friends this week.",
         "phonetic": "/aɪ æm ˈlɪvɪŋ wɪð maɪ frendz ðɪs wiːk/",
         "translation": "Я живу у друзей на этой неделе."
+      },
+      {
+        "sentence": "She is staying with us this week.",
+        "translation": "На этой неделе она гостит у нас.",
+        "focus": "is staying",
+        "contextNotes": "Это временная ситуация. С she нужна форма is и глагол с окончанием -ing.",
+        "distractors": [
+          "are staying",
+          "is stay"
+        ]
+      }
+    ],
+    "timeline": [
+      "Начали фильм",
+      "Сейчас · смотрят",
+      "Финал впереди"
+    ]
+  },
+  {
+    "id": "en_a1_03",
+    "lang": "en",
+    "title": "Артикли: A, An, The",
+    "pattern": "a/an + исчисляемое сущ. в ед. ч. | the + конкретное сущ.",
+    "level": "a1",
+    "category": "articles",
+    "tags": [
+      "determiners",
+      "nouns",
+      "basics"
+    ],
+    "description": "A/an вводит один исчисляемый предмет в единственном числе. Выбор зависит от первого звука следующего слова. The помогает указать на то, что собеседник может определить. Для неисчисляемого вещества можно назвать порцию, например a glass of water.",
+    "examples": [
+      {
+        "sentence": "I saw a dog. The dog was barking.",
+        "phonetic": "/aɪ sɔː ə dɒɡ ðə dɒɡ wɒz ˈbɑːrkɪŋ/",
+        "translation": "Я увидел собаку (какую-то). Собака (эта конкретная) лаяла."
+      },
+      {
+        "sentence": "It takes an hour.",
+        "translation": "Это занимает час.",
+        "focus": "an",
+        "contextNotes": "В hour буква h не произносится. Слово начинается с гласного звука, поэтому выбираем an.",
+        "distractors": [
+          "a",
+          "any"
+        ]
+      },
+      {
+        "sentence": "She studies at a university.",
+        "translation": "Она учится в университете.",
+        "contextNotes": "University начинается со звука /j/, поэтому перед ним a."
+      }
+    ]
+  },
+  {
+    "id": "en_a1_04",
+    "lang": "en",
+    "level": "a1",
+    "title": "Глагол be в настоящем",
+    "category": "grammar",
+    "pattern": "I am / you, we, they are / he, she, it is",
+    "tags": [
+      "grammar"
+    ],
+    "description": "Чтобы назвать профессию, состояние или место, выберите форму be по подлежащему. В вопросе перенесите её в начало, а для отрицания добавьте not.",
+    "examples": [
+      {
+        "sentence": "I am ready.",
+        "translation": "Я готов."
+      },
+      {
+        "sentence": "We are not late.",
+        "translation": "Мы не опоздали."
+      },
+      {
+        "sentence": "Is your brother at home?",
+        "translation": "Твой брат дома?",
+        "focus": "Is",
+        "contextNotes": "Your brother можно заменить на he, поэтому в вопросе перед ним стоит is.",
+        "distractors": [
+          "Are",
+          "Does"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_a1_05",
+    "lang": "en",
+    "level": "a1",
+    "title": "There is и there are",
+    "category": "grammar",
+    "pattern": "There + is/are + предмет + место",
+    "tags": [
+      "grammar"
+    ],
+    "description": "Начните с there, когда сообщаете, что находится в каком-то месте. Число глагола в стандартной письменной речи зависит от следующего существительного.",
+    "examples": [
+      {
+        "sentence": "There is a lift here.",
+        "translation": "Здесь есть лифт."
+      },
+      {
+        "sentence": "There is no milk left.",
+        "translation": "Молока не осталось."
+      },
+      {
+        "sentence": "There are two exits.",
+        "translation": "Здесь два выхода.",
+        "focus": "are",
+        "contextNotes": "Два выхода — множественное число. С известным предметом можно начать иначе — The exits are on the left.",
+        "distractors": [
+          "is",
+          "has"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_a1_06",
+    "lang": "en",
+    "level": "a1",
+    "title": "Умение и просьба с can",
+    "category": "modals",
+    "pattern": "Кто + can + глагол без to",
+    "tags": [
+      "modals"
+    ],
+    "description": "Can обозначает умение или возможность. В вопросе Can you…? контекст помогает отличить проверку способности от просьбы.",
+    "examples": [
+      {
+        "sentence": "I can swim.",
+        "translation": "Я умею плавать."
+      },
+      {
+        "sentence": "Can you help me?",
+        "translation": "Можешь мне помочь?"
+      },
+      {
+        "sentence": "She can play chess.",
+        "translation": "Она умеет играть в шахматы.",
+        "focus": "play",
+        "contextNotes": "После can используйте начальную форму. Даже при she окончание -s не появляется.",
+        "distractors": [
+          "plays",
+          "to play"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_a1_07",
+    "lang": "en",
+    "level": "a1",
+    "title": "Вопросы с do и does",
+    "category": "grammar",
+    "pattern": "Do/Does + кто + глагол?",
+    "tags": [
+      "grammar"
+    ],
+    "description": "В Present Simple с обычным смысловым глаголом начните общий вопрос с do или does. В специальном вопросе перед ними стоит where, when или другое вопросительное слово.",
+    "examples": [
+      {
+        "sentence": "Do they work here?",
+        "translation": "Они здесь работают?"
+      },
+      {
+        "sentence": "Where does Tom live?",
+        "translation": "Где живёт Том?"
+      },
+      {
+        "sentence": "Does she drive to work?",
+        "translation": "Она ездит на работу на машине?",
+        "focus": "drive",
+        "contextNotes": "Does уже показывает третье лицо единственного числа. В ответе без does окончание вернётся — She drives.",
+        "distractors": [
+          "drives",
+          "driving"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_a1_08",
+    "lang": "en",
+    "level": "a1",
+    "title": "Нулевой артикль и обобщение",
+    "category": "articles",
+    "pattern": "Множественное число или вещество без артикля",
+    "tags": [
+      "articles"
+    ],
+    "description": "Говоря о классе предметов или веществе вообще, часто оставляют существительное без артикля. Добавьте the, если собеседник может определить конкретную группу или порцию.",
+    "examples": [
+      {
+        "sentence": "Cats need sleep.",
+        "translation": "Кошкам нужен сон."
+      },
+      {
+        "sentence": "I like music.",
+        "translation": "Мне нравится музыка."
+      },
+      {
+        "sentence": "Please turn down the music.",
+        "translation": "Сделай потише музыку, которая сейчас играет.",
+        "focus": "the",
+        "contextNotes": "Мы оба слышим эту музыку и понимаем, о чём речь. Без артикля в I like music речь о музыке вообще.",
+        "distractors": [
+          "a",
+          "an"
+        ]
       }
     ]
   },
@@ -52,9 +290,15 @@
     "pattern": "Subject + Verb-ed / V2",
     "level": "a2",
     "category": "tenses",
-    "tags": ["past", "completed_action", "time_markers"],
-    "description": "Используется для завершенных действий в прошлом с указанием конкретного времени (yesterday, last year, in 2010, ago).",
-    "contrastWith": ["en_b1_01"],
+    "tags": [
+      "past",
+      "completed_action",
+      "time_markers"
+    ],
+    "description": "Past Simple описывает события и состояния завершённого периода в прошлом. Время может быть названо прямо или быть понятно из контекста. У правильных глаголов добавляется -ed, у неправильных нужна вторая форма.",
+    "contrastWith": [
+      "en_b1_01"
+    ],
     "examples": [
       {
         "sentence": "We visited London last summer.",
@@ -65,6 +309,260 @@
         "sentence": "He bought a new car two days ago.",
         "phonetic": "/hiː bɔːt ə njuː kɑːr tuː deɪz əˈɡoʊ/",
         "translation": "Он купил новую машину два дня назад."
+      },
+      {
+        "sentence": "Did you buy a ticket?",
+        "translation": "Ты купил билет?",
+        "focus": "buy",
+        "contextNotes": "Прошедшее время выражено в did. Форма bought нужна в утверждении без did.",
+        "distractors": [
+          "bought",
+          "buying"
+        ]
+      }
+    ],
+    "timeline": [
+      "Прошлое лето",
+      "Поездка завершена",
+      "Сейчас · рассказ"
+    ]
+  },
+  {
+    "id": "en_a2_02",
+    "lang": "en",
+    "level": "a2",
+    "title": "Фон события (Past Continuous)",
+    "category": "tenses",
+    "pattern": "Кто + was/were + глагол с -ing",
+    "tags": [
+      "tenses"
+    ],
+    "description": "Покажите процесс, который уже шёл в определённый момент прошлого. Короткое событие на его фоне обычно передают в Past Simple.",
+    "examples": [
+      {
+        "sentence": "I was reading at six.",
+        "translation": "В шесть я читал."
+      },
+      {
+        "sentence": "Were you sleeping when I called?",
+        "translation": "Ты спал, когда я позвонил?"
+      },
+      {
+        "sentence": "We were cooking when the lights went out.",
+        "translation": "Когда погас свет, мы готовили.",
+        "focus": "were cooking",
+        "contextNotes": "We требует were. Приготовление еды уже шло к моменту, когда погас свет.",
+        "distractors": [
+          "was cooking",
+          "were cook"
+        ]
+      }
+    ],
+    "timeline": [
+      "Начал читать",
+      "В шесть · чтение в процессе",
+      "Сейчас · рассказ"
+    ]
+  },
+  {
+    "id": "en_a2_03",
+    "lang": "en",
+    "level": "a2",
+    "title": "Планы с be going to",
+    "category": "tenses",
+    "pattern": "Кто + am/is/are + going to + глагол",
+    "tags": [
+      "tenses"
+    ],
+    "description": "Используйте конструкцию для заранее принятого решения или прогноза по видимым признакам. В вопросе перед подлежащим стоит форма be.",
+    "examples": [
+      {
+        "sentence": "I am going to study abroad.",
+        "translation": "Я собираюсь учиться за границей."
+      },
+      {
+        "sentence": "Look at those clouds! It is going to rain.",
+        "translation": "Смотри на тучи! Сейчас пойдёт дождь."
+      },
+      {
+        "sentence": "Are you going to move soon?",
+        "translation": "Ты скоро собираешься переезжать?",
+        "focus": "move",
+        "contextNotes": "После going to в значении намерения нужна начальная форма. В Are you going to London? за to стоит место.",
+        "distractors": [
+          "moving",
+          "moved"
+        ]
+      }
+    ],
+    "timeline": [
+      "Решение принято",
+      "Сейчас · план",
+      "Учёба впереди"
+    ]
+  },
+  {
+    "id": "en_a2_04",
+    "lang": "en",
+    "level": "a2",
+    "title": "Решение в момент речи и will",
+    "category": "tenses",
+    "pattern": "Кто + will + глагол",
+    "tags": [
+      "tenses"
+    ],
+    "description": "Will удобно для спонтанного решения, обещания или прогноза. В речи will сокращается до ’ll, отрицание will not до won’t.",
+    "examples": [
+      {
+        "sentence": "The phone is ringing. I’ll get it.",
+        "translation": "Телефон звонит. Я отвечу."
+      },
+      {
+        "sentence": "I won’t tell anyone.",
+        "translation": "Я никому не скажу."
+      },
+      {
+        "sentence": "I promise I will call you tonight.",
+        "translation": "Обещаю, я позвоню тебе вечером.",
+        "focus": "will call",
+        "contextNotes": "Обещание оформлено через will. После него call остаётся в начальной форме.",
+        "distractors": [
+          "will calling",
+          "will to call"
+        ]
+      }
+    ],
+    "timeline": [
+      "Звонок",
+      "Сейчас · решаю",
+      "Отвечу"
+    ]
+  },
+  {
+    "id": "en_a2_05",
+    "lang": "en",
+    "level": "a2",
+    "title": "Совет с should",
+    "category": "modals",
+    "pattern": "Кто + should (not) + глагол",
+    "tags": [
+      "modals"
+    ],
+    "description": "Should выражает рекомендацию. Вопрос What should I…? помогает попросить совета, а shouldn’t предостерегает от действия.",
+    "examples": [
+      {
+        "sentence": "You should take a break.",
+        "translation": "Тебе стоит отдохнуть."
+      },
+      {
+        "sentence": "What should I bring?",
+        "translation": "Что мне стоит принести?"
+      },
+      {
+        "sentence": "He should leave early.",
+        "translation": "Ему стоит уйти пораньше.",
+        "focus": "leave",
+        "contextNotes": "Глагол leave после should не получает ни to, ни окончания третьего лица.",
+        "distractors": [
+          "leaves",
+          "to leave"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_a2_06",
+    "lang": "en",
+    "level": "a2",
+    "title": "Запрет и отсутствие обязанности",
+    "category": "modals",
+    "pattern": "must not / do not have to + глагол",
+    "tags": [
+      "modals"
+    ],
+    "description": "Mustn’t запрещает действие. Don’t have to оставляет выбор за человеком. В утвердительных предложениях и must, и have to могут передавать необходимость.",
+    "examples": [
+      {
+        "sentence": "You mustn’t park here.",
+        "translation": "Здесь нельзя парковаться."
+      },
+      {
+        "sentence": "Do I have to book a seat?",
+        "translation": "Мне обязательно бронировать место?"
+      },
+      {
+        "sentence": "Entry is free. You don’t have to pay.",
+        "translation": "Вход свободный. Платить необязательно.",
+        "focus": "don’t have to",
+        "contextNotes": "Бесплатный вход снимает необходимость оплаты. Mustn’t означало бы прямой запрет платить.",
+        "distractors": [
+          "mustn’t",
+          "doesn’t have to"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_a2_07",
+    "lang": "en",
+    "level": "a2",
+    "title": "Закономерность (Zero Conditional)",
+    "category": "conditionals",
+    "pattern": "If + Present Simple, Present Simple",
+    "tags": [
+      "conditionals"
+    ],
+    "description": "Используйте две настоящие формы для повторяемого результата. Если речь идёт о каждом таком случае, if часто можно заменить на when.",
+    "examples": [
+      {
+        "sentence": "If I skip lunch, I get hungry.",
+        "translation": "Если я пропускаю обед, то испытываю голод."
+      },
+      {
+        "sentence": "Ice melts if you heat it.",
+        "translation": "Лёд тает, если его нагреть."
+      },
+      {
+        "sentence": "If this sensor detects smoke, the alarm sounds.",
+        "translation": "Каждый раз при обнаружении дыма срабатывает сигнализация.",
+        "focus": "sounds",
+        "contextNotes": "Описан принцип работы устройства. The alarm — единственное число, поэтому у глагола есть -s.",
+        "distractors": [
+          "sound",
+          "sounding"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_a2_08",
+    "lang": "en",
+    "level": "a2",
+    "title": "Сравнение с than",
+    "category": "grammar",
+    "pattern": "признак + -er / more + признак + than",
+    "tags": [
+      "grammar"
+    ],
+    "description": "У коротких прилагательных часто появляется -er. Перед длинными обычно ставят more. У good и bad особые формы better и worse.",
+    "examples": [
+      {
+        "sentence": "This train is faster than the bus.",
+        "translation": "Этот поезд быстрее автобуса."
+      },
+      {
+        "sentence": "The second plan is better.",
+        "translation": "Второй план лучше."
+      },
+      {
+        "sentence": "This chair is more comfortable than mine.",
+        "translation": "Это кресло удобнее моего.",
+        "focus": "more comfortable",
+        "contextNotes": "Comfortable образует сравнительную степень с more. Than вводит второй предмет сравнения.",
+        "distractors": [
+          "comfortabler",
+          "most comfortable"
+        ]
       }
     ]
   },
@@ -75,9 +573,15 @@
     "pattern": "Subject + have/has + Past Participle (V3)",
     "level": "b1",
     "category": "tenses",
-    "tags": ["past_to_present", "result", "experience"],
+    "tags": [
+      "past_to_present",
+      "result",
+      "experience"
+    ],
     "description": "Связывает прошлое с настоящим: выражает жизненный опыт (ever/never), результат действия в настоящем (already/yet/just) или незавершенный период времени.",
-    "contrastWith": ["en_a2_01"],
+    "contrastWith": [
+      "en_a2_01"
+    ],
     "examples": [
       {
         "sentence": "I have already finished my homework.",
@@ -88,7 +592,22 @@
         "sentence": "Have you ever been to Japan?",
         "phonetic": "/hæv juː ˈevər biːn tuː dʒəˈpæn/",
         "translation": "Ты когда-нибудь был в Японии?"
+      },
+      {
+        "sentence": "He has lived here since 2020.",
+        "translation": "Он живёт здесь с 2020 года.",
+        "focus": "has lived",
+        "contextNotes": "Период с 2020 года продолжается до сих пор. С he используем has и причастие lived.",
+        "distractors": [
+          "have lived",
+          "has live"
+        ]
       }
+    ],
+    "timeline": [
+      "Получил задание",
+      "Закончил",
+      "Сейчас · готово"
     ]
   },
   {
@@ -98,30 +617,431 @@
     "pattern": "If + Present Simple, will + Verb (Base)",
     "level": "b1",
     "category": "conditionals",
-    "tags": ["conditions", "future_possibility", "if_clause"],
-    "description": "Используется для выражения реальных и вероятных событий в будущем и их последствий. Важно: после If в придаточном предложении will не ставится!",
+    "tags": [
+      "conditions",
+      "future_possibility",
+      "if_clause"
+    ],
+    "description": "Говорящий считает будущее условие реальным. В обычном прогнозе после if ставят Present Simple, а в результате — will и начальную форму. Если условие идёт вторым, запятая обычно не нужна.",
     "examples": [
       {
         "sentence": "If it rains tomorrow, we will stay at home.",
         "phonetic": "/ɪf ɪt reɪnz təˈmɒroʊ wiː wɪl steɪ æt hoʊm/",
         "translation": "Если завтра пойдет дождь, мы останемся дома."
+      },
+      {
+        "sentence": "I will call if she arrives early.",
+        "translation": "Я позвоню, если она приедет рано.",
+        "focus": "arrives",
+        "contextNotes": "Ожидаемое событие после if выражено в Present Simple. При she к arrive добавляем -s.",
+        "distractors": [
+          "arrive",
+          "will arrives"
+        ]
+      },
+      {
+        "sentence": "If you feel tired, take a break.",
+        "translation": "Если устанешь, сделай перерыв.",
+        "contextNotes": "Вместо прогноза в главной части можно дать совет в повелительной форме."
       }
     ]
   },
   {
-    "id": "en_a1_03",
+    "id": "en_b1_03",
     "lang": "en",
-    "title": "Артикли: A, An, The",
-    "pattern": "a/an + исчисляемое сущ. в ед. ч. | the + конкретное сущ.",
-    "level": "a1",
-    "category": "articles",
-    "tags": ["determiners", "nouns", "basics"],
-    "description": "Неопределенный артикль a/an используется для неисчисляемых или впервые упоминаемых объектов в единственном числе. Определенный артикль the используется, когда предмет конкретен и известен обоим собеседникам.",
+    "level": "b1",
+    "title": "Предшествование (Past Perfect)",
+    "category": "tenses",
+    "pattern": "Кто + had + третья форма глагола",
+    "tags": [
+      "tenses"
+    ],
+    "description": "Отсчёт идёт от момента в прошлом. Had с причастием показывает, что другое действие завершилось ещё раньше. Порядок частей фразы можно менять.",
     "examples": [
       {
-        "sentence": "I saw a dog. The dog was barking.",
-        "phonetic": "/aɪ sɔː ə dɒɡ ðə dɒɡ wɒz ˈbɑːrkɪŋ/",
-        "translation": "Я увидел собаку (какую-то). Собака (эта конкретная) лаяла."
+        "sentence": "When I arrived, the train had left.",
+        "translation": "Когда я приехал, поезд уже ушёл."
+      },
+      {
+        "sentence": "I had never flown before that trip.",
+        "translation": "До той поездки я никогда не летал."
+      },
+      {
+        "sentence": "By the time we got home, the guests had gone.",
+        "translation": "К нашему возвращению гости уже ушли.",
+        "focus": "had gone",
+        "contextNotes": "Сначала гости ушли, затем мы вернулись. После had требуется третья форма go — gone.",
+        "distractors": [
+          "had went",
+          "have go"
+        ]
+      }
+    ],
+    "timeline": [
+      "Поезд ушёл",
+      "Я приехал",
+      "Сейчас · рассказ"
+    ]
+  },
+  {
+    "id": "en_b1_04",
+    "lang": "en",
+    "level": "b1",
+    "title": "Длительность до настоящего (Present Perfect Continuous)",
+    "category": "tenses",
+    "pattern": "Кто + have/has been + глагол с -ing",
+    "tags": [
+      "tenses"
+    ],
+    "description": "Выделите процесс, который тянется до настоящего или только что закончился и оставил заметный след. For задаёт длительность, since — начало.",
+    "examples": [
+      {
+        "sentence": "I have been waiting for an hour.",
+        "translation": "Я жду уже час."
+      },
+      {
+        "sentence": "Your hands are dirty. Have you been gardening?",
+        "translation": "У тебя грязные руки. Ты работал в саду?"
+      },
+      {
+        "sentence": "She has been studying since noon.",
+        "translation": "Она занимается с полудня.",
+        "focus": "has been studying",
+        "contextNotes": "С she берём has, затем been и форму studying. Since noon отмечает точку начала.",
+        "distractors": [
+          "have been studying",
+          "has studying"
+        ]
+      }
+    ],
+    "timeline": [
+      "Начало ожидания",
+      "Прошёл час",
+      "Сейчас · ещё жду"
+    ]
+  },
+  {
+    "id": "en_b1_05",
+    "lang": "en",
+    "level": "b1",
+    "title": "Воображаемая ситуация (Second Conditional)",
+    "category": "conditionals",
+    "pattern": "If + Past Simple, would + глагол",
+    "tags": [
+      "conditionals"
+    ],
+    "description": "Форма прошедшего времени в условии показывает дистанцию от реальности сейчас или в будущем. Для совета часто используют If I were you.",
+    "examples": [
+      {
+        "sentence": "If I had time, I would travel more.",
+        "translation": "Будь у меня время, я бы больше путешествовал."
+      },
+      {
+        "sentence": "If I were you, I would wait.",
+        "translation": "На твоём месте я бы подождал."
+      },
+      {
+        "sentence": "If we lived closer, we would meet more often.",
+        "translation": "Если бы мы жили ближе, мы бы встречались чаще.",
+        "focus": "would meet",
+        "contextNotes": "Lived задаёт воображаемую ситуацию. В результате после would ставьте meet.",
+        "distractors": [
+          "would met",
+          "would meeting"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_b1_06",
+    "lang": "en",
+    "level": "b1",
+    "title": "Страдательный залог (Passive Voice)",
+    "category": "passive",
+    "pattern": "Объект действия + be + третья форма",
+    "tags": [
+      "passive"
+    ],
+    "description": "Начните с того, над чем совершают действие. Время и число показывает be. Если исполнитель важен, добавьте его после by.",
+    "examples": [
+      {
+        "sentence": "The rooms are cleaned daily.",
+        "translation": "Комнаты убирают ежедневно."
+      },
+      {
+        "sentence": "The song was written by my sister.",
+        "translation": "Песню написала моя сестра."
+      },
+      {
+        "sentence": "These keys were found yesterday.",
+        "translation": "Эти ключи нашли вчера.",
+        "focus": "were found",
+        "contextNotes": "Keys требует were в прошедшем времени. Третья форма find — found.",
+        "distractors": [
+          "was found",
+          "were find"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_b1_07",
+    "lang": "en",
+    "level": "b1",
+    "title": "Привычки в прошлом (used to)",
+    "category": "grammar",
+    "pattern": "Кто + used to + глагол",
+    "tags": [
+      "grammar"
+    ],
+    "description": "Расскажите о прежней привычке или состоянии, которые теперь изменились. В вопросах и отрицаниях с did используйте написание use to.",
+    "examples": [
+      {
+        "sentence": "I used to live here.",
+        "translation": "Раньше я жил здесь."
+      },
+      {
+        "sentence": "We didn’t use to eat out.",
+        "translation": "Раньше мы не ходили в кафе."
+      },
+      {
+        "sentence": "Did you use to play tennis?",
+        "translation": "Ты раньше играл в теннис?",
+        "focus": "use to",
+        "contextNotes": "Did уже передаёт прошлое. Сравните с Are you used to playing? — ты привык играть?",
+        "distractors": [
+          "using to",
+          "be used to"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_b1_08",
+    "lang": "en",
+    "level": "b1",
+    "title": "Косвенные вопросы",
+    "category": "grammar",
+    "pattern": "Вводная фраза + вопросительное слово + кто + глагол",
+    "tags": [
+      "grammar"
+    ],
+    "description": "Внутри вежливой просьбы о сведениях сохраняйте порядок слов утверждения. Для вопроса с ответом «да» или «нет» подойдут if и whether.",
+    "examples": [
+      {
+        "sentence": "Could you tell me where he lives?",
+        "translation": "Подскажите, где он живёт?"
+      },
+      {
+        "sentence": "Do you know if she is free?",
+        "translation": "Ты знаешь, свободна ли она?"
+      },
+      {
+        "sentence": "Do you know where the station is?",
+        "translation": "Вы знаете, где станция?",
+        "focus": "the station is",
+        "contextNotes": "Вопросительный порядок уже есть в Do you know. После where сначала назовите станцию, затем поставьте is.",
+        "distractors": [
+          "is the station",
+          "does the station be"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_b2_01",
+    "lang": "en",
+    "level": "b2",
+    "title": "Несбывшееся прошлое (Third Conditional)",
+    "category": "conditionals",
+    "pattern": "If + had + третья форма, would have + третья форма",
+    "tags": [
+      "conditionals"
+    ],
+    "description": "Представьте другое развитие уже завершившихся событий. Условие относится к прошлому, воображаемый результат тоже остался в прошлом.",
+    "examples": [
+      {
+        "sentence": "If I had known, I would have called.",
+        "translation": "Если бы я знал, я бы позвонил."
+      },
+      {
+        "sentence": "We would have won if we had trained harder.",
+        "translation": "Мы бы выиграли, если бы тренировались усерднее."
+      },
+      {
+        "sentence": "If she had left earlier, she would have caught the train.",
+        "translation": "Если бы она вышла раньше, она бы успела на поезд.",
+        "focus": "would have caught",
+        "contextNotes": "После would требуется have, затем третья форма catch — caught. Поезд уже ушёл.",
+        "distractors": [
+          "would have catch",
+          "would had caught"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_b2_02",
+    "lang": "en",
+    "level": "b2",
+    "title": "Вывод о прошлом (must have, might have, can’t have)",
+    "category": "modals",
+    "pattern": "Модальный глагол + have + третья форма",
+    "tags": [
+      "modals"
+    ],
+    "description": "Must have передаёт уверенный вывод по признакам, might have допускает возможность, can’t have выражает уверенность в невозможности события.",
+    "examples": [
+      {
+        "sentence": "He must have forgotten.",
+        "translation": "Он, должно быть, забыл."
+      },
+      {
+        "sentence": "I might have left it at work.",
+        "translation": "Возможно, я оставил это на работе."
+      },
+      {
+        "sentence": "She can’t have taken it. She was abroad.",
+        "translation": "Она никак не могла это взять. Она была за границей.",
+        "focus": "can’t have",
+        "contextNotes": "Говорящий исключает возможность. Have перед taken относит вывод к прошлому.",
+        "distractors": [
+          "must have",
+          "might have"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_b2_03",
+    "lang": "en",
+    "level": "b2",
+    "title": "Заказ услуги (have something done)",
+    "category": "passive",
+    "pattern": "Кто + have + предмет + третья форма",
+    "tags": [
+      "passive"
+    ],
+    "description": "Если работу по вашей просьбе выполняет другой человек, поставьте предмет между have и причастием. Время выражает have. В разговоре встречается get.",
+    "examples": [
+      {
+        "sentence": "I had my hair cut.",
+        "translation": "Мне постригли волосы."
+      },
+      {
+        "sentence": "We are having the roof repaired.",
+        "translation": "Нам сейчас ремонтируют крышу."
+      },
+      {
+        "sentence": "I had my bike fixed at the shop.",
+        "translation": "Мне починили велосипед в мастерской.",
+        "focus": "fixed",
+        "contextNotes": "Между had и fixed стоит предмет услуги. I fixed my bike означало бы, что я сам его починил.",
+        "distractors": [
+          "fix",
+          "to fix"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_b2_04",
+    "lang": "en",
+    "level": "b2",
+    "title": "Результат к сроку (Future Perfect)",
+    "category": "tenses",
+    "pattern": "Кто + will have + третья форма",
+    "tags": [
+      "tenses"
+    ],
+    "description": "Мысленно переместитесь к будущему сроку и назовите то, что к нему уже завершится. By задаёт крайний срок, by the time вводит событие.",
+    "examples": [
+      {
+        "sentence": "By Friday I will have finished the report.",
+        "translation": "К пятнице я закончу отчёт."
+      },
+      {
+        "sentence": "Will you have moved by then?",
+        "translation": "К тому времени ты уже переедешь?"
+      },
+      {
+        "sentence": "By noon they will have written the draft.",
+        "translation": "К полудню они уже напишут черновик.",
+        "focus": "written",
+        "contextNotes": "После will have нужна третья форма write — written. Полдень служит точкой проверки результата.",
+        "distractors": [
+          "wrote",
+          "write"
+        ]
+      }
+    ],
+    "timeline": [
+      "Сейчас · работа",
+      "Отчёт будет готов",
+      "Пятница · срок"
+    ]
+  },
+  {
+    "id": "en_c1_01",
+    "lang": "en",
+    "level": "c1",
+    "title": "Инверсия после отрицательных наречий",
+    "category": "grammar",
+    "pattern": "Never / Rarely + вспомогательный глагол + кто + действие",
+    "tags": [
+      "grammar"
+    ],
+    "description": "В формальном стиле вынесенное в начало ограничительное или отрицательное наречие вызывает инверсию. Если вспомогательного глагола нет, добавьте do, does или did.",
+    "examples": [
+      {
+        "sentence": "Never have I seen such a view.",
+        "translation": "Никогда я не видел такого вида."
+      },
+      {
+        "sentence": "Rarely does she complain.",
+        "translation": "Она крайне редко жалуется."
+      },
+      {
+        "sentence": "Only then did I realise my mistake.",
+        "translation": "Только тогда я осознал свою ошибку.",
+        "focus": "did I realise",
+        "contextNotes": "После вынесенного Only then нужен обратный порядок. Did несёт прошедшее время, поэтому realise остаётся в начальной форме.",
+        "distractors": [
+          "I did realise",
+          "did I realised"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "en_c1_02",
+    "lang": "en",
+    "level": "c1",
+    "title": "Условие без if",
+    "category": "conditionals",
+    "pattern": "Had + кто + третья форма, would have + третья форма",
+    "tags": [
+      "conditionals"
+    ],
+    "description": "В формальном условии о прошлом можно убрать if и поставить had перед подлежащим. Результат строится так же, как в полном условном предложении.",
+    "examples": [
+      {
+        "sentence": "Had I known, I would have stayed.",
+        "translation": "Знай я об этом, я бы остался."
+      },
+      {
+        "sentence": "Had we not hurried, we would have been late.",
+        "translation": "Если бы мы не поспешили, мы бы опоздали."
+      },
+      {
+        "sentence": "Had she asked, I would have helped.",
+        "translation": "Если бы она попросила, я бы помог.",
+        "focus": "Had she asked",
+        "contextNotes": "Исходная форма — If she had asked. При инверсии had переходит в начало, asked сохраняется.",
+        "distractors": [
+          "Had she ask",
+          "Did she asked"
+        ]
       }
     ]
   }

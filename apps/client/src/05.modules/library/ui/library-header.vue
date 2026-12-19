@@ -38,7 +38,7 @@ const filterCount = computed(() => Number(lang.value !== 'all') + Number(props.s
 
 <template>
   <header class="library-header">
-    <KitPageHeader title="Insight Book" :subtitle="t('library.headerSubtitle')">
+    <KitPageHeader stable-actions title="Insight Book" :subtitle="t('library.headerSubtitle')">
       <template #navigation>
         <KitBtn
           v-if="showMenuBtn"

@@ -28,6 +28,8 @@ export interface RuleExample {
   translation: string
   audioUrl?: string
   contextNotes?: string
+  focus?: string
+  distractors?: string[]
 }
 
 export interface Rule {
@@ -40,6 +42,7 @@ export interface Rule {
   category: string // 'tenses', 'grammar', 'lexical', 'collocation', 'measure_words', 'modals'
   tags: string[] // Подкатегории: 'sentence_structure', 'particles', 'aspect'
   description: string
+  timeline?: string[]
   contrastWith?: string[] // С какими правилами часто путают (например, Past Simple vs Present Perfect)
   examples: RuleExample[]
 }

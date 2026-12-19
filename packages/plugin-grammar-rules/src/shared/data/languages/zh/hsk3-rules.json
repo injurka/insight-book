@@ -1,0 +1,342 @@
+[
+  {
+    "id": "hsk3_gram_01",
+    "title": "Результат действия с 把",
+    "pattern": "Кто + 把 + объект + действие + результат",
+    "hskLevel": "hsk3",
+    "category": "grammar",
+    "tags": [
+      "sentence_structure"
+    ],
+    "description": "Вынесите знакомый собеседнику предмет перед глаголом, чтобы показать, что с ним сделали. Уточните результат или новое место предмета. Отрицание 没 ставят перед 把.",
+    "examples": [
+      {
+        "sentence": "请把门关上。",
+        "pinyin": "Qǐng bǎ mén guānshang.",
+        "translation": "Закрой, пожалуйста, дверь."
+      },
+      {
+        "sentence": "我没把书带来。",
+        "pinyin": "Wǒ méi bǎ shū dàilai.",
+        "translation": "Я не принёс книгу."
+      },
+      {
+        "sentence": "她把钥匙放在桌子上了。",
+        "pinyin": "Tā bǎ yàoshi fàng zài zhuōzi shang le.",
+        "translation": "Она положила ключи на стол.",
+        "focus": "把",
+        "distractors": [
+          "被",
+          "比"
+        ],
+        "contextNotes": "钥匙 — предмет, который переместили. После 放 названо его новое место."
+      }
+    ]
+  },
+  {
+    "id": "hsk3_gram_02",
+    "title": "Пассивная конструкция с 被",
+    "pattern": "Объект + 被 + исполнитель + действие",
+    "hskLevel": "hsk3",
+    "category": "grammar",
+    "tags": [
+      "sentence_structure"
+    ],
+    "description": "Начните с того, кто или что испытало действие. После 被 можно назвать исполнителя. Если он неизвестен или неважен, сразу переходите к действию и результату.",
+    "examples": [
+      {
+        "sentence": "我的自行车被偷了。",
+        "pinyin": "Wǒ de zìxíngchē bèi tōu le.",
+        "translation": "Мой велосипед украли."
+      },
+      {
+        "sentence": "蛋糕被弟弟吃完了。",
+        "pinyin": "Dàngāo bèi dìdi chīwán le.",
+        "translation": "Младший брат съел весь торт."
+      },
+      {
+        "sentence": "窗户被风吹开了。",
+        "pinyin": "Chuānghu bèi fēng chuīkāi le.",
+        "translation": "Ветер распахнул окно.",
+        "focus": "被",
+        "distractors": [
+          "把",
+          "比"
+        ],
+        "contextNotes": "Окно испытывает действие, а ветер его вызывает. Поэтому перед 风 ставится 被."
+      }
+    ]
+  },
+  {
+    "id": "hsk3_gram_03",
+    "title": "Одновременные действия с 一边…一边…",
+    "pattern": "Кто + 一边 + действие + 一边 + действие",
+    "hskLevel": "hsk3",
+    "category": "grammar",
+    "tags": [
+      "sentence_structure"
+    ],
+    "description": "Покажите два процесса, которые идут одновременно. Обычно у них один исполнитель. Если одно действие начинается после другого, подойдёт 先…再…",
+    "examples": [
+      {
+        "sentence": "她一边走一边唱歌。",
+        "pinyin": "Tā yìbiān zǒu yìbiān chànggē.",
+        "translation": "Она идёт и поёт."
+      },
+      {
+        "sentence": "我们一边吃饭一边聊天。",
+        "pinyin": "Wǒmen yìbiān chīfàn yìbiān liáotiān.",
+        "translation": "Мы болтаем за едой."
+      },
+      {
+        "sentence": "他一边听音乐，一边做饭。",
+        "pinyin": "Tā yìbiān tīng yīnyuè, yìbiān zuòfàn.",
+        "translation": "Он готовит под музыку.",
+        "focus": "一边",
+        "distractors": [
+          "再",
+          "所以"
+        ],
+        "contextNotes": "Повтор 一边 объединяет два одновременных занятия. Слушать музыку он продолжает и во время готовки."
+      }
+    ]
+  },
+  {
+    "id": "hsk3_gram_04",
+    "title": "Постепенное изменение с 越来越",
+    "pattern": "Кто или что + 越来越 + признак",
+    "hskLevel": "hsk3",
+    "category": "grammar",
+    "tags": [
+      "sentence_structure"
+    ],
+    "description": "Используйте 越来越, когда один признак меняется со временем. После конструкции ставьте сам признак без 很. Возможны также глаголы чувств и отношения.",
+    "examples": [
+      {
+        "sentence": "天气越来越冷了。",
+        "pinyin": "Tiānqì yuèláiyuè lěng le.",
+        "translation": "Становится всё холоднее."
+      },
+      {
+        "sentence": "我越来越喜欢这里了。",
+        "pinyin": "Wǒ yuèláiyuè xǐhuan zhèlǐ le.",
+        "translation": "Мне здесь всё больше нравится."
+      },
+      {
+        "sentence": "他的汉语越来越好了。",
+        "pinyin": "Tā de Hànyǔ yuèláiyuè hǎo le.",
+        "translation": "Его китайский становится всё лучше.",
+        "focus": "越来越",
+        "distractors": [
+          "最",
+          "比"
+        ],
+        "contextNotes": "越来越 перед 好 показывает постепенный рост. Второй участник сравнения здесь не нужен."
+      }
+    ]
+  },
+  {
+    "id": "hsk3_gram_05",
+    "title": "Зависимость с 越…越…",
+    "pattern": "越 + действие или признак + 越 + результат",
+    "hskLevel": "hsk3",
+    "category": "grammar",
+    "tags": [
+      "sentence_structure"
+    ],
+    "description": "Свяжите два меняющихся признака по модели «чем…, тем…». Если действующие лица разные, укажите каждое перед соответствующим 越.",
+    "examples": [
+      {
+        "sentence": "我越想越担心。",
+        "pinyin": "Wǒ yuè xiǎng yuè dānxīn.",
+        "translation": "Чем больше я думаю, тем сильнее волнуюсь."
+      },
+      {
+        "sentence": "你说得越快，我越听不懂。",
+        "pinyin": "Nǐ shuō de yuè kuài, wǒ yuè tīngbudǒng.",
+        "translation": "Чем быстрее ты говоришь, тем меньше я понимаю."
+      },
+      {
+        "sentence": "这本书越看越有意思。",
+        "pinyin": "Zhè běn shū yuè kàn yuè yǒuyìsi.",
+        "translation": "Чем дальше читаешь эту книгу, тем интереснее.",
+        "focus": "越",
+        "distractors": [
+          "更",
+          "再"
+        ],
+        "contextNotes": "Первое 越 вводит чтение, второе показывает, как вместе с ним растёт интерес."
+      }
+    ]
+  },
+  {
+    "id": "hsk3_gram_06",
+    "title": "Условие с 如果…就…",
+    "pattern": "如果 + условие + подлежащее + 就 + действие",
+    "hskLevel": "hsk3",
+    "category": "grammar",
+    "tags": [
+      "sentence_structure"
+    ],
+    "description": "Опишите возможную ситуацию и то, что произойдёт при этом условии. Во второй части 就 обычно располагается после подлежащего. Для отрицания поставьте 不 перед основным глаголом.",
+    "examples": [
+      {
+        "sentence": "如果明天下雨，我们就不去了。",
+        "pinyin": "Rúguǒ míngtiān xiàyǔ, wǒmen jiù bú qù le.",
+        "translation": "Если завтра пойдёт дождь, мы не пойдём."
+      },
+      {
+        "sentence": "如果你有空，就来我家吧。",
+        "pinyin": "Rúguǒ nǐ yǒu kòng, jiù lái wǒ jiā ba.",
+        "translation": "Если будешь свободен, заходи ко мне."
+      },
+      {
+        "sentence": "如果你去，我就去。",
+        "pinyin": "Rúguǒ nǐ qù, wǒ jiù qù.",
+        "translation": "Если ты пойдёшь, то пойду и я.",
+        "focus": "就",
+        "distractors": [
+          "但是",
+          "因为"
+        ],
+        "contextNotes": "就 связывает моё решение с твоим. Оно стоит между 我 и 去."
+      }
+    ]
+  },
+  {
+    "id": "hsk3_gram_07",
+    "title": "Возможность результата с 得 и 不",
+    "pattern": "Глагол + 得 / 不 + результат",
+    "hskLevel": "hsk3",
+    "category": "grammar",
+    "tags": [
+      "sentence_structure"
+    ],
+    "description": "Покажите, достижим ли результат в данных условиях. Между действием и результатом поставьте 得 для возможности и 不 для невозможности. Для вопроса можно повторить обе формы.",
+    "examples": [
+      {
+        "sentence": "我看得懂这封信。",
+        "pinyin": "Wǒ kàndedǒng zhè fēng xìn.",
+        "translation": "Я могу понять это письмо."
+      },
+      {
+        "sentence": "你听得见听不见？",
+        "pinyin": "Nǐ tīngdejiàn tīngbujiàn?",
+        "translation": "Тебе слышно или нет?"
+      },
+      {
+        "sentence": "字太小了，我看不清楚。",
+        "pinyin": "Zì tài xiǎo le, wǒ kàn bu qīngchu.",
+        "translation": "Буквы слишком мелкие, я не могу их разобрать.",
+        "focus": "不",
+        "distractors": [
+          "得",
+          "没"
+        ],
+        "contextNotes": "Зрение не позволяет достичь результата 清楚. 不 стоит внутри сочетания 看清楚."
+      }
+    ]
+  },
+  {
+    "id": "hsk3_gram_08",
+    "title": "Полное отсутствие с 一…也不",
+    "pattern": "一 + счётное слово + предмет + 也 + 不 / 没 + действие",
+    "hskLevel": "hsk3",
+    "category": "grammar",
+    "tags": [
+      "sentence_structure"
+    ],
+    "description": "Чтобы подчеркнуть полное отсутствие, вынесите минимальное количество в начало группы и добавьте 也 или 都 с отрицанием. Для несостоявшегося действия используйте 没.",
+    "examples": [
+      {
+        "sentence": "我一个人也不认识。",
+        "pinyin": "Wǒ yí ge rén yě bú rènshi.",
+        "translation": "Я никого не знаю."
+      },
+      {
+        "sentence": "今天我一本书也没买。",
+        "pinyin": "Jīntiān wǒ yì běn shū yě méi mǎi.",
+        "translation": "Сегодня я не купил ни одной книги."
+      },
+      {
+        "sentence": "他一句话也没说。",
+        "pinyin": "Tā yí jù huà yě méi shuō.",
+        "translation": "Он не сказал ни слова.",
+        "focus": "没",
+        "distractors": [
+          "很",
+          "在"
+        ],
+        "contextNotes": "一句话 задаёт минимальное количество. 也没 отрицает даже этот минимум."
+      }
+    ]
+  },
+  {
+    "id": "hsk3_gram_09",
+    "title": "Достаточное условие с 只要…就…",
+    "pattern": "只要 + достаточное условие + 就 + результат",
+    "hskLevel": "hsk3",
+    "category": "grammar",
+    "tags": [
+      "sentence_structure"
+    ],
+    "description": "Сообщите, какого условия уже достаточно для результата. Сравните с 只有…才…, где подчёркивается обязательность условия.",
+    "examples": [
+      {
+        "sentence": "只要你来，我就高兴。",
+        "pinyin": "Zhǐyào nǐ lái, wǒ jiù gāoxìng.",
+        "translation": "Мне достаточно, чтобы ты пришёл, и я буду рад."
+      },
+      {
+        "sentence": "只要有时间，我就去游泳。",
+        "pinyin": "Zhǐyào yǒu shíjiān, wǒ jiù qù yóuyǒng.",
+        "translation": "Как только есть время, я иду плавать."
+      },
+      {
+        "sentence": "只要你愿意，我就帮你。",
+        "pinyin": "Zhǐyào nǐ yuànyì, wǒ jiù bāng nǐ.",
+        "translation": "Тебе достаточно захотеть, и я помогу.",
+        "focus": "只要",
+        "distractors": [
+          "只有",
+          "虽然"
+        ],
+        "contextNotes": "Желание собеседника — достаточное условие. Результат вводит 就."
+      }
+    ]
+  },
+  {
+    "id": "hsk3_gram_10",
+    "title": "Необходимое условие с 只有…才…",
+    "pattern": "只有 + необходимое условие + 才 + результат",
+    "hskLevel": "hsk3",
+    "category": "grammar",
+    "tags": [
+      "sentence_structure"
+    ],
+    "description": "Используйте эту пару для ограничения «только если». Без названного условия результат недостижим. Перед 才 можно поставить подлежащее второй части.",
+    "examples": [
+      {
+        "sentence": "只有买票，才能进去。",
+        "pinyin": "Zhǐyǒu mǎi piào, cái néng jìnqu.",
+        "translation": "Войти можно, только купив билет."
+      },
+      {
+        "sentence": "只有你来，我才去。",
+        "pinyin": "Zhǐyǒu nǐ lái, wǒ cái qù.",
+        "translation": "Я пойду, только если ты придёшь."
+      },
+      {
+        "sentence": "只有多练习，才能说得更好。",
+        "pinyin": "Zhǐyǒu duō liànxí, cái néng shuō de gèng hǎo.",
+        "translation": "Только с большой практикой можно говорить лучше.",
+        "focus": "才",
+        "distractors": [
+          "就",
+          "但是"
+        ],
+        "contextNotes": "Тренировка представлена как необходимое условие. 才 стоит перед 能."
+      }
+    ]
+  }
+]

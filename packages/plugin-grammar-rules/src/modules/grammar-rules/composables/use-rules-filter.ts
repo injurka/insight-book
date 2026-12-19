@@ -3,15 +3,15 @@ import type { LanguageConfig, Rule } from '../../../shared/types'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-function matchesSearch(rule: Rule, query: string): boolean {
-  if (!query) {
-    return true
-  }
+function normalize(text: string) {
+  return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+}
 
-  return rule.title.toLowerCase().includes(query)
-    || rule.description.toLowerCase().includes(query)
-    || rule.tags.some(tag => tag.toLowerCase().includes(query))
-    || rule.examples.some(ex => ex.sentence.toLowerCase().includes(query) || ex.translation.toLowerCase().includes(query))
+function matchesSearch(rule: Rule, query: string): boolean {
+  if (!query)
+    return true
+
+  return [rule.title, rule.description, rule.pattern, ...rule.tags, ...rule.examples.flatMap(ex => [ex.sentence, ex.translation, ex.contextNotes, ex.phonetic])].some(text => text && normalize(text).includes(query))
 }
 
 function matchesSelectedCategory(rule: Rule, category: string): boolean {
@@ -33,6 +33,7 @@ export function useRulesFilter(rules: Ref<Rule[]>, currentConfig?: Ref<LanguageC
   // Reset filters if language changes
   if (currentConfig) {
     watch(currentConfig, () => {
+      searchQuery.value = ''
       selectedCategory.value = 'all'
       selectedLevel.value = 'all'
     })
@@ -74,7 +75,7 @@ export function useRulesFilter(rules: Ref<Rule[]>, currentConfig?: Ref<LanguageC
 
   const levelOptions = computed(() => {
     if (currentConfig?.value?.levels) {
-      return currentConfig.value.levels.map(l => ({
+      return currentConfig.value.levels.filter(l => levelCounts.value[l.id]).map(l => ({
         value: l.id,
         label: l.label,
         count: levelCounts.value[l.id] || 0,
@@ -85,9 +86,9 @@ export function useRulesFilter(rules: Ref<Rule[]>, currentConfig?: Ref<LanguageC
   })
 
   const filteredRules = computed(() => {
-    return rules.value.filter((rule) => {
-      const query = searchQuery.value.trim().toLowerCase()
+    const query = normalize(searchQuery.value.trim())
 
+    return rules.value.filter((rule) => {
       return matchesSearch(rule, query)
         && matchesSelectedCategory(rule, selectedCategory.value)
         && matchesSelectedLevel(rule, selectedLevel.value)

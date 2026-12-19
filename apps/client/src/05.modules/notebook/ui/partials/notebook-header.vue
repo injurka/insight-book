@@ -28,12 +28,12 @@ const { t } = useI18n()
 
 <template>
   <header class="notebook-header">
-    <KitPageHeader :title="t('notebook.title')" :subtitle="t('notebook.headerSubtitle')">
+    <KitPageHeader stable-actions :title="t('notebook.title')" :subtitle="t('notebook.headerSubtitle')">
       <template #navigation>
         <KitBtn icon="mdi:arrow-left" variant="text" @click="router.back()" />
       </template>
       <template #actions>
-        <GlobalActions hide-notebook />
+        <GlobalActions />
       </template>
     </KitPageHeader>
 

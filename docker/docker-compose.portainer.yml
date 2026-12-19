@@ -42,9 +42,7 @@ services:
       YANDEX_CLIENT_SECRET: "${YANDEX_CLIENT_SECRET:-}"
       UNISENDER_API_KEY: "${UNISENDER_API_KEY:-}"
 
-      # Observability and frontend URLs
-      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://signoz-ingester:4318}"
-      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-insight-book-server}"
+      # Frontend URLs
       FRONTEND_URL: "${FRONTEND_URL:-https://insight-book.ru}"
       ADMIN_FRONTEND_URL: "${ADMIN_FRONTEND_URL:-https://insight-book-admin.limited-dissolve.ru}"
 

@@ -2,7 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { loadLanguageAsync } from '~/00.plugins/i18n'
 import { pluginManager } from '~/00.plugins/plugin-manager'
 import { ThemesVariant, useChangeTheme } from '~/01.shared/composables/use-change-theme'
@@ -16,13 +16,7 @@ import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import UserProfileSection from './partials/user-profile-section.vue'
 
-interface Props {
-  hideDictionary?: boolean
-  hideNotebook?: boolean
-}
-
-defineProps<Props>()
-
+const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const pwaStore = usePwaStore()
@@ -31,6 +25,11 @@ const { t } = useI18n()
 const settingsStore = useGlobalSettingsStore()
 const { trackEvent } = useTracking()
 
+const sections = [
+  { path: AppRoutePaths.Home, icon: 'mdi:home-outline', label: 'routes.home' },
+  { path: AppRoutePaths.Notebook, icon: 'mdi:bookmark-outline', label: 'globalActions.myNotebook' },
+  { path: AppRoutePaths.Dictionary, icon: 'mdi:book-open-page-variant-outline', label: 'globalActions.myDictionary' },
+]
 const appLangOptions = [
   { label: 'Русский', value: 'ru' },
   { label: 'English', value: 'en' },
@@ -77,13 +76,11 @@ async function setLanguage(lang: string) {
     }).catch(() => {})
   }
 }
-function openDictionary() {
+function openSection(path: string) {
   mainDropdownRef.value?.close()
-  router.push(AppRoutePaths.Dictionary)
-}
-function openNotebook() {
-  mainDropdownRef.value?.close()
-  router.push(AppRoutePaths.Notebook)
+
+  if (route.path !== path)
+    router.push(path)
 }
 function openSettings() {
   mainDropdownRef.value?.close()
@@ -145,20 +142,14 @@ async function handleLogout() {
     <!-- Для авторизованных или single-mode: единое меню -->
     <template v-else>
       <KitBtn
-        v-if="!hideDictionary"
-        icon="mdi:book-open-page-variant-outline"
-        variant="text"
+        v-for="section in sections"
+        :key="section.path"
+        :icon="section.icon"
+        :variant="route.path === section.path ? 'tonal' : 'text'"
         :ripple="false"
-        :aria-label="t('globalActions.myDictionary')"
-        @click="openDictionary"
-      />
-      <KitBtn
-        v-if="!hideNotebook"
-        icon="mdi:bookmark-outline"
-        variant="text"
-        :ripple="false"
-        :aria-label="t('globalActions.myNotebook')"
-        @click="openNotebook"
+        :aria-label="t(section.label)"
+        :aria-current="route.path === section.path ? 'page' : undefined"
+        @click="openSection(section.path)"
       />
       <KitDropdown
         ref="mainDropdownRef"
@@ -238,9 +229,12 @@ async function handleLogout() {
   display: flex;
   gap: 8px;
   align-items: center;
-  margin-left: 12px;
+  @include media-down(sm) {
+    gap: 2px;
+  }
 }
 
+.global-actions [aria-current='page'],
 .is-active-btn {
   color: var(--fg-accent-color) !important;
 }

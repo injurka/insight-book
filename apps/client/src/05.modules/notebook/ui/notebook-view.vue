@@ -424,7 +424,7 @@ onMounted(async () => {
 
   position: relative;
   z-index: 1;
-  max-width: 1000px;
+  max-width: 1300px;
   width: 100%;
   margin: 0 auto;
   min-height: min-content;

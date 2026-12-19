@@ -63,7 +63,7 @@ function evaluateClozeChoice(test: ClozeChoiceTest, selectedOption: string | nul
 }
 
 function evaluateClozeInput(test: ClozeInputTest, typedInput: string): AnswerEvaluation {
-  const userAnswerText = typedInput.trim()
+  const userAnswerText = typedInput.trim().replace(/\s+/g, ' ')
   const expectedAnswerText = test.validAnswers[0] || ''
   const normalizedUser = userAnswerText.toLowerCase().replace(/['’]/g, '\'')
 
@@ -102,6 +102,27 @@ function evaluateAnswer(
     default:
       return { isCorrect: false, userAnswerText: '', expectedAnswerText: '' }
   }
+}
+
+function shuffled<T>(items: T[]): T[] {
+  const result = [...items]
+
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const previous = result[i]
+    result[i] = result[j]
+    result[j] = previous
+  }
+
+  return result
+}
+
+function prepareQuestion(test: RuleTest): RuleTest {
+  if ('options' in test) {
+    return { ...test, options: shuffled<string | MultipleChoiceOption>(test.options) } as RuleTest
+  }
+
+  return test
 }
 
 export function useTestEngine(tests: Ref<RuleTest[]>, rules: Ref<Rule[]>, options?: TestEngineOptions) {
@@ -154,12 +175,12 @@ export function useTestEngine(tests: Ref<RuleTest[]>, rules: Ref<Rule[]>, option
     if (t.type === 'sentence_scramble') {
       const scrambleTest = t as SentenceScrambleTest
       // Shuffle tokens for scramble pool
-      scrambleAvailableTokens.value = [...scrambleTest.tokens].sort(() => Math.random() - 0.5)
+      scrambleAvailableTokens.value = shuffled(scrambleTest.tokens)
     }
   }
 
   const initSession = (newTests?: RuleTest[]) => {
-    sessionTests.value = newTests ? [...newTests] : [...tests.value]
+    sessionTests.value = (newTests ?? tests.value).map(prepareQuestion)
     currentTestIndex.value = 0
     score.value = 0
     streak.value = 0
@@ -171,7 +192,7 @@ export function useTestEngine(tests: Ref<RuleTest[]>, rules: Ref<Rule[]>, option
 
   watch(tests, (newTests) => {
     if (!isSubmitted.value && (sessionTests.value.length === 0 || currentTestIndex.value === 0)) {
-      sessionTests.value = [...newTests]
+      sessionTests.value = newTests.map(prepareQuestion)
       initCurrentQuestion()
     }
   }, { immediate: true })
@@ -217,7 +238,7 @@ export function useTestEngine(tests: Ref<RuleTest[]>, rules: Ref<Rule[]>, option
       case 'cloze_input':
         return typedInput.value.trim().length > 0
       case 'sentence_scramble':
-        return scrambleSelectedTokens.value.length > 0
+        return scrambleSelectedTokens.value.length > 0 && !scrambleAvailableTokens.value.length
       default:
         return selectedOption.value !== null
     }

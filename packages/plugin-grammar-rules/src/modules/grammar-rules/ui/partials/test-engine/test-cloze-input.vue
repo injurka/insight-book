@@ -30,7 +30,7 @@ const { t } = useI18n()
         :placeholder="t('plugins.grammar-rules.typeAnswerPlaceholder')"
         :disabled="isSubmitted"
         class="answer-input"
-        @keydown.enter="emit('submit')"
+        @keydown.enter.stop="!$event.isComposing && emit('submit')"
       />
     </div>
 

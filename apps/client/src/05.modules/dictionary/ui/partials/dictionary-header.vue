@@ -52,12 +52,12 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
 
 <template>
   <header class="dict-header">
-    <KitPageHeader :title="t('dictionary.title')" :subtitle="t('dictionary.headerSubtitle')">
+    <KitPageHeader stable-actions :title="t('dictionary.title')" :subtitle="t('dictionary.headerSubtitle')">
       <template #navigation>
         <KitBtn icon="mdi:arrow-left" variant="text" @click="router.back()" />
       </template>
       <template #actions>
-        <GlobalActions hide-dictionary />
+        <GlobalActions />
       </template>
     </KitPageHeader>
 

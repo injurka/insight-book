@@ -175,11 +175,10 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 .dictionary-page {
-  padding-top: calc(16px + var(--safe-area-top));
-  padding: 12px;
+  padding: calc(16px + var(--safe-area-top)) 16px 0;
   position: relative;
   z-index: 1;
-  max-width: 1200px;
+  max-width: 1300px;
   width: 100%;
   margin: 0 auto;
   height: 100%;
@@ -191,6 +190,7 @@ onUnmounted(() => {
   flex-direction: column;
 
   @include media-down(md) {
+    padding-inline: 8px;
     padding-top: calc(8px + var(--safe-area-top));
   }
 }

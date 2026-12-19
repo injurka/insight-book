@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Rule, SupportedLanguage } from '../../../shared/types'
-import { computed, ref, toRef } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { KitBtn, KitSelect, KitTabs } from '~/02.kit'
@@ -12,7 +12,6 @@ import RulesTestTab from './partials/rules-test-tab.vue'
 
 const { t } = useI18n()
 const router = useRouter()
-
 const {
   currentLanguage,
   availableLanguages,
@@ -23,7 +22,6 @@ const {
   setLanguage,
   addCustomTests,
 } = useGrammarCatalog()
-
 const {
   searchQuery,
   selectedCategory,
@@ -34,8 +32,10 @@ const {
 } = useRulesFilter(rules, currentConfig)
 
 const currentLangRef = toRef(currentLanguage)
-const { getRuleSrs, rulesDueForReview } = useGrammarSrs(rules, currentLangRef)
 
+const srs = useGrammarSrs(filteredRules, currentLangRef)
+
+const { getRuleSrs, rulesDueForReview } = srs
 const activeTab = ref<'rules' | 'test'>('rules')
 const targetRuleForTest = ref<Rule | null>(null)
 
@@ -53,7 +53,6 @@ const tabItems = computed(() => [
     icon: 'mdi:clipboard-check-outline',
   },
 ])
-
 const languageSelectOptions = computed(() => {
   return availableLanguages.value.map(lang => ({
     label: lang.name,
@@ -62,23 +61,26 @@ const languageSelectOptions = computed(() => {
   }))
 })
 
+watch(activeTab, (tab) => {
+  if (tab === 'rules')
+    targetRuleForTest.value = null
+})
+
 function onLanguageChange(val: unknown) {
   if (typeof val === 'string') {
     setLanguage(val as SupportedLanguage)
     targetRuleForTest.value = null
   }
 }
-
 function onStartRuleTest(generatedTests: typeof tests.value) {
+  targetRuleForTest.value = rules.value.find(rule => rule.id === generatedTests[0]?.ruleId) || null
   addCustomTests(generatedTests)
   activeTab.value = 'test'
 }
-
 function onPracticeRule(rule: Rule) {
   targetRuleForTest.value = rule
   activeTab.value = 'test'
 }
-
 function onClearTargetRule() {
   targetRuleForTest.value = null
 }
@@ -139,9 +141,10 @@ function onClearTargetRule() {
         </template>
         <template #test>
           <RulesTestTab
+            :key="currentLanguage"
             :filtered-rules="filteredRules"
             :tests="tests"
-            :current-lang="currentLanguage"
+            :srs="srs"
             :target-rule="targetRuleForTest"
             @clear-target-rule="onClearTargetRule"
             @back-to-rules="activeTab = 'rules'"

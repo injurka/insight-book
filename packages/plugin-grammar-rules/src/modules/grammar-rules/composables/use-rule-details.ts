@@ -31,21 +31,16 @@ export function useRuleDetails() {
   const isLoading = ref(false)
   const error = ref<string | null>(null)
 
-  const fetchExplanation = async (rule: Rule, targetLang?: string, forceRefresh = false) => {
-    const lang = targetLang || (locale.value as string) || 'ru'
+  let requestId = 0
 
-    if (!forceRefresh) {
-      const cached = getCachedExplanation(rule.id)
+  const regenerate = async () => {
+    const rule = selectedRule.value
 
-      if (cached) {
-        explanation.value = cached
-        isLoading.value = false
-        error.value = null
+    if (!rule || isLoading.value)
+      return
 
-        return
-      }
-    }
-
+    const lang = locale.value
+    const id = ++requestId
     isLoading.value = true
     error.value = null
     explanation.value = ''
@@ -53,37 +48,38 @@ export function useRuleDetails() {
     try {
       const generated = await generateRuleExplanationViaLlm(rule, lang)
 
+      if (id !== requestId)
+        return
+
       if (generated) {
         explanation.value = generated
-        setCachedExplanation(rule.id, generated)
+        setCachedExplanation(`${lang}:${rule.id}`, generated)
       }
       else {
         error.value = 'Failed to generate explanation'
       }
     }
     catch (e: unknown) {
+      if (id !== requestId)
+        return
+
       const msg = e instanceof Error ? e.message : 'Error generating explanation'
       error.value = msg
       console.warn('[Rule Details] Generation error:', msg)
     }
     finally {
-      isLoading.value = false
+      if (id === requestId)
+        isLoading.value = false
     }
   }
 
-  const openRuleDetails = (rule: Rule, targetLang?: string) => {
-    const lang = targetLang || (locale.value as string) || 'ru'
+  const openRuleDetails = (rule: Rule) => {
+    requestId++
     selectedRule.value = rule
     isModalOpen.value = true
-    fetchExplanation(rule, lang, false)
-  }
-
-  const regenerate = (targetLang?: string) => {
-    const lang = targetLang || (locale.value as string) || 'ru'
-
-    if (selectedRule.value) {
-      fetchExplanation(selectedRule.value, lang, true)
-    }
+    isLoading.value = false
+    error.value = null
+    explanation.value = getCachedExplanation(`${locale.value}:${rule.id}`) || ''
   }
 
   const closeRuleDetails = () => {

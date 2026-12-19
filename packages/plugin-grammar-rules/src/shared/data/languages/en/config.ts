@@ -14,6 +14,7 @@ export const enConfig: LanguageConfig = {
   ],
   categories: [
     { id: 'all', titleKey: 'plugins.grammar-rules.catAll' },
+    { id: 'grammar', titleKey: 'plugins.grammar-rules.catGrammar', color: 'var(--fg-accent-color)' },
     { id: 'tenses', titleKey: 'plugins.grammar-rules.catTenses', color: 'var(--fg-accent-color)' },
     { id: 'modals', titleKey: 'plugins.grammar-rules.catModals', color: 'var(--fg-info-color)' },
     { id: 'conditionals', titleKey: 'plugins.grammar-rules.catConditionals', color: 'var(--fg-warning-color)' },

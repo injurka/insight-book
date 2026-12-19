@@ -7,63 +7,59 @@ import hsk1Rules from './zh/hsk1-rules.json'
 import hsk1Tests from './zh/hsk1-tests.json'
 import hsk2Rules from './zh/hsk2-rules.json'
 import hsk2Tests from './zh/hsk2-tests.json'
+import hsk3Rules from './zh/hsk3-rules.json'
+import hsk3Tests from './zh/hsk3-tests.json'
 
-const zhRulesNormalized: Rule[] = ([...hsk1Rules, ...hsk2Rules] as Array<Record<string, unknown>>).map((r) => {
-  return {
-    id: String(r.id),
-    lang: 'zh',
-    title: String(r.title),
-    pattern: r.pattern ? String(r.pattern) : undefined,
-    level: String(r.hskLevel || 'hsk1'),
-    hskLevel: r.hskLevel as Rule['hskLevel'],
-    category: String(r.category || 'grammar'),
-    tags: Array.isArray(r.tags) ? r.tags.map(String) : [],
-    description: String(r.description || ''),
-    examples: Array.isArray(r.examples)
-      ? (r.examples as Array<Record<string, unknown>>).map(ex => ({
-          sentence: String(ex.sentence || ''),
-          phonetic: ex.pinyin ? String(ex.pinyin) : undefined,
-          pinyin: ex.pinyin ? String(ex.pinyin) : undefined,
-          translation: String(ex.translation || ''),
-        }))
-      : [],
+const zhRulesNormalized: Rule[] = [...hsk1Rules, ...hsk2Rules, ...hsk3Rules].map(rule => ({
+  ...rule,
+  lang: 'zh',
+  level: rule.hskLevel,
+  hskLevel: rule.hskLevel as Rule['hskLevel'],
+  examples: rule.examples.map(example => ({ ...example, phonetic: example.pinyin })),
+}))
+
+const enRulesNormalized: Rule[] = enRulesData.map(rule => ({ ...rule, lang: 'en' }))
+
+function practiceExamples(rules: Rule[]): RuleTest[] {
+  const tests: RuleTest[] = []
+
+  for (const rule of rules) {
+    for (const [index, example] of rule.examples.entries()) {
+      const {
+        focus,
+        distractors,
+        sentence,
+        translation,
+        contextNotes,
+      } = example
+
+      if (!focus || !distractors?.length)
+        continue
+
+      tests.push({
+        id: `practice_${rule.id}_${index}`,
+        ruleId: rule.id,
+        type: 'cloze_choice',
+        prompt: translation,
+        sentenceWithBlank: sentence.replace(focus, '___'),
+        options: [focus, ...distractors],
+        correctAnswer: focus,
+        explanation: contextNotes,
+      })
+    }
   }
-})
 
-const zhTestsNormalized: RuleTest[] = ([...hsk1Tests, ...hsk2Tests] as Array<Record<string, unknown>>).map((t) => {
-  return {
-    id: String(t.id),
-    ruleId: String(t.ruleId),
-    type: 'multiple_choice',
-    question: String(t.question),
-    options: Array.isArray(t.options) ? t.options.map(String) : [],
-    correctAnswer: String(t.correctAnswer),
-    explanation: t.explanation ? String(t.explanation) : undefined,
-  }
-})
+  return tests
+}
 
-const enRulesNormalized: Rule[] = (enRulesData as Array<Record<string, unknown>>).map((r) => {
-  return {
-    id: String(r.id),
-    lang: 'en',
-    title: String(r.title),
-    pattern: r.pattern ? String(r.pattern) : undefined,
-    level: String(r.level || 'a1'),
-    category: String(r.category || 'tenses'),
-    tags: Array.isArray(r.tags) ? r.tags.map(String) : [],
-    description: String(r.description || ''),
-    contrastWith: Array.isArray(r.contrastWith) ? r.contrastWith.map(String) : undefined,
-    examples: Array.isArray(r.examples)
-      ? (r.examples as Array<Record<string, unknown>>).map(ex => ({
-          sentence: String(ex.sentence || ''),
-          phonetic: ex.phonetic ? String(ex.phonetic) : undefined,
-          translation: String(ex.translation || ''),
-        }))
-      : [],
-  }
-})
-
-const enTestsNormalized: RuleTest[] = enTestsData as unknown as RuleTest[]
+const zhTestsNormalized: RuleTest[] = [
+  ...[...hsk1Tests, ...hsk2Tests, ...hsk3Tests].map(test => ({ ...test, type: 'multiple_choice' as const })),
+  ...practiceExamples(zhRulesNormalized),
+]
+const enTestsNormalized: RuleTest[] = [
+  ...enTestsData as RuleTest[],
+  ...practiceExamples(enRulesNormalized),
+]
 
 export const LANGUAGE_CONFIGS: Record<SupportedLanguage, LanguageConfig> = {
   zh: zhConfig,

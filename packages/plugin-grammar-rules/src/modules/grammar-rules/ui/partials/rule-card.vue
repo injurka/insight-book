@@ -138,6 +138,7 @@ function masteryLabel(m: string) {
                 {{ ex.phonetic || ex.pinyin }}
               </span>
               <span class="example-translation">{{ ex.translation }}</span>
+              <span v-if="ex.contextNotes" class="example-note">{{ ex.contextNotes }}</span>
             </div>
           </div>
         </div>
@@ -197,6 +198,11 @@ function masteryLabel(m: string) {
 </template>
 
 <style lang="scss" scoped>
+.example-note {
+  border-inline-start: 2px solid var(--fg-accent-color);
+  padding-inline-start: 10px;
+  line-height: 1.5;
+}
 .rule-card {
   display: flex;
   flex-direction: column;

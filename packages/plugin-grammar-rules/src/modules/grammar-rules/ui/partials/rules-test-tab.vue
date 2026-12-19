@@ -8,10 +8,10 @@ import type {
   RuleTest,
   SentenceScrambleTest,
 } from '../../../../shared/types'
-import { computed, onMounted, onUnmounted, ref, toRef } from 'vue'
+import type { useGrammarSrs } from '../../composables/use-grammar-srs'
+import { computed, onMounted, onUnmounted, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit'
-import { useGrammarSrs } from '../../composables/use-grammar-srs'
 import { useMistakeQueue } from '../../composables/use-mistake-queue'
 import { useTestEngine } from '../../composables/use-test-engine'
 import TestClozeInput from './test-engine/test-cloze-input.vue'
@@ -26,7 +26,7 @@ import TestSentenceScramble from './test-engine/test-sentence-scramble.vue'
 interface Props {
   filteredRules: Rule[]
   tests: RuleTest[]
-  currentLang: string
+  srs: ReturnType<typeof useGrammarSrs>
   targetRule?: Rule | null
 }
 
@@ -39,31 +39,30 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { mistakes, mistakeCount, addMistake, removeMistake } = useMistakeQueue()
 
-const currentLangRef = toRef(props, 'currentLang')
 const filteredRulesRef = toRef(props, 'filteredRules')
-
 // 1. SRS & Mistake queues
-const { recordRuleResult, rulesDueForReview, stats: srsStats } = useGrammarSrs(filteredRulesRef, currentLangRef)
-
+const { recordRuleResult, rulesDueForReview, stats: srsStats } = props.srs
 const allTestsRef = toRef(props, 'tests')
 // 2. Mode: 'all' | 'srs' | 'mistakes'
 const testMode = ref<'all' | 'srs' | 'mistakes'>('all')
 
+const scopedTests = computed(() => {
+  const ids = new Set(props.targetRule ? [props.targetRule.id] : filteredRulesRef.value.map(rule => rule.id))
+
+  return allTestsRef.value.filter(test => ids.has(test.ruleId))
+})
+const dueRuleIds = computed(() => new Set(rulesDueForReview.value
+  .filter(rule => !props.targetRule || rule.id === props.targetRule.id)
+  .map(rule => rule.id)))
 const activeTests = computed(() => {
-  if (testMode.value === 'mistakes') {
+  if (testMode.value === 'mistakes')
     return mistakes.value
+
+  if (testMode.value === 'srs') {
+    return scopedTests.value.filter(test => dueRuleIds.value.has(test.ruleId))
   }
 
-  // If a target rule is focused, prioritize its tests
-  if (props.targetRule) {
-    return allTestsRef.value.filter(t => t.ruleId === props.targetRule!.id)
-  }
-
-  const activeRuleIds = testMode.value === 'srs'
-    ? rulesDueForReview.value.map(r => r.id)
-    : filteredRulesRef.value.map(r => r.id)
-
-  return allTestsRef.value.filter(test => activeRuleIds.includes(test.ruleId))
+  return scopedTests.value
 })
 
 // 3. Test Engine
@@ -109,7 +108,6 @@ const currentTestPolymorphic = computed<AnyRuleTest | null>(() => {
 const currentTestType = computed(() => {
   return currentTestPolymorphic.value?.type || 'multiple_choice'
 })
-
 const currentChoiceTest = computed<MultipleChoiceTest | ClozeChoiceTest | null>(() => {
   const type = currentTestType.value
 
@@ -119,7 +117,6 @@ const currentChoiceTest = computed<MultipleChoiceTest | ClozeChoiceTest | null>(
 
   return null
 })
-
 const currentClozeInputTest = computed<ClozeInputTest | null>(() => {
   if (currentTestType.value === 'cloze_input' && currentTest.value) {
     return currentTest.value as ClozeInputTest
@@ -127,13 +124,17 @@ const currentClozeInputTest = computed<ClozeInputTest | null>(() => {
 
   return null
 })
-
 const currentScrambleTest = computed<SentenceScrambleTest | null>(() => {
   if (currentTestType.value === 'sentence_scramble' && currentTest.value) {
     return currentTest.value as SentenceScrambleTest
   }
 
   return null
+})
+
+watch(() => props.targetRule, () => {
+  testMode.value = 'all'
+  restartTest()
 })
 
 function setTestMode(mode: 'all' | 'srs' | 'mistakes') {
@@ -149,7 +150,7 @@ function onReviewMistakes() {
 }
 // Global keyboard navigation: Enter to submit/advance
 function handleKeyDown(e: KeyboardEvent) {
-  if (e.key !== 'Enter') {
+  if (e.key !== 'Enter' || e.isComposing || e.repeat || e.defaultPrevented || (e.target instanceof Element && e.target.closest('button'))) {
     return
   }
 
@@ -176,8 +177,8 @@ onUnmounted(() => {
     <!-- Header Track & Mode Selector -->
     <TestHeaderModes
       :mode="testMode"
-      :all-count="allTestsRef.length"
-      :srs-due-count="rulesDueForReview.length"
+      :all-count="scopedTests.length"
+      :srs-due-count="dueRuleIds.size"
       :mistakes-count="mistakeCount"
       :stats="srsStats"
       :target-rule="targetRule"
@@ -212,7 +213,7 @@ onUnmounted(() => {
           :total-count="sessionTests.length"
           :score="score"
           :streak="streak"
-          :rule="currentRule"
+          :rule="isSubmitted ? currentRule : null"
         />
 
         <!-- Question Prompt Header -->

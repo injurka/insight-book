@@ -35,8 +35,13 @@
     "type": "cloze_input",
     "prompt": "Вставьте правильную форму глагола из скобок:",
     "sentenceWithBlank": "Listen! The baby ___ (cry) in the room.",
-    "validAnswers": ["is crying", "is cryin"],
-    "hints": ["Present Continuous", "am/is/are + V-ing"],
+    "validAnswers": [
+      "is crying"
+    ],
+    "hints": [
+      "Present Continuous",
+      "am/is/are + V-ing"
+    ],
     "explanation": "Слово-маркер 'Listen!' сигнализирует о действии, происходящем прямо сейчас в момент речи, поэтому требуется Present Continuous (is crying)."
   },
   {
@@ -45,11 +50,39 @@
     "type": "sentence_scramble",
     "prompt": "Соберите слова в правильном порядке, чтобы составить грамматически верное предложение:",
     "translation": "Мы вчера посмотрели отличный фильм.",
-    "tokens": ["We", "watched", "a", "great", "movie", "yesterday"],
-    "correctOrder": ["We", "watched", "a", "great", "movie", "yesterday"],
+    "tokens": [
+      "We",
+      "watched",
+      "a",
+      "great",
+      "movie",
+      "yesterday"
+    ],
+    "correctOrder": [
+      "We",
+      "watched",
+      "a",
+      "great",
+      "movie",
+      "yesterday"
+    ],
     "acceptableOrders": [
-      ["Yesterday", "we", "watched", "a", "great", "movie"],
-      ["We", "watched", "a", "great", "movie", "yesterday"]
+      [
+        "Yesterday",
+        "we",
+        "watched",
+        "a",
+        "great",
+        "movie"
+      ],
+      [
+        "We",
+        "watched",
+        "a",
+        "great",
+        "movie",
+        "yesterday"
+      ]
     ],
     "explanation": "Стандартный порядок слов в английском языке (SVO): Подлежащее (We) + Сказуемое (watched) + Дополнение (a great movie) + Обстоятельство времени (yesterday)."
   },
@@ -89,18 +122,296 @@
     "type": "cloze_input",
     "prompt": "Дополните условное предложение 1-го типа (First Conditional):",
     "sentenceWithBlank": "If you study hard, you ___ (pass) the exam.",
-    "validAnswers": ["will pass", "'ll pass"],
-    "hints": ["В главном предложении используется 'will + глагол'"],
+    "validAnswers": [
+      "will pass",
+      "'ll pass"
+    ],
+    "hints": [
+      "В главном предложении используется 'will + глагол'"
+    ],
     "explanation": "В First Conditional: If + Present Simple, will + инфинитив без частицы to."
   },
   {
     "id": "test_en_a1_03_choice",
     "ruleId": "en_a1_03",
     "type": "cloze_choice",
-    "prompt": "Выберите подходящий артикль для пропуска:",
+    "prompt": "Выберите артикль для первого упоминания платья. Конкретную модель ещё не выбрали.",
     "sentenceWithBlank": "She wants to buy ___ expensive dress.",
-    "options": ["a", "an", "the", "—"],
+    "options": [
+      "a",
+      "an",
+      "the",
+      "—"
+    ],
     "correctAnswer": "an",
     "explanation": "Артикль 'an' используется перед словами, начинающимися с гласного звука (/ɪkˈspensɪv/)."
+  },
+  {
+    "id": "test_en_a1_04_input",
+    "ruleId": "en_a1_04",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "My parents ___ (be) at work now.",
+    "validAnswers": [
+      "are"
+    ],
+    "explanation": "Parents — множественное число. Для него в настоящем нужна форма are."
+  },
+  {
+    "id": "test_en_a1_05_input",
+    "ruleId": "en_a1_05",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "There ___ (be) a problem with the printer.",
+    "validAnswers": [
+      "is"
+    ],
+    "explanation": "После пропуска один предмет — a problem."
+  },
+  {
+    "id": "test_en_a1_06_input",
+    "ruleId": "en_a1_06",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "Can he ___ (speak) French?",
+    "validAnswers": [
+      "speak"
+    ],
+    "explanation": "После can даже в вопросе нужна начальная форма speak."
+  },
+  {
+    "id": "test_en_a1_07_input",
+    "ruleId": "en_a1_07",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "___ your sister like coffee? (do)",
+    "validAnswers": [
+      "does"
+    ],
+    "explanation": "Your sister соответствует she. Вспомогательный глагол получает форму does."
+  },
+  {
+    "id": "test_en_a1_08_input",
+    "ruleId": "en_a1_08",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "Close ___ door behind you, please. (a/an/the)",
+    "validAnswers": [
+      "the"
+    ],
+    "explanation": "Собеседнику понятно, через какую именно дверь он только что прошёл."
+  },
+  {
+    "id": "test_en_a2_02_input",
+    "ruleId": "en_a2_02",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "I ___ (sleep) at midnight. (Past Continuous)",
+    "validAnswers": [
+      "was sleeping"
+    ],
+    "explanation": "С I используйте was, затем sleeping для процесса в конкретный момент."
+  },
+  {
+    "id": "test_en_a2_03_input",
+    "ruleId": "en_a2_03",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "They ___ (be) going to join us tomorrow.",
+    "validAnswers": [
+      "are"
+    ],
+    "explanation": "Согласуйте be с they, остальная конструкция не меняется."
+  },
+  {
+    "id": "test_en_a2_04_input",
+    "ruleId": "en_a2_04",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "I will ___ (carry) your bag.",
+    "validAnswers": [
+      "carry"
+    ],
+    "explanation": "Предложение помощи строится с will и начальной формой carry."
+  },
+  {
+    "id": "test_en_a2_05_input",
+    "ruleId": "en_a2_05",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "What should we ___ (do) next?",
+    "validAnswers": [
+      "do"
+    ],
+    "explanation": "Вопрос о совете сохраняет начальную форму do после подлежащего."
+  },
+  {
+    "id": "test_en_a2_06_input",
+    "ruleId": "en_a2_06",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "Visitors ___ touch the exhibits. (Запрещено, используйте must.)",
+    "validAnswers": [
+      "must not",
+      "mustn't"
+    ],
+    "explanation": "Правила музея запрещают прикасаться к экспонатам, поэтому нужен must с отрицанием."
+  },
+  {
+    "id": "test_en_a2_07_input",
+    "ruleId": "en_a2_07",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "If water freezes, it ___ (expand).",
+    "validAnswers": [
+      "expands"
+    ],
+    "explanation": "Это закономерность. В Present Simple после it добавьте -s."
+  },
+  {
+    "id": "test_en_a2_08_input",
+    "ruleId": "en_a2_08",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "My new flat is ___ (big) than my old one.",
+    "validAnswers": [
+      "bigger"
+    ],
+    "explanation": "В big перед -er удваивается последняя согласная."
+  },
+  {
+    "id": "test_en_b1_03_input",
+    "ruleId": "en_b1_03",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "They ___ (eat) before we arrived. (Past Perfect)",
+    "validAnswers": [
+      "had eaten"
+    ],
+    "explanation": "Более раннее действие передаём через had и третью форму eat — eaten."
+  },
+  {
+    "id": "test_en_b1_04_input",
+    "ruleId": "en_b1_04",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "We ___ (wait) for two hours. (Present Perfect Continuous)",
+    "validAnswers": [
+      "have been waiting"
+    ],
+    "explanation": "После we нужна цепочка have been и форма waiting."
+  },
+  {
+    "id": "test_en_b1_05_input",
+    "ruleId": "en_b1_05",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "If I had a garden, I ___ (grow) roses. (Используйте would.)",
+    "validAnswers": [
+      "would grow",
+      "'d grow"
+    ],
+    "explanation": "Говорящий представляет результат в воображаемом настоящем, поэтому после would стоит grow."
+  },
+  {
+    "id": "test_en_b1_06_input",
+    "ruleId": "en_b1_06",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "This bridge ___ (build) in 1990. (Passive)",
+    "validAnswers": [
+      "was built"
+    ],
+    "explanation": "Один мост и завершённое прошлое дают was. У build третья форма built."
+  },
+  {
+    "id": "test_en_b1_07_input",
+    "ruleId": "en_b1_07",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "She ___ (use) to play the piano, but she stopped.",
+    "validAnswers": [
+      "used"
+    ],
+    "explanation": "В утвердительной фразе о прежней привычке перед to пишется used."
+  },
+  {
+    "id": "test_en_b1_08_input",
+    "ruleId": "en_b1_08",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "Do you know where he ___ (work) these days? (Present Simple)",
+    "validAnswers": [
+      "works"
+    ],
+    "explanation": "Внутри косвенного вопроса сохраняется he works без does."
+  },
+  {
+    "id": "test_en_b2_01_input",
+    "ruleId": "en_b2_01",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "If I ___ (see) the sign, I would have stopped.",
+    "validAnswers": [
+      "had seen",
+      "'d seen"
+    ],
+    "explanation": "Воображаемое условие в прошлом требует had и третьей формы see."
+  },
+  {
+    "id": "test_en_b2_02_input",
+    "ruleId": "en_b2_02",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "He must have ___ (take) the wrong bus.",
+    "validAnswers": [
+      "taken"
+    ],
+    "explanation": "Вывод относится к прошлому, за have идёт третья форма take — taken."
+  },
+  {
+    "id": "test_en_b2_03_input",
+    "ruleId": "en_b2_03",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "We had our windows ___ (clean) yesterday.",
+    "validAnswers": [
+      "cleaned"
+    ],
+    "explanation": "Окна — объект услуги, поэтому после windows ставим причастие cleaned."
+  },
+  {
+    "id": "test_en_b2_04_input",
+    "ruleId": "en_b2_04",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "By July I ___ (finish) the course. (Future Perfect)",
+    "validAnswers": [
+      "will have finished",
+      "'ll have finished"
+    ],
+    "explanation": "К будущему сроку ожидается результат, поэтому используйте will have и finished."
+  },
+  {
+    "id": "test_en_c1_01_input",
+    "ruleId": "en_c1_01",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "Never ___ I heard such a strange story. (Present Perfect)",
+    "validAnswers": [
+      "have"
+    ],
+    "explanation": "После Never в начале вспомогательное have предшествует подлежащему I."
+  },
+  {
+    "id": "test_en_c1_02_input",
+    "ruleId": "en_c1_02",
+    "type": "cloze_input",
+    "prompt": "Дополните предложение.",
+    "sentenceWithBlank": "___ we left earlier, we would have caught the bus. (Без if)",
+    "validAnswers": [
+      "had"
+    ],
+    "explanation": "Вынесите had перед we, чтобы выразить условие о несостоявшейся поездке."
   }
 ]

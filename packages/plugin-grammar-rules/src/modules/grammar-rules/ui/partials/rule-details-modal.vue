@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Rule } from '../../../../shared/types'
 import { Icon } from '@iconify/vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatMarkdown } from '~/01.shared/lib/markdown'
 import { KitBtn, KitDialog, KitSafeHtml } from '~/02.kit'
@@ -22,6 +22,7 @@ const visible = defineModel<boolean>('visible', { required: true })
 
 const { t, te } = useI18n()
 
+const revealed = ref(false)
 const categoryFallbackKeys: Record<string, string> = {
   grammar: 'plugins.grammar-rules.catGrammar',
   tenses: 'plugins.grammar-rules.catTenses',
@@ -34,6 +35,16 @@ const categoryFallbackKeys: Record<string, string> = {
   measure_words: 'plugins.grammar-rules.catMeasureWords',
 }
 
+const lessonExamples = computed(() => props.rule?.examples.map((example) => {
+  const offset = example.focus ? example.sentence.indexOf(example.focus) : -1
+
+  return {
+    ...example,
+    before: example.sentence.slice(0, offset),
+    after: example.sentence.slice(offset + (example.focus?.length ?? 0)),
+  }
+}))
+
 const formattedExplanation = computed(() => {
   return formatMarkdown(props.explanation || '')
 })
@@ -41,6 +52,10 @@ const levelLabel = computed(() => {
   const raw = (props.rule?.level || props.rule?.hskLevel || '').trim()
 
   return raw.toLowerCase() === 'hsk6' ? 'HSK 6+' : raw.toUpperCase()
+})
+
+watch(() => [props.rule, visible.value], () => {
+  revealed.value = false
 })
 
 function onPractice() {
@@ -85,9 +100,43 @@ function categoryLabel(cat?: string) {
 
         <div v-if="rule.pattern" class="pattern-box">
           <span class="pattern-label">{{ t('plugins.grammar-rules.patternLabel') }}:</span>
-          <code class="pattern-code">{{ rule.pattern }}</code>
+          <template v-for="(part, index) in rule.pattern.split(' + ')" :key="index">
+            <span v-if="index" aria-hidden="true">+</span>
+            <code class="pattern-code">{{ part }}</code>
+          </template>
         </div>
       </div>
+
+      <p class="lesson-description">
+        {{ rule.description }}
+      </p>
+      <ol v-if="rule.timeline" class="timeline">
+        <li v-for="step in rule.timeline" :key="step">
+          {{ step }}
+        </li>
+      </ol>
+      <h3>{{ t('plugins.grammar-rules.lessonExamples') }}</h3>
+      <article v-for="example in lessonExamples" :key="example.sentence" class="lesson-example">
+        <template v-if="example.focus">
+          <small>{{ t('plugins.grammar-rules.fillGap') }}</small>
+          <strong :lang="rule.lang">{{ example.before }}<mark>{{ revealed ? example.focus : '___' }}</mark>{{ example.after }}</strong>
+        </template>
+        <strong v-else :lang="rule.lang">{{ example.sentence }}</strong>
+        <span v-if="example.phonetic && (!example.focus || revealed)" class="phonetic">{{ example.phonetic }}</span>
+        <span>{{ example.translation }}</span>
+        <button
+          v-if="example.focus"
+          type="button"
+          class="reveal"
+          :aria-expanded="revealed"
+          @click="revealed = !revealed"
+        >
+          {{ revealed ? t('plugins.grammar-rules.hideAnswer') : t('plugins.grammar-rules.showAnswer') }}
+        </button>
+        <p v-if="example.contextNotes && (!example.focus || revealed)" class="lesson-note">
+          {{ example.contextNotes }}
+        </p>
+      </article>
 
       <!-- Loading State -->
       <div v-if="loading" class="explanation-loading">
@@ -115,7 +164,7 @@ function categoryLabel(cat?: string) {
           icon="mdi:refresh"
           @click="emit('regenerate')"
         >
-          {{ t('plugins.grammar-rules.regenerateExplanation') }}
+          {{ explanation ? t('plugins.grammar-rules.regenerateExplanation') : t('plugins.grammar-rules.askAi') }}
         </KitBtn>
       </div>
 
@@ -135,7 +184,7 @@ function categoryLabel(cat?: string) {
           icon="mdi:refresh"
           @click="emit('regenerate')"
         >
-          {{ t('plugins.grammar-rules.regenerateExplanation') }}
+          {{ explanation ? t('plugins.grammar-rules.regenerateExplanation') : t('plugins.grammar-rules.askAi') }}
         </KitBtn>
         <div class="footer-spacer" />
         <KitBtn
@@ -161,7 +210,88 @@ function categoryLabel(cat?: string) {
 </template>
 
 <style lang="scss" scoped>
+.timeline {
+  display: flex;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  li {
+    position: relative;
+    flex: 1;
+    padding: 24px 4px 0;
+    font-size: 0.85rem;
+    text-align: center;
+    overflow-wrap: anywhere;
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      background: var(--fg-accent-color);
+    }
+    &::before {
+      top: 4px;
+      left: calc(50% - 6px);
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+    }
+    &:not(:last-child)::after {
+      top: 9px;
+      left: 50%;
+      width: 100%;
+      height: 2px;
+    }
+  }
+}
+
+.lesson-example {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--border-primary-color);
+  border-radius: 12px;
+  background: var(--bg-tertiary-color);
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+
+  strong {
+    font-size: 1.15rem;
+  }
+  small,
+  .phonetic {
+    color: var(--fg-secondary-color);
+  }
+  mark,
+  .reveal {
+    color: var(--fg-accent-color);
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    border-radius: 6px;
+    padding: 2px 4px;
+  }
+  .reveal {
+    justify-self: start;
+    cursor: pointer;
+    padding: 9px 14px;
+    border: 0;
+    font: inherit;
+  }
+}
+
+.lesson-description,
+.lesson-note {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.lesson-note {
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--fg-accent-color);
+}
+
 .rule-details-container {
+  > * {
+    flex: 0 0 auto;
+  }
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -425,6 +555,7 @@ function categoryLabel(cat?: string) {
 }
 
 .modal-footer-actions {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   width: 100%;
