@@ -29,7 +29,7 @@
     "test": "vitest run --project unit",
     "test:watch": "vitest --project unit",
     "test:coverage": "vitest run --project unit --coverage",
-    "test:story": "vitest run --project storybook",
+    "test:story": "vitest run --config vitest.storybook.config.ts --project storybook",
     "test:all": "vitest run",
     "typecheck": "bun build/generate-dts.ts && vue-tsc -p tsconfig.app.json --noEmit",
     "--------------------------------<     UTILS     >---------------------------------": "",

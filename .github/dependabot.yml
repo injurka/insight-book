@@ -5,6 +5,8 @@ updates:
     schedule:
       interval: weekly
     groups:
+      storybook:
+        patterns: ['storybook', '@storybook/*', 'eslint-plugin-storybook']
       tooling:
         dependency-type: development
         update-types: [minor, patch]
@@ -13,6 +15,10 @@ updates:
         update-types: [minor, patch]
   - package-ecosystem: bun
     directory: /tools/manhuagui-parser
+    # Remove when the parser's typescript-eslint supports TypeScript 7.
+    ignore:
+      - dependency-name: typescript
+        versions: ['7.x']
     schedule:
       interval: weekly
   - package-ecosystem: cargo

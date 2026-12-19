@@ -1,6 +1,3 @@
-import path from 'node:path'
-import { storybookTest } from '@storybook/addon-vitest/vitest-plugin'
-import { playwright } from '@vitest/browser-playwright'
 import { defineConfig, mergeConfig } from 'vitest/config'
 import viteConfig from './build/vite.config.web.ts'
 
@@ -18,27 +15,6 @@ export default mergeConfig(viteConfig, defineConfig({
         environment: 'happy-dom',
         root: '.',
         include: ['**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
-      },
-    }, {
-      extends: true,
-      optimizeDeps: {
-        include: ['aria-query'],
-      },
-      plugins: [
-        storybookTest({
-          configDir: path.join(import.meta.dirname, '.storybook'),
-        }),
-      ],
-      test: {
-        name: 'storybook',
-        browser: {
-          enabled: true,
-          headless: true,
-          provider: playwright({}),
-          instances: [{
-            browser: 'chromium',
-          }],
-        },
       },
     }],
   },
