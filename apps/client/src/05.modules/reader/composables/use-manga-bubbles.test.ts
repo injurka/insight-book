@@ -388,6 +388,39 @@ describe('useMangaBubbles', () => {
       }
     })
 
+    it('matches reordered OCR lines by full text and requires a choice for duplicates', () => {
+      const { bubbles, highlightsStore, readerStore } = setup()
+      const first = makeBox({
+        id: 0,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        text: 'Different.',
+      })
+      const moved = { ...first, id: 1, text: 'Saved.' }
+      readerStore.currentPage = makePage({ ocrBlocks: [first, moved] })
+      highlightsStore.highlights = [makeHighlight({ text: 'Saved.', mangaAnchor: '0:0:0:0:0' })]
+      bubbles.activeBubble.value = first
+      expect(bubbles.matchingQuote.value).toBeNull()
+      expect(bubbles.ambiguousQuotes.value).toEqual([])
+      expect(bubbles.getBubbleHighlightStyle(first)).toEqual({})
+      bubbles.activeBubble.value = moved
+      expect(bubbles.matchingQuote.value?.id).toBe(1)
+      readerStore.currentPage = makePage({ ocrBlocks: [moved, { ...moved, id: 2 }] })
+      expect(bubbles.matchingQuote.value).toBeNull()
+      expect(bubbles.ambiguousQuotes.value).toHaveLength(1)
+    })
+
+    it('rejects a matching region if OCR replaced its text', () => {
+      const { bubbles, highlightsStore, readerStore } = setup()
+      readerStore.currentPage = makePage()
+      highlightsStore.highlights = [makeHighlight({ mangaAnchor: '1:100:200:50:100', text: 'Before' })]
+      bubbles.activeBubble.value = makeBox({ text: 'After' })
+      expect(bubbles.matchingQuote.value).toBeNull()
+      expect(bubbles.ambiguousQuotes.value).toEqual([])
+    })
+
     it('ignores highlights saved on other pages', () => {
       const { bubbles, highlightsStore, readerStore } = setup()
       readerStore.currentPage = makePage()

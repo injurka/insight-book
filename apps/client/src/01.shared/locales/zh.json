@@ -1,5 +1,7 @@
 {
   "manga": {
+    "draft": "草稿 · 暂无页面",
+    "addFirstChapter": "添加第一章",
     "chooseQuote": "选择要删除的摘录",
     "transcript": "全部对白",
     "refresh": "重新识别本页",
@@ -155,6 +157,13 @@
     }
   },
   "bookInfo": {
+    "analysisFailed": "第 {pages} 页缺少分析",
+    "audioFailed": "第 {pages} 页缺少语音",
+    "allChapters": "全部章节",
+    "beforeChapters": "第一章之前",
+    "pickChapter": "请至少选择一章",
+    "estimate": "{pages} 页 · 约 {size} · 约 {tokens} 个令牌",
+    "estimateHint": "估算未扣除缓存。实际用量取决于模型和文本长度。",
     "loginAndRead": "登录并阅读",
     "unavailable": "找不到此书或已被删除",
     "restricted": "无权查看此书",

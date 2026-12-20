@@ -28,9 +28,9 @@ watch(days, () => {
   void load()
 })
 watch(data, async () => {
-  if (route.hash === '#providers') {
+  if (route.hash === '#providers' || route.hash === '#cache') {
     await nextTick()
-    document.getElementById('providers')?.scrollIntoView()
+    document.getElementById(route.hash.slice(1))?.scrollIntoView()
   }
 })
 </script>
@@ -108,7 +108,7 @@ watch(data, async () => {
       <KitPanel id="providers" title="Ответы провайдеров" :subtitle="totals?.calls ? `${totals.calls} попыток · ошибок ${totals.errors} · в среднем ${Math.round(totals.ms / totals.calls)} мс` : 'Учитываются в том числе повторные попытки'">
         <ProviderTable :rows="data.performance" />
       </KitPanel>
-      <KitPanel title="Кэш разборов и озвучки" subtitle="Экономия оценена по средней цене вызова той же операции. Для пакетных разборов учитываются отдельные фразы без оценки стоимости.">
+      <KitPanel id="cache" title="Кэш разборов и озвучки" subtitle="Экономия оценена по средней цене вызова той же операции. Для пакетных разборов учитываются отдельные фразы без оценки стоимости.">
         <KitTable v-if="data.cache.length" flush aria-label="Эффективность кэша">
           <thead><tr><th>Операция</th><th>Попадания</th><th>Промахи</th><th>Доля попаданий</th><th>Экономия</th></tr></thead>
           <tbody>

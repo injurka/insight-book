@@ -42,7 +42,7 @@ export interface IBookRepository {
   // Offline specific methods for manual cache sync
   saveLocalBookInfo: (id: number, info: Book) => Promise<void>
 
-  getToc: (id: number) => Promise<TocItem[]>
+  getToc: (id: number, signal?: AbortSignal) => Promise<TocItem[]>
   getPage: (id: number, num: number, isSync?: boolean, options?: ApiRequestOptions) => Promise<PagePayload | null>
   checkMangaCache: (id: number, total: number, requirements: MangaCacheRequirements) => Promise<{ missing: number[], unrecognized: number[] }>
   getMangaOcr: (page: PagePayload, signal: AbortSignal, refresh?: boolean) => Promise<PagePayload>
@@ -306,15 +306,18 @@ export class DefaultBookRepository implements IBookRepository {
     await offlineService.saveBookInfo(id, info)
   }
 
-  async getToc(id: number): Promise<TocItem[]> {
+  async getToc(id: number, signal?: AbortSignal): Promise<TocItem[]> {
     try {
-      const raw = await api.books.getToc(id)
+      const raw = await api.books.getToc(id, signal)
+      signal?.throwIfAborted()
       const data = applyAcl(z.array(TocItemSchema), raw, `book.getToc(${id})`)
       await offlineService.saveToc(id, data).catch(() => { })
 
       return data
     }
     catch (error) {
+      signal?.throwIfAborted()
+
       if (!canUseOfflineFallback(error))
         throw error
 

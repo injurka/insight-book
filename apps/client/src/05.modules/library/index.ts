@@ -1,4 +1,5 @@
 export * from './model'
+export type { BookSyncOptions } from './services/book-sync.service'
 export {
   cancelSync,
   syncErrorCode,

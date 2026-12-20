@@ -73,20 +73,75 @@ const version = import.meta.env.VITE_APP_VERSION || 'dev'
       <KitPanel title="Доступность AI" subtitle="По фактическим запросам за последние 7 дней. Время последней попытки помогает оценить актуальность статуса.">
         <ProviderTable :rows="data.providers" />
       </KitPanel>
-      <KitPanel title="Кэш" subtitle="Количество записей в базе">
+      <KitPanel class="cache-panel" title="Кэш" subtitle="Количество записей в базе">
         <template #actions>
-          <RouterLink to="/ai">Эффективность кэша →</RouterLink>
+          <RouterLink to="/ai#cache">Эффективность кэша →</RouterLink>
         </template>
-        <div class="report-kpis">
-          <KitStatCard
-            v-for="c in data.caches"
-            :key="c.name"
-            :label="c.name"
-            :value="c.count"
-            tone="accent"
-          />
-        </div>
+        <dl class="cache-stats">
+          <div v-for="cache in data.caches" :key="cache.name">
+            <dt>{{ cache.name }}</dt>
+            <dd>{{ cache.count.toLocaleString('ru-RU') }}</dd>
+          </div>
+        </dl>
       </KitPanel>
     </template>
   </ReportShell>
 </template>
+
+<style scoped>
+.cache-panel {
+  container-type: inline-size;
+}
+
+.cache-stats {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--border-secondary-color);
+  padding-top: 16px;
+}
+
+.cache-stats > div {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+
+.cache-stats > div + div {
+  border-left: 1px solid var(--border-primary-color);
+}
+
+.cache-stats dt {
+  font-size: 13px;
+  color: var(--fg-secondary-color);
+}
+
+.cache-stats dd {
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-accent-color);
+}
+
+@container (max-width: 480px) {
+  .cache-stats {
+    grid-auto-flow: row;
+    gap: 12px;
+    padding-top: 12px;
+  }
+
+  .cache-stats > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .cache-stats > div + div {
+    border-left: 0;
+  }
+
+  .cache-stats dd {
+    font-size: 18px;
+  }
+}
+</style>

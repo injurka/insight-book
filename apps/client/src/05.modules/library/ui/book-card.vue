@@ -123,7 +123,10 @@ function handleEditClick() {
         {{ book.author }}
       </p>
 
-      <div v-if="showProgress" class="progress">
+      <div v-if="book.type === 'manga' && !book.totalPages" class="progress">
+        {{ t('manga.draft') }}
+      </div>
+      <div v-else-if="showProgress" class="progress">
         <span>{{ t('library.pageProgress', { current: book.currentPage || 1, total: book.totalPages || 0 }) }}</span>
         <div class="progress-bar">
           <div class="progress-fill" :style="{ width: `${progressPercent}%` }" />

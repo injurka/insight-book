@@ -83,6 +83,17 @@ describe('manga cache', () => {
     )).toEqual({ missing: [1], unrecognized: [] })
   })
 
+  it('ignores pages outside the selected chapters when auditing images and OCR', async () => {
+    await offlineService.savePage(7, 2, { ...page, pageNum: 2 })
+    await offlineService.saveImage(7, 2, new Blob(['image']))
+    expect(await missingMangaPages(
+      'u1',
+      7,
+      5,
+      { images: true, ocr: true, pages: [2, 4] },
+    )).toEqual({ missing: [4], unrecognized: [] })
+  })
+
   it('checks text-only downloads without requiring images and counts omitted pages', async () => {
     await offlineService.savePage(7, 1, page)
     await offlineService.savePage(7, 2, { ...page, pageNum: 2, ocrBlocks: undefined })

@@ -1,5 +1,7 @@
 {
   "manga": {
+    "draft": "Draft · no pages",
+    "addFirstChapter": "Add first chapter",
     "chooseQuote": "Choose a quote to remove",
     "transcript": "All lines",
     "refresh": "Recognize page again",
@@ -155,6 +157,13 @@
     }
   },
   "bookInfo": {
+    "analysisFailed": "Missing analysis on pages {pages}",
+    "audioFailed": "Missing audio on pages {pages}",
+    "allChapters": "All chapters",
+    "beforeChapters": "Before the first chapter",
+    "pickChapter": "Select at least one chapter",
+    "estimate": "{pages} pp. · ≈ {size} · ≈ {tokens} tokens",
+    "estimateHint": "Estimate before caching. Usage depends on the model and text length.",
     "loginAndRead": "Sign in to read",
     "unavailable": "Book not found or removed",
     "restricted": "You do not have access to this book",

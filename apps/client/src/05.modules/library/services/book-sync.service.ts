@@ -39,6 +39,9 @@ export function isTokenLimitError(e: unknown): boolean {
 
 export const syncProgress = ref({
   bookId: 0,
+  selectedPages: undefined as number[] | undefined,
+  analysisFailed: [] as number[],
+  audioFailed: [] as number[],
   missing: [] as number[],
   unrecognized: [] as number[],
   pagesTotal: 0,
@@ -75,6 +78,7 @@ export interface SyncBook {
 }
 
 export interface BookSyncOptions {
+  selectedPages?: number[]
   cacheOcr?: boolean
   retryPages?: number[]
   cachePages: boolean
@@ -85,6 +89,8 @@ export interface BookSyncOptions {
 }
 
 interface AnalysisContext {
+  progress: typeof syncProgress.value
+  activity: typeof syncActivity.value
   retryPages?: number[]
   bookId: number
   language: string
@@ -126,16 +132,18 @@ export function cancelSync(): void {
 }
 
 async function fetchAndHydrateServerCache(ctx: AnalysisContext): Promise<void> {
-  syncActivity.value.phase = 'serverCache'
+  ctx.activity.phase = 'serverCache'
 
   try {
-    syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.downloadingServerCache')
+    ctx.progress.currentTask = i18n.global.t('bookInfo.syncTask.downloadingServerCache')
     const settingsStore = useGlobalSettingsStore()
     const targetLang = settingsStore.appLanguage
     const res = await getRepos().analysis.getAllCacheAll(ctx.bookId, targetLang)
 
+    ctx.signal.throwIfAborted()
+
     if (res && res.results && res.results.length > 0) {
-      syncProgress.value.totalPreloadedCache = res.results.length
+      ctx.progress.totalPreloadedCache = res.results.length
       const CHUNK_SIZE = 50
 
       for (let i = 0; i < res.results.length; i += CHUNK_SIZE) {
@@ -145,7 +153,7 @@ async function fetchAndHydrateServerCache(ctx: AnalysisContext): Promise<void> {
         const chunk = res.results.slice(i, i + CHUNK_SIZE)
         await Promise.all(chunk.map(item => getRepos().analysis.saveLocalAnalysis(item.sentence, item.analysis, ctx.language)))
 
-        syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.savingCache', {
+        ctx.progress.currentTask = i18n.global.t('bookInfo.syncTask.savingCache', {
           done: Math.min(i + CHUNK_SIZE, res.results.length),
           total: res.results.length,
         })
@@ -163,23 +171,26 @@ async function fetchAndHydrateServerCache(ctx: AnalysisContext): Promise<void> {
 }
 
 /** Синхронизирует оглавление книги (ошибки не прерывают синк). */
-async function syncBookToc(bookId: number): Promise<void> {
+async function syncBookToc(bookId: number, signal: AbortSignal): Promise<void> {
   try {
     const repos = getRepos()
-    const toc = await repos.book.getToc(bookId)
+    const toc = await repos.book.getToc(bookId, signal)
+    signal.throwIfAborted()
     await repos.book.saveLocalToc(bookId, toc)
   }
   catch { }
 }
 
 /** Кэширует обложку книги локально, если её ещё нет. */
-async function cacheBookCover(book: SyncBook, cachePages: boolean, signal: AbortSignal): Promise<void> {
+async function cacheBookCover(book: SyncBook, cachePages: boolean, ctx: AnalysisContext): Promise<void> {
+  const { signal } = ctx
+
   if (!cachePages || !book.coverUrl || book.localCoverUrl || signal.aborted)
     return
 
   const repos = getRepos()
-  syncActivity.value.phase = 'cover'
-  syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.cachingCover')
+  ctx.activity.phase = 'cover'
+  ctx.progress.currentTask = i18n.global.t('bookInfo.syncTask.cachingCover')
   const cachedCover = await repos.book.getLocalCover(book.id)
 
   if (cachedCover || signal.aborted)
@@ -266,10 +277,14 @@ async function filterServerCachedTexts(
       const serverCached = cacheMap.get(text) as LlmAnalysis
 
       if (serverCached) {
-        await repos.analysis.saveLocalAnalysis(text, serverCached, ctx.language)
-        syncProgress.value[doneKey]++
-        syncProgress.value[cacheKey]++
+        ctx.signal.throwIfAborted()
+        const saved = await repos.analysis.saveLocalAnalysis(text, serverCached, ctx.language)
         missingTexts.splice(j, 1)
+
+        if (saved !== false) {
+          ctx.progress[doneKey]++
+          ctx.progress[cacheKey]++
+        }
       }
     }
   }
@@ -291,16 +306,16 @@ async function analyzeMissingTexts(
   pageNum: number,
 ): Promise<void> {
   const repos = getRepos()
-  syncActivity.value.phase = type === 'sentence' ? 'sentences' : 'words'
-  syncProgress.value[totalKey] += texts.length
+  ctx.activity.phase = type === 'sentence' ? 'sentences' : 'words'
+  ctx.progress[totalKey] += texts.length
   const missingTexts: string[] = []
 
   for (const text of texts) {
     const cached = await repos.analysis.getLocalAnalysis(text, ctx.language)
 
     if (cached) {
-      syncProgress.value[doneKey]++
-      syncProgress.value[cacheKey]++
+      ctx.progress[doneKey]++
+      ctx.progress[cacheKey]++
     }
     else {
       missingTexts.push(text)
@@ -337,13 +352,14 @@ async function analyzeMissingTexts(
           ctx.signal,
         )
 
-        for (const result of res.results) {
-          const item = itemsToAnalyze.find(it => it.id === result.id)
+        const byId = new Map(res.results.map(result => [result.id, result.analysis]))
 
-          if (item) {
-            await repos.analysis.saveLocalAnalysis(item.sentence, result.analysis, ctx.language)
-            syncProgress.value[doneKey]++
-          }
+        for (const item of itemsToAnalyze) {
+          ctx.signal.throwIfAborted()
+          const analysis = byId.get(item.id)
+
+          if (analysis && await repos.analysis.saveLocalAnalysis(item.sentence, analysis, ctx.language) !== false)
+            ctx.progress[doneKey]++
         }
       }
       catch (e) {
@@ -358,7 +374,7 @@ async function analyzeMissingTexts(
     const taskKey = type === 'sentence'
       ? 'bookInfo.syncTask.analyzingSentences'
       : 'bookInfo.syncTask.analyzingWords'
-    syncProgress.value.currentTask = i18n.global.t(taskKey, {
+    ctx.progress.currentTask = i18n.global.t(taskKey, {
       page: pageNum,
       total: ctx.totalPages,
     })
@@ -368,8 +384,8 @@ async function analyzeMissingTexts(
 /** Генерирует TTS-аудио для предложений и слов страницы. */
 async function generateTtsForTexts(texts: string[], ctx: AnalysisContext, pageNum: number): Promise<void> {
   const repos = getRepos()
-  syncActivity.value.phase = 'audio'
-  syncProgress.value.ttsTotal += texts.length
+  ctx.activity.phase = 'audio'
+  ctx.progress.ttsTotal += texts.length
   const ttsConcurrency = 3
   const settingsStore = useGlobalSettingsStore()
   const voice = settingsStore.ttsVoice || DEFAULT_TTS_VOICE
@@ -397,11 +413,16 @@ async function generateTtsForTexts(texts: string[], ctx: AnalysisContext, pageNu
             voice,
             ctx.signal,
           )
-          await repos.analysis.saveLocalTts(cacheKey, res.audioBase64, res.cache)
+          ctx.signal.throwIfAborted()
+
+          if (!res.audioBase64 || await repos.analysis.saveLocalTts(cacheKey, res.audioBase64, res.cache) === false)
+            return
         }
         else {
-          syncProgress.value.ttsFromCache++
+          ctx.progress.ttsFromCache++
         }
+
+        ctx.progress.ttsDone++
       }
       catch (e: unknown) {
         const err = e as Error
@@ -411,10 +432,8 @@ async function generateTtsForTexts(texts: string[], ctx: AnalysisContext, pageNu
 
         console.error('TTS Sync error:', e)
       }
-
-      syncProgress.value.ttsDone++
     }))
-    syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.generatingAudio', {
+    ctx.progress.currentTask = i18n.global.t('bookInfo.syncTask.generatingAudio', {
       page: pageNum,
       total: ctx.totalPages,
     })
@@ -495,7 +514,7 @@ async function downloadPage(ctx: AnalysisContext, pageNum: number, cachePages: b
   catch (error) {
     ctx.signal.throwIfAborted()
     console.warn(`Failed to cache page ${pageNum}`, error)
-    syncProgress.value.missing.push(pageNum)
+    ctx.progress.missing.push(pageNum)
 
     return null
   }
@@ -517,7 +536,7 @@ async function recognizePage(page: PagePayload, ctx: AnalysisContext) {
     if (isTokenLimitError(error))
       throw error
 
-    syncProgress.value.unrecognized.push(page.pageNum)
+    ctx.progress.unrecognized.push(page.pageNum)
 
     return null
   }
@@ -532,8 +551,8 @@ async function processPage(
   if (ctx.signal.aborted)
     throw new Error('Aborted')
 
-  syncActivity.value = { phase: 'pages', currentPage: pageNum }
-  syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.loadingContent', {
+  Object.assign(ctx.activity, { phase: 'pages', currentPage: pageNum })
+  ctx.progress.currentTask = i18n.global.t('bookInfo.syncTask.loadingContent', {
     page: pageNum,
     total: book.totalPages,
   })
@@ -550,6 +569,23 @@ async function processPage(
       return
   }
 
+  await processPageLearning(
+    book,
+    pageNum,
+    page,
+    options,
+    ctx,
+  )
+  ctx.progress.pagesDone++
+}
+
+async function processPageLearning(
+  book: SyncBook,
+  pageNum: number,
+  page: NonNullable<Awaited<ReturnType<typeof downloadPage>>>,
+  options: typeof syncOptions.value,
+  ctx: AnalysisContext,
+) {
   const { sentences, words: rawWords } = extractPageData(page, {
     extractSentences: options.analyzeSentences || options.ttsSentences,
     extractWords: options.analyzeWords || options.ttsWords,
@@ -557,6 +593,10 @@ async function processPage(
   // Слова не из языка книги не анализируем и не озвучиваем (сервер их всё равно отклонит) —
   // фильтруем до подсчёта прогресса, чтобы счётчики не «застревали»
   const words = rawWords.filter(w => isValidWordForLanguage(w, book.language))
+
+  const progress = ctx.progress
+  const previousAnalysis = progress.sentencesDone + progress.wordsDone
+  const previousAudio = progress.ttsDone
 
   await processPageAnalysis(
     sentences,
@@ -573,7 +613,14 @@ async function processPage(
     ctx,
     pageNum,
   )
-  syncProgress.value.pagesDone++
+  const expectedAnalysis = (options.analyzeSentences ? sentences.length : 0) + (options.analyzeWords ? words.length : 0)
+  const expectedAudio = (options.ttsSentences ? sentences.length : 0) + (options.ttsWords ? words.length : 0)
+
+  if (progress.sentencesDone + progress.wordsDone - previousAnalysis < expectedAnalysis)
+    progress.analysisFailed.push(pageNum)
+
+  if (progress.ttsDone - previousAudio < expectedAudio)
+    progress.audioFailed.push(pageNum)
 }
 
 function needsOcr(options: typeof syncOptions.value) {
@@ -581,7 +628,7 @@ function needsOcr(options: typeof syncOptions.value) {
 }
 
 async function processBookPages(book: SyncBook, options: typeof syncOptions.value, ctx: AnalysisContext): Promise<void> {
-  const pages = ctx.retryPages ?? Array.from({ length: book.totalPages }, (_, i) => i + 1)
+  const pages = ctx.retryPages ?? ctx.progress.selectedPages ?? Array.from({ length: book.totalPages }, (_, i) => i + 1)
 
   for (const pageNum of pages) {
     await processPage(
@@ -594,12 +641,14 @@ async function processBookPages(book: SyncBook, options: typeof syncOptions.valu
 }
 
 async function executeBookSync(book: SyncBook, options: typeof syncOptions.value, ctx: AnalysisContext) {
-  await syncBookToc(ctx.bookId)
-  await cacheBookCover(book, options.cachePages, ctx.signal)
+  await syncBookToc(ctx.bookId, ctx.signal)
+  ctx.signal.throwIfAborted()
+  await cacheBookCover(book, options.cachePages, ctx)
+  ctx.signal.throwIfAborted()
 
   const needAnalysis = options.analyzeSentences || options.analyzeWords
 
-  if (needAnalysis) {
+  if (needAnalysis && !ctx.progress.selectedPages && !ctx.retryPages) {
     await fetchAndHydrateServerCache(ctx)
   }
 
@@ -610,40 +659,42 @@ async function executeBookSync(book: SyncBook, options: typeof syncOptions.value
   }
 
   ctx.signal.throwIfAborted()
-  const progress = syncProgress.value
+  const progress = ctx.progress
 
   if (book.type === 'manga' && needPageContent) {
     // Earlier pages can be evicted while the rest of the book is downloading.
-    const audit = await getRepos().book.checkMangaCache(book.id, book.totalPages, { images: options.cachePages, ocr: needsOcr(options) })
+    const audit = await getRepos().book.checkMangaCache(book.id, book.totalPages, {
+      images: options.cachePages,
+      ocr: needsOcr(options),
+      pages: progress.selectedPages,
+    })
     ctx.signal.throwIfAborted()
     progress.missing = [...new Set([...progress.missing, ...audit.missing])]
     progress.unrecognized = [...new Set([...progress.unrecognized, ...audit.unrecognized])].filter(num => !progress.missing.includes(num))
   }
 
-  finishBookSync(book, ctx)
+  finishBookSync(ctx)
 }
 
-function finishBookSync(book: SyncBook, ctx: AnalysisContext) {
-  const progress = syncProgress.value
+function finishBookSync(ctx: AnalysisContext) {
+  const progress = ctx.progress
+  const failed = new Set([...progress.missing, ...progress.unrecognized, ...progress.analysisFailed, ...progress.audioFailed])
+  progress.pagesTotal = progress.selectedPages?.length ?? ctx.totalPages
+  progress.pagesDone = Math.max(0, progress.pagesTotal - failed.size)
 
-  if (progress.missing.length || progress.unrecognized.length) {
-    progress.pagesDone = Math.max(0, book.totalPages - progress.missing.length - progress.unrecognized.length)
-    progress.pagesTotal = book.totalPages
+  if (failed.size) {
     syncState.value = 'error'
     syncErrorCode.value = 'PARTIAL_SYNC'
     progress.currentTask = [
       progress.missing.length ? i18n.global.t('manga.partial', { pages: progress.missing.join(', ') }) : '',
       progress.unrecognized.length ? i18n.global.t('manga.ocrMissing', { pages: progress.unrecognized.join(', ') }) : '',
+      progress.analysisFailed.length ? i18n.global.t('bookInfo.analysisFailed', { pages: progress.analysisFailed.join(', ') }) : '',
+      progress.audioFailed.length ? i18n.global.t('bookInfo.audioFailed', { pages: progress.audioFailed.join(', ') }) : '',
     ].filter(Boolean).join(' · ')
   }
   else {
-    if (ctx.retryPages) {
-      progress.pagesDone = book.totalPages
-      progress.pagesTotal = book.totalPages
-    }
-
     syncState.value = 'finished'
-    syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.completed')
+    ctx.progress.currentTask = i18n.global.t('bookInfo.syncTask.completed')
   }
 }
 
@@ -670,14 +721,23 @@ function handleSyncFailure(e: unknown) {
   }
 }
 
-export async function startWholeBookSync(book: SyncBook | null | undefined, options: BookSyncOptions, notificationOptions?: SyncProgressNotificationOptions): Promise<void> {
-  if (!book || syncState.value === 'running')
-    return
+function uniqueSyncPages(pages: number[] | undefined, isValid: (page: number) => boolean) {
+  return pages && [...new Set(pages)].filter(isValid)
+}
 
-  const bookId = book.id
+function resolveSyncPages(book: SyncBook, options: BookSyncOptions) {
+  const validPage = (page: number) => Number.isInteger(page) && page > 0 && page <= book.totalPages
+  const selectedPages = uniqueSyncPages(options.selectedPages, validPage)?.sort((a, b) => a - b)
+  const allowed = selectedPages && new Set(selectedPages)
+  const retryPages = uniqueSyncPages(options.retryPages, validPage)?.filter(num => allowed?.has(num) ?? true)
+  const pagesTotal = retryPages?.length ?? selectedPages?.length ?? book.totalPages
 
-  const { trackEvent } = useTracking()
-  syncOptions.value = {
+  if (pagesTotal)
+    return { selectedPages, retryPages, pagesTotal }
+}
+
+function resolveSyncOptions(book: SyncBook, options: BookSyncOptions) {
+  return {
     cachePages: options.cachePages,
     cacheOcr: book.type === 'manga' && !!options.cacheOcr,
     analyzeSentences: options.analyzeSentences,
@@ -685,6 +745,21 @@ export async function startWholeBookSync(book: SyncBook | null | undefined, opti
     ttsSentences: !!options.ttsSentences,
     ttsWords: !!options.ttsWords,
   }
+}
+
+export async function startWholeBookSync(book: SyncBook | null | undefined, options: BookSyncOptions, notificationOptions?: SyncProgressNotificationOptions): Promise<void> {
+  if (!book || syncState.value === 'running')
+    return
+
+  const selection = resolveSyncPages(book, options)
+
+  if (!selection)
+    return
+
+  const { selectedPages, retryPages, pagesTotal } = selection
+  const bookId = book.id
+  const { trackEvent } = useTracking()
+  syncOptions.value = resolveSyncOptions(book, options)
 
   trackEvent('book_sync_started', { ...syncOptions.value })
 
@@ -694,13 +769,16 @@ export async function startWholeBookSync(book: SyncBook | null | undefined, opti
 
   const settingsStore = useGlobalSettingsStore()
   const batchSize = settingsStore.useCustomLlm ? 1 : 5
-  const concurrencyLimit = settingsStore.useCustomLlm ? 1 : 5
+  const concurrencyLimit = batchSize
 
   syncProgress.value = {
     bookId,
+    selectedPages,
+    analysisFailed: [],
+    audioFailed: [],
     missing: [],
     unrecognized: [],
-    pagesTotal: options.retryPages?.length ?? book.totalPages,
+    pagesTotal,
     pagesDone: 0,
     sentencesTotal: 0,
     sentencesDone: 0,
@@ -719,7 +797,9 @@ export async function startWholeBookSync(book: SyncBook | null | undefined, opti
   startSyncProgressNotification(notificationOptions)
 
   const ctx: AnalysisContext = {
-    retryPages: options.retryPages,
+    progress: syncProgress.value,
+    activity: syncActivity.value,
+    retryPages,
     bookId,
     language: book.language,
     totalPages: book.totalPages,
@@ -733,10 +813,13 @@ export async function startWholeBookSync(book: SyncBook | null | undefined, opti
     await executeBookSync(book, syncOptions.value, ctx)
   }
   catch (e) {
-    handleSyncFailure(e)
+    if (syncAbortController?.signal === signal)
+      handleSyncFailure(e)
   }
   finally {
-    syncAbortController = null
-    await stopSyncProgressNotification()
+    if (syncAbortController?.signal === signal) {
+      syncAbortController = null
+      await stopSyncProgressNotification()
+    }
   }
 }

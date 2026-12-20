@@ -1,5 +1,7 @@
 {
   "manga": {
+    "draft": "Черновик · нет страниц",
+    "addFirstChapter": "Добавить первую главу",
     "chooseQuote": "Выберите цитату для удаления",
     "transcript": "Все реплики",
     "refresh": "Распознать страницу заново",
@@ -155,6 +157,13 @@
     }
   },
   "bookInfo": {
+    "analysisFailed": "Нет разбора на стр. {pages}",
+    "audioFailed": "Нет озвучки на стр. {pages}",
+    "allChapters": "Все главы",
+    "beforeChapters": "До первой главы",
+    "pickChapter": "Выберите хотя бы одну главу",
+    "estimate": "{pages} стр. · ≈ {size} · ≈ {tokens} токенов",
+    "estimateHint": "Оценка без учёта кэша. Расход зависит от модели и объёма текста.",
     "loginAndRead": "Войти и читать",
     "unavailable": "Книга не найдена или удалена",
     "restricted": "Нет доступа к этой книге",

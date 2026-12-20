@@ -18,7 +18,7 @@ defineEmits<{ refresh: [] }>()
           :loading="loading"
           @click="$emit('refresh')"
         >
-          <Icon icon="mdi:refresh" />Обновить
+          <Icon v-if="!loading" icon="mdi:refresh" />Обновить
         </KitBtn>
       </template>
     </KitPageHeader>

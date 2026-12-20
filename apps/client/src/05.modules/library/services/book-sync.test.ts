@@ -154,6 +154,80 @@ describe('startWholeBookSync', () => {
     hoisted.analysisRepo.saveLocalTts.mockResolvedValue(undefined)
   })
 
+  it('isolates cancelled requests from a new download and keeps its controller active', async () => {
+    const { bookRepo } = hoisted
+    const old = Promise.withResolvers<never[]>()
+    const current = Promise.withResolvers<never[]>()
+    bookRepo.getToc.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)
+    const first = startWholeBookSync(1, baseOptions)
+    cancelSync()
+    const second = startWholeBookSync(1, baseOptions)
+    old.resolve([])
+    await first
+    expect(syncState.value).toBe('running')
+    expect(bookRepo.getPage).not.toHaveBeenCalled()
+    expect(bookRepo.getToc.mock.calls[0][1].aborted).toBe(true)
+    expect(bookRepo.getToc.mock.calls[1][1].aborted).toBe(false)
+    cancelSync()
+    expect(bookRepo.getToc.mock.calls[1][1].aborted).toBe(true)
+    current.resolve([])
+    await second
+    expect(syncState.value).toBe('idle')
+  })
+
+  it('only synchronizes selected pages and preserves that scope when retrying missing OCR', async () => {
+    const { bookRepo, analysisRepo } = hoisted
+    const book = makeBook({ type: 'manga', totalPages: 8 })
+    const options = { ...baseOptions, analyzeSentences: true, selectedPages: [5, 2, 3, 5, 12, 0] }
+    bookRepo.getPage.mockImplementation(async (_id: number, num: number) => makeMangaPage(num))
+    bookRepo.getMangaOcr.mockImplementation(async (page: PagePayload) => ({ ...page, ocrBlocks: [], ocrVersion: 'v2' }))
+    bookRepo.checkMangaCache.mockResolvedValueOnce({ missing: [], unrecognized: [3] })
+      .mockResolvedValueOnce({ missing: [], unrecognized: [] })
+    await runBookSync(book, options)
+    expect(syncState.value).toBe('error')
+    expect(syncProgress.value).toMatchObject({ pagesDone: 2, pagesTotal: 3, unrecognized: [3] })
+    await runBookSync(book, { ...options, retryPages: [3, 3, 7] })
+    expect(analysisRepo.getAllCacheAll).not.toHaveBeenCalled()
+    expect(bookRepo.getPage.mock.calls.map(call => call[1])).toEqual([2, 3, 5, 3])
+    expect(bookRepo.checkMangaCache).toHaveBeenLastCalledWith(1, 8, { images: true, ocr: true, pages: [2, 3, 5] })
+    expect(syncProgress.value).toMatchObject({ pagesDone: 3, pagesTotal: 3 })
+    expect(syncState.value).toBe('finished')
+  })
+
+  it('does not expand an empty selection to the entire book', async () => {
+    await startWholeBookSync(1, { ...baseOptions, selectedPages: [] })
+    expect(hoisted.bookRepo.getPage).not.toHaveBeenCalled()
+    expect(syncState.value).toBe('idle')
+  })
+
+  it('detects partial batch responses even if a result is duplicated', async () => {
+    hoisted.bookRepo.getPage.mockResolvedValueOnce(makeTextPage(1, ['First.', 'Second.']))
+    hoisted.analysisRepo.analyzeBatch.mockImplementationOnce(async (_id, items) => {
+      const result = { id: items[0].id, analysis: { translation: 'Первое.' } }
+
+      return { results: [result, result] }
+    })
+    await runBookSync(makeBook({ totalPages: 1 }), { ...baseOptions, analyzeSentences: true })
+    expect(syncProgress.value).toMatchObject({ sentencesTotal: 2, sentencesDone: 1, analysisFailed: [1] })
+    expect(syncErrorCode.value).toBe('PARTIAL_SYNC')
+  })
+
+  it('reports failed local writes without counting them as cached', async () => {
+    hoisted.bookRepo.getPage.mockResolvedValueOnce(makeTextPage(1, ['First.']))
+    hoisted.analysisRepo.checkCache.mockResolvedValueOnce({ results: [{ sentence: 'First.', analysis: {} }] })
+    hoisted.analysisRepo.saveLocalAnalysis.mockResolvedValueOnce(false)
+    hoisted.analysisRepo.saveLocalTts.mockResolvedValueOnce(false)
+    await runBookSync(makeBook({ totalPages: 1 }), { ...baseOptions, analyzeSentences: true, ttsSentences: true })
+    expect(syncProgress.value).toMatchObject({
+      sentencesDone: 0,
+      ttsDone: 0,
+      pagesDone: 0,
+      audioFailed: [1],
+      analysisFailed: [1],
+    })
+    expect(syncErrorCode.value).toBe('PARTIAL_SYNC')
+  })
+
   it('does nothing when the book is not found', async () => {
     hoisted.libraryState.books = []
 
@@ -168,7 +242,7 @@ describe('startWholeBookSync', () => {
 
     expect(hoisted.trackEvent).toHaveBeenCalledWith('book_sync_started', expect.objectContaining({ cachePages: true }))
 
-    expect(hoisted.bookRepo.getToc).toHaveBeenCalledWith(1)
+    expect(hoisted.bookRepo.getToc).toHaveBeenCalledWith(1, expect.any(AbortSignal))
     expect(hoisted.bookRepo.saveLocalToc).toHaveBeenCalledWith(1, [])
 
     expect(hoisted.bookRepo.getLocalCover).toHaveBeenCalledWith(1)
@@ -342,8 +416,10 @@ describe('startWholeBookSync', () => {
 
     await startWholeBookSync(1, { ...baseOptions, ttsSentences: true })
 
-    expect(syncProgress.value.ttsDone).toBe(10)
-    expect(syncState.value).toBe('finished')
+    expect(syncProgress.value.ttsDone).toBe(9)
+    expect(syncProgress.value.audioFailed).toEqual([5])
+    expect(syncState.value).toBe('error')
+    expect(syncErrorCode.value).toBe('PARTIAL_SYNC')
   })
 
   it('analyzes missing sentences via server cache check and batch analysis', async () => {

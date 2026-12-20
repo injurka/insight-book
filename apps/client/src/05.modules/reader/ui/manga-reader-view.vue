@@ -414,10 +414,11 @@ onUnmounted(() => {
 }
 
 .manga-error {
-  margin-top: calc(80px + env(safe-area-inset-top, 0px));
-  & + .manga-toolbar {
-    margin-top: 0;
-  }
+  position: fixed;
+  inset-inline: 0;
+  top: calc(76px + env(safe-area-inset-top, 0px));
+  z-index: 8;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
 }
 
 .ocr-retry,

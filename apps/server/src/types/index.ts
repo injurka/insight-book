@@ -86,6 +86,7 @@ export interface Book {
 }
 
 export interface TocItem {
+  imageBytes?: number
   id: string
   href: string
   title: string

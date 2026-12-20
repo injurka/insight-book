@@ -1,7 +1,7 @@
 import type { ComputedRef } from 'vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { syncOptions, syncProgress, useLibraryStore } from '~/05.modules/library'
+import { syncOptions, syncProgress, syncState, useLibraryStore } from '~/05.modules/library'
 import { calculateProgressPercent } from '../lib/formatters'
 
 export interface SyncSection {
@@ -40,13 +40,13 @@ function computeSectionPercent(
   pagePercent: number,
   estimatedTotal?: number,
 ): number {
-  if (isFinished)
+  if (isFinished && total === 0)
     return 100
 
   if (isPages)
     return calculateProgressPercent(done, total)
 
-  if (estimatedTotal && estimatedTotal > 0)
+  if (!isFinished && estimatedTotal && estimatedTotal > 0)
     return calculateProgressPercent(done, estimatedTotal)
 
   if (total > 0)
@@ -237,7 +237,7 @@ export function useBookSyncSections(isFinished: ComputedRef<boolean>) {
   const sections = computed<SyncSection[]>(() => {
     const p = syncProgress.value
     const opts = syncOptions.value
-    const book = libraryStore.currentBookInfo
+    const book = p.selectedPages || syncState.value === 'error' ? null : libraryStore.currentBookInfo
     const finished = isFinished.value
     const list: SyncSection[] = []
 

@@ -633,7 +633,8 @@ export const useReaderStore = defineStore('reader', () => {
     const startPage = book.currentPage || 1
     targetPageNum.value = startPage
 
-    await loadPage(book.id, startPage)
+    if (book.type !== 'manga' || book.totalPages)
+      await loadPage(book.id, startPage)
   }
 
   async function resolveReaderBook(id: number) {
@@ -687,7 +688,9 @@ export const useReaderStore = defineStore('reader', () => {
       analysisStore.analysisHistory = []
       const pageToLoad = startPage || book.currentPage || 1
       targetPageNum.value = pageToLoad
-      await loadPage(book.id, pageToLoad)
+
+      if (book.type !== 'manga' || book.totalPages)
+        await loadPage(book.id, pageToLoad)
     }
     finally {
       if (opening === session)

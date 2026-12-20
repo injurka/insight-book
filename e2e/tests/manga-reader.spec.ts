@@ -514,3 +514,163 @@ test('keeps dense overlays aligned and highlighted while panning', async ({ page
   expect((box!.x - frame!.x) / frame!.width).toBeCloseTo(blocks[55].x / 800, 2)
   expect((box!.y - frame!.y) / frame!.height).toBeCloseTo(blocks[55].y / 1200, 2)
 })
+
+test('keeps saved quotes attached to their text when plain OCR lines change order', async ({ page }) => {
+  const id = await manga(page, ['plain'])
+  await expect(await page.request.post('/api/highlights', {
+    headers: auth,
+    data: { bookId: id, pageNum: 1, text: 'Hello world.', mangaAnchor: '0:0:0:0:0', color: '#fde047' },
+  })).toBeOK()
+  await page.goto(`/reader?bookId=${id}`)
+  const lines = page.locator('.unplaced-text button')
+  const remove = page.locator('.bubble-actions .delete-btn')
+  await lines.first().click()
+  await expect(remove).toBeVisible()
+  await page.locator('.manga-page-wrapper').click({ position: { x: 10, y: 10 } })
+  await page.route('**/page/1/ocr*', route => route.fulfill({ json: {
+    ocrVersion: 'reordered',
+    ocrBlocks: ['Second line.', 'Hello world.'].map((text, id) => ({ id, text, x: 0, y: 0, w: 0, h: 0 })),
+  } }))
+  await page.getByRole('button', { name: 'Распознать страницу заново' }).click()
+  await expect(lines.first()).toContainText('Second line.')
+  await lines.first().click()
+  await expect(page.locator('.bubble-popover-container')).toBeVisible()
+  await expect(remove).toHaveCount(0)
+  await lines.last().click()
+  await expect(remove).toBeVisible()
+})
+
+test('keeps retry in view after a failed turn halfway down a long strip', async ({ page }) => {
+  const id = await manga(page, ['strip', 'regular'])
+  await page.goto(`/reader?bookId=${id}`)
+  await decoded(page, 1000)
+  const scroll = page.locator('.manga-reader-view')
+  await scroll.evaluate(el => el.scrollTop = (el.scrollHeight - el.clientHeight) * 0.56)
+  await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(5000)
+  await page.route('**/page/2/image*', route => route.fulfill({ status: 503 }), { times: 1 })
+  await page.keyboard.press('ArrowRight')
+  const retry = page.locator('.manga-error button')
+  await expect(retry).toBeInViewport({ ratio: 1 })
+  expect(await scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(5000)
+  await retry.click()
+  await decoded(page, 800)
+  await expect(retry).toHaveCount(0)
+})
+
+test('recovers a failed first chapter as a draft without opening page 1 of 0', async ({ page }) => {
+  const title = `Draft ${randomUUID()}`
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click()
+  const modal = page.getByRole('dialog').filter({ hasText: 'Добавление книги' })
+  await modal.getByText('Собрать из изображений').click()
+  await modal.getByPlaceholder('Введите название...').fill(title)
+  await modal.locator('.chapter-files input').first().setInputFiles({
+    name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('bad'),
+  })
+  const created = page.waitForResponse(res => res.url().includes('/books/custom') && res.ok())
+  await modal.getByText('Сохранить и загрузить').click()
+  await expect(modal.getByText('Повторить с главы 1')).toBeVisible()
+  const id = (await (await created).json()).book.id
+  await page.reload()
+  const card = page.locator('.book-card', { hasText: title })
+  await expect(card).toContainText('Черновик')
+  await card.click()
+  const append = page.getByRole('button', { name: 'Добавить первую главу' })
+  await expect(append).toBeVisible()
+  await expect(page.locator('.primary-action-btn')).toHaveCount(0)
+  await page.goto(`/reader?bookId=${id}`)
+  await expect(page).toHaveURL(new RegExp(`/book/${id}$`))
+  await append.click()
+  await page.getByPlaceholder(/Глава 1|Chapter 1/).fill('Chapter 1')
+  await page.locator('#append-files-input').setInputFiles(await fixture(page, 'regular'))
+  await page.getByRole('button', { name: /^(Добавить|Add)$/ }).last().click()
+  await page.locator('.primary-action-btn').click()
+  await decoded(page, 800)
+})
+
+test('reports incomplete sentence and audio downloads and retries missing operations', async ({ page }) => {
+  const id = await manga(page, ['regular'])
+  let analysis = 0
+  let audio = 0
+  await page.route('**/analyze-batch*', async (route) => {
+    if (++analysis === 1)
+      return route.fulfill({ status: 503, json: { error: 'Analysis unavailable' } })
+    const items = route.request().postDataJSON().items as { id: string }[]
+    await route.fulfill({ json: { results: items.map(item => ({
+      id: item.id, analysis: { translation: 'Привет!', transcription: '', vocabulary: [], grammarRules: [] },
+    })) } })
+  })
+  await page.route('**/tts?*', route => ++audio < 3
+    ? route.fulfill({ status: 503, json: { error: 'No audio' } })
+    : route.fulfill({ json: { audioBase64: 'QUJD' } }))
+  await page.goto(`/book/${id}`)
+  await page.locator('.desktop-secondary-actions button').first().click()
+  for (const text of ['Анализ предложений', 'Озвучка предложений'])
+    await page.locator('.sync-option-half .option-title').filter({ hasText: text }).click()
+  await page.getByRole('button', { name: 'Начать', exact: true }).click()
+  const progress = page.locator('.sync-progress-view')
+  await expect(progress).toContainText('Нет разбора на стр. 1')
+  await expect(progress).toContainText('Нет озвучки на стр. 1')
+  await expect(progress).not.toContainText('100%')
+  const retry = page.getByText('Повторить пропущенные')
+  await retry.click()
+  await expect(progress).not.toContainText('Нет разбора на стр. 1')
+  await expect(progress).toContainText('Нет озвучки на стр. 1')
+  await retry.click()
+  await expect(progress).toContainText('Успешно завершено')
+  expect(analysis).toBe(2)
+  expect(audio).toBe(3)
+})
+
+test('previews chapter size and tokens and keeps a retry within the chosen chapter offline', async ({ page }) => {
+  const id = await manga(page, ['regular'])
+  const multipart = new FormData()
+  multipart.append('chapterTitle', 'Chapter 2')
+  let bytes = 0
+  for (const name of ['duplicate', 'plain']) {
+    const file = await fixture(page, name)
+    bytes += file.buffer.length
+    multipart.append('files', new Blob([new Uint8Array(file.buffer)], { type: file.mimeType }), file.name)
+  }
+  await expect(await page.request.post(`/api/books/${id}/manga-chapter`, {
+    headers: { ...auth, 'Idempotency-Key': randomUUID() }, multipart,
+  })).toBeOK()
+  const info = await page.request.get(`/api/books/${id}/info`, { headers: auth })
+  expect((await info.json()).toc[1].imageBytes).toBe(bytes)
+  const downloads: number[] = []
+  await page.route('**/page/*/image*', (route) => {
+    const num = Number(route.request().url().match(/page\/(\d+)/)?.[1])
+    downloads.push(num)
+    return downloads.length === 2 ? route.fulfill({ status: 503 }) : route.continue()
+  })
+  await page.goto(`/book/${id}`)
+  await page.locator('.desktop-secondary-actions button').first().click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const estimate = page.locator('.sync-estimate strong')
+  await expect(estimate).toContainText('3 стр.')
+  await page.getByRole('checkbox', { name: 'Все главы' }).click()
+  const start = page.getByRole('button', { name: 'Начать', exact: true })
+  await expect(start).toBeDisabled()
+  await page.getByRole('checkbox', { name: /Chapter 2/ }).click()
+  await expect(estimate).toContainText('2 стр.')
+  await expect(estimate).toContainText('≈ 0 токенов')
+  const ocr = page.getByText('Распознать текст для чтения без сети')
+  await ocr.click()
+  await expect(estimate).not.toContainText('≈ 0 токенов')
+  await ocr.click()
+  expect(downloads).toEqual([])
+  await start.click()
+  const progress = page.locator('.sync-progress-view')
+  await expect(progress).toContainText('Не сохранены страницы 3')
+  await expect(progress).toContainText('1 / 2')
+  await page.getByText('Повторить пропущенные').click()
+  await expect(progress).toContainText('Успешно завершено')
+  await expect(progress).toContainText('2 / 2')
+  expect(downloads).toEqual([2, 3, 3])
+  await page.getByRole('button', { name: 'Закрыть', exact: true }).last().click()
+  await page.context().setOffline(true)
+  await page.locator('.toc-item').filter({ hasText: 'Chapter 2' }).click()
+  await decoded(page, 801)
+  await page.keyboard.press('ArrowRight')
+  await decoded(page, 802)
+})

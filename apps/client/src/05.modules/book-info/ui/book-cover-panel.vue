@@ -27,6 +27,7 @@ const { t } = useI18n()
 const coverInputRef = ref<HTMLInputElement | null>(null)
 
 const canEditCover = computed(() => !!authStore.user && libraryStore.currentBookInfo?.userId === authStore.user.id)
+const isDraft = computed(() => libraryStore.currentBookInfo?.type === 'manga' && libraryStore.currentBookInfo.totalPages === 0)
 const guest = computed(() => !authStore.user && !authStore.isSingleMode)
 
 function handleOpenSync() {
@@ -112,7 +113,18 @@ async function startReading() {
       >
     </div>
 
-    <div class="action-buttons">
+    <div v-if="isDraft" class="action-buttons">
+      <KitBtn
+        v-if="canEditCover"
+        color="primary"
+        icon="mdi:image-plus"
+        class="full-width"
+        @click="handleOpenAppendChapter"
+      >
+        {{ t('manga.addFirstChapter') }}
+      </KitBtn>
+    </div>
+    <div v-else class="action-buttons">
       <KitBtn
         color="primary"
         icon="mdi:book-open-page-variant-outline"

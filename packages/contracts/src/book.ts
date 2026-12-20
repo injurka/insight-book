@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 export const TocItemSchema = z.object({
+  imageBytes: z.number().int().nonnegative().optional(),
   id: z.string(),
   href: z.string().default(''),
   title: z.string().default('Unknown'),

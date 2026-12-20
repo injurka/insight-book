@@ -130,7 +130,7 @@ export async function processCbz(filePath: string, filename: string, userId: num
       throw new AppError(400, ERROR_CODES.BOOK.MANGA_NO_IMAGES, 'Archive contains no images')
     }
 
-    let tocJson = '[]'
+    const toc: TocItem[] = []
     let xmlTitle = ''
     let author: string | null = null
     let language = 'ja'
@@ -163,15 +163,15 @@ export async function processCbz(filePath: string, filename: string, userId: num
           }
         })
 
-        if (tocList.length > 0) {
-          tocJson = JSON.stringify(tocList)
-        }
+        toc.push(...tocList)
       }
       catch (e) {
         logger.warn(e, '[Manga Service] Failed to parse ComicInfo.xml:')
       }
     }
 
+    const chapters = new Map(toc.map(item => [item.pageNum, item]))
+    let chapter: TocItem | undefined
     const coverEntry = imageEntries[0]
     const coverBuffer = coverEntry.getData()
     const coverMetadata = await readImageMetadata(coverBuffer)
@@ -195,6 +195,11 @@ export async function processCbz(filePath: string, filename: string, userId: num
       const key = `${storageFolder}/page_${pageNum}${ext}`
       const imageUrl = await storageService.uploadFile(key, buffer, imageMime(ext))
 
+      chapter = chapters.get(pageNum) ?? chapter
+
+      if (chapter)
+        chapter.imageBytes = (chapter.imageBytes ?? 0) + buffer.byteLength
+
       uploadedPages.push({
         pageNum,
         imageUrl,
@@ -214,7 +219,7 @@ export async function processCbz(filePath: string, filename: string, userId: num
         filePath: mangaDir,
         language,
         totalPages: uploadedPages.length,
-        toc: tocJson,
+        toc: JSON.stringify(toc),
       }).returning({ id: schema.books.id })
 
       const bId = insertedBook.id
@@ -342,6 +347,7 @@ export async function appendMangaChapter(
           order,
           level: 1,
           pageNum: startPageNum,
+          imageBytes: files.reduce((total, file) => total + file.size, 0),
         })
       }
 

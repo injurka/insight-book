@@ -183,7 +183,7 @@ export const api = {
       retry: 0,
     }),
 
-    getToc: async (bookId: number) => request<TocItem[]>(`/api/books/${bookId}/toc`, { cache: 'no-store' }),
+    getToc: async (bookId: number, signal?: AbortSignal) => request<TocItem[]>(`/api/books/${bookId}/toc`, { cache: 'no-store', signal }),
 
     getPage: async (
       bookId: number,

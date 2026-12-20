@@ -122,7 +122,12 @@ export function useMangaBubbles(onPointerDown: (e: MouseEvent | TouchEvent, t: s
         if (!quote.mangaAnchor && !text)
           continue
 
-        const key = quote.mangaAnchor ? `box:${quote.mangaAnchor}` : `text:${text}`
+        // Unplaced lines only have a transient OCR index. Match their full text instead.
+        const key = quote.mangaAnchor
+          ? quote.mangaAnchor.endsWith(':0:0:0:0')
+            ? `line:${quote.text.trim()}`
+            : `box:${quote.mangaAnchor}:${quote.text.trim()}`
+          : `text:${text}`
         const list = quotes.get(key) ?? []
         list.push(quote)
         quotes.set(key, list)
@@ -136,7 +141,9 @@ export function useMangaBubbles(onPointerDown: (e: MouseEvent | TouchEvent, t: s
   function candidates(box: OcrBlock) {
     const index = quoteIndex.value
 
-    return index.get(`box:${mangaAnchor(box)}`) ?? index.get(`text:${normalizeString(box.text)}`) ?? []
+    const key = box.w && box.h ? `box:${mangaAnchor(box)}:${box.text.trim()}` : `line:${box.text.trim()}`
+
+    return index.get(key) ?? index.get(`text:${normalizeString(box.text)}`) ?? []
   }
 
   function findQuote(box: OcrBlock) {
@@ -147,7 +154,9 @@ export function useMangaBubbles(onPointerDown: (e: MouseEvent | TouchEvent, t: s
 
     const quote = quotes[0]
 
-    return quote.mangaAnchor || !repeated.value.has(normalizeString(box.text)) ? quote : null
+    const hasRegion = Boolean(quote.mangaAnchor && box.w && box.h)
+
+    return hasRegion || !repeated.value.has(normalizeString(box.text)) ? quote : null
   }
 
   const matchingQuote = computed(() => activeBubble.value ? findQuote(activeBubble.value) : null)

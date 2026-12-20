@@ -18,7 +18,9 @@ import { cancelSync, syncErrorCode, syncOptions, syncProgress, syncState, useLib
 import { useBookSyncNotification } from '../../composables/use-book-sync-notification'
 import { useBookSyncSections } from '../../composables/use-book-sync-sections'
 import { calculateProgressPercent, formatNumber, formatPercent } from '../../lib/formatters'
+import { chapterPages, estimateSync, formatSyncSize, syncChapters } from '../../lib/sync-chapters'
 import BookSyncCacheOverview from './book-sync-cache-overview.vue'
+import BookSyncChapters from './book-sync-chapters.vue'
 
 interface Props {
   bookId: number
@@ -43,11 +45,15 @@ const options = ref({
   ttsSentences: false,
   ttsWords: false,
 })
+const selected = ref(new Set<number>())
 
 const currentBook = computed(() =>
   libraryStore.currentBookInfo?.id === props.bookId
     ? libraryStore.currentBookInfo
     : libraryStore.books.find(b => b.id === props.bookId))
+const chapters = computed(() => currentBook.value ? syncChapters(currentBook.value) : [])
+const chosen = computed(() => chapters.value.filter(chapter => selected.value.has(chapter.first)))
+const estimate = computed(() => currentBook.value && estimateSync(currentBook.value, chosen.value, options.value))
 const isIdle = computed(() => syncState.value === 'idle')
 const isRunning = computed(() => syncState.value === 'running')
 const isFinished = computed(() => syncState.value === 'finished')
@@ -71,7 +77,7 @@ const isAccountTokenLimitExceeded = computed(() => {
 const canStart = computed(() => {
   const opts = options.value
 
-  return (
+  return chosen.value.length > 0 && (
     opts.cachePages
     || (currentBook.value?.type === 'manga' && opts.cacheOcr)
     || opts.ttsSentences
@@ -119,7 +125,11 @@ const syncStateClass = computed(() => {
 
 watch(visible, (val) => {
   if (val && syncState.value !== 'running') {
-    if (syncState.value === 'error' && syncProgress.value.bookId === props.bookId) {
+    const resume = syncState.value === 'error' && syncProgress.value.bookId === props.bookId
+    const saved = resume && syncProgress.value.selectedPages ? new Set(syncProgress.value.selectedPages) : null
+    selected.value = new Set(chapters.value.filter(ch => !saved || saved.has(ch.first)).map(ch => ch.first))
+
+    if (resume) {
       options.value = { ...syncOptions.value }
     }
     else {
@@ -172,13 +182,19 @@ async function start(retry = false) {
     return
   }
 
+  const progress = syncProgress.value
+  const selectedPages = retry
+    ? progress.selectedPages
+    : chosen.value.length < chapters.value.length ? chapterPages(chosen.value) : undefined
+  const retryPages = retry
+    ? [...progress.missing, ...progress.unrecognized, ...progress.analysisFailed, ...progress.audioFailed]
+    : undefined
   const notificationPermissionGranted = await requestNativeSyncProgressNotificationPermission()
 
   if (isNativeSyncProgressNotificationSupported && !notificationPermissionGranted)
     toast.warn(t('bookInfo.syncNotificationPermissionDenied'))
 
-  const retryPages = retry ? [...syncProgress.value.missing, ...syncProgress.value.unrecognized] : undefined
-  libraryStore.startWholeBookSync(props.bookId, { ...options.value, retryPages }, notificationPermissionGranted
+  libraryStore.startWholeBookSync(props.bookId, { ...options.value, selectedPages, retryPages }, notificationPermissionGranted
     ? createNotificationOptions(currentBook.value?.title, options.value)
     : undefined)
 }
@@ -221,10 +237,7 @@ useAppWakeLock(isRunning)
         </KitBtn>
       </div>
 
-      <div class="setup-header">
-        <Icon icon="mdi:wifi-off" class="setup-icon" />
-        <p>{{ t('bookInfo.syncSetupHint') }}</p>
-      </div>
+      <BookSyncChapters v-if="chapters.length > 1" v-model="selected" :chapters="chapters" />
 
       <div class="sync-options">
         <div class="sync-option" :class="{ 'is-active': options.cachePages }" @click="options.cachePages = !options.cachePages">
@@ -407,14 +420,14 @@ useAppWakeLock(isRunning)
                 <b>{{ formatNumber(section.done) }}</b> / {{ formatNumber(section.total) }}
                 <span class="percent">· {{ formatPercent(section.precisePercent, locale) }}%</span>
               </template>
-              <template v-else-if="isFinished">
+              <template v-else-if="isFinished || hasError">
                 <template v-if="section.total > 0">
                   <b>{{ formatNumber(section.done) }}</b> / {{ formatNumber(section.total) }}
                 </template>
                 <template v-else>
                   <b>{{ formatNumber(section.done) }}</b>
                 </template>
-                <span class="percent">· 100%</span>
+                <span class="percent">· {{ formatPercent(section.precisePercent, locale) }}%</span>
               </template>
               <template v-else-if="section.estimatedTotal">
                 <b>{{ formatNumber(section.done) }}</b> / ~{{ formatNumber(section.estimatedTotal) }}
@@ -455,18 +468,25 @@ useAppWakeLock(isRunning)
     </div>
 
     <template #footer>
-      <template v-if="isIdle">
-        <KitBtn variant="tonal" @click="close">
-          {{ t('dictionary.cancel') }}
-        </KitBtn>
-        <KitBtn
-          color="primary"
-          :disabled="!canStart"
-          @click="start()"
-        >
-          {{ t('dictionary.start') }}
-        </KitBtn>
-      </template>
+      <div v-if="isIdle" class="setup-footer">
+        <div v-if="estimate" class="sync-estimate" aria-live="polite">
+          <strong v-if="estimate.pages">{{ t('bookInfo.estimate', {
+            pages: estimate.pages,
+            size: formatSyncSize(estimate.bytes, locale),
+            tokens: estimate.tokens.toLocaleString(locale),
+          }) }}</strong>
+          <strong v-else>{{ t('bookInfo.pickChapter') }}</strong>
+          <span v-if="estimate.pages">{{ t('bookInfo.estimateHint') }}</span>
+        </div>
+        <div class="setup-actions">
+          <KitBtn variant="tonal" @click="close">
+            {{ t('dictionary.cancel') }}
+          </KitBtn>
+          <KitBtn color="primary" :disabled="!canStart" @click="start()">
+            {{ t('dictionary.start') }}
+          </KitBtn>
+        </div>
+      </div>
 
       <template v-else-if="isRunning">
         <KitBtn
@@ -494,6 +514,30 @@ useAppWakeLock(isRunning)
 </template>
 
 <style lang="scss" scoped>
+.setup-footer {
+  display: grid;
+  width: 100%;
+  gap: 12px;
+}
+
+.sync-estimate {
+  display: grid;
+  gap: 4px;
+  color: var(--fg-secondary-color);
+  font-size: 0.78rem;
+
+  strong {
+    color: var(--fg-primary-color);
+    font-size: 0.9rem;
+  }
+}
+
+.setup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .sync-setup {
   display: flex;
   flex-direction: column;
@@ -539,27 +583,6 @@ useAppWakeLock(isRunning)
       flex-shrink: 0;
       align-self: center;
       font-size: 0.8rem;
-    }
-  }
-
-  .setup-header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    background: rgba(var(--bg-accent-color-rgb, 201, 117, 222), 0.1);
-    padding: 16px;
-    border-radius: 12px;
-
-    .setup-icon {
-      font-size: 2rem;
-      color: var(--fg-accent-color);
-    }
-
-    p {
-      margin: 0;
-      font-size: 0.95rem;
-      color: var(--fg-primary-color);
-      line-height: 1.4;
     }
   }
 

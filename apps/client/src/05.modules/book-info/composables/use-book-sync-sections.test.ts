@@ -43,6 +43,7 @@ const { mockedSyncProgress, mockedSyncOptions, mockedLibraryState } = vi.hoisted
 
 vi.mock('~/05.modules/library', () => ({
   syncProgress: mockedSyncProgress,
+  syncState: { value: 'running' },
   syncOptions: mockedSyncOptions,
   useLibraryStore: () => mockedLibraryState,
 }))
@@ -85,7 +86,14 @@ describe('useBookSyncSections', () => {
     expect(ttsSection?.estimatedTotal).toBe(10402)
   })
 
-  it('returns 100% for all sections when isFinished is true', () => {
+  it('keeps the measured percentage if a completed run has missing audio', () => {
+    mockedSyncProgress.value.ttsDone = 0
+    const { sections } = useBookSyncSections(ref(true))
+    expect(sections.value.find(section => section.key === 'tts')?.percent).toBe(0)
+  })
+
+  it('returns 100% once all sections are complete', () => {
+    mockedSyncProgress.value.pagesDone = mockedSyncProgress.value.pagesTotal
     const isFinished = ref(true)
     const { sections } = useBookSyncSections(isFinished)
 

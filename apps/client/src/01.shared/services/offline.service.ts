@@ -876,12 +876,12 @@ export const offlineService = {
     targetLang = getAppLanguage(),
   ) {
     if (!text || !analysis)
-      return
+      return false
 
     const scope = getCacheScope()
 
     if (!scope)
-      return
+      return false
 
     const normalizedSrc = (srcLang || 'any').toLowerCase().trim()
     const normalizedText = text.trim().toLowerCase()
@@ -889,14 +889,7 @@ export const offlineService = {
     const sizeBytes = estimateValueBytes(cloned)
     const now = Date.now()
 
-    setL1Analysis(buildL1AnalysisKey(
-      scope,
-      normalizedSrc,
-      targetLang,
-      normalizedText,
-    ), cloned)
-
-    await runWithQuotaRecovery(
+    const saved = await runWithQuotaRecovery(
       scope,
       sizeBytes,
       () => offlineDb.analyses.put({
@@ -911,6 +904,17 @@ export const offlineService = {
       }),
       true,
     )
+
+    if (saved) {
+      setL1Analysis(buildL1AnalysisKey(
+        scope,
+        normalizedSrc,
+        targetLang,
+        normalizedText,
+      ), cloned)
+    }
+
+    return saved
   },
 
   async getAnalysis(text: string, srcLang?: string): Promise<LlmAnalysis | null> {
@@ -1010,7 +1014,7 @@ export const offlineService = {
     const scope = getCacheScope()
 
     if (!scope)
-      return
+      return false
 
     const blob = ttsBase64ToBlob(audioBase64)
     const bookId = extractTtsBookId(hashKey)
@@ -1027,7 +1031,7 @@ export const offlineService = {
       ), new Response(blob, { headers: buildTtsCacheHeaders(blob, metadata) }))
     }
 
-    await runWithQuotaRecovery(
+    return runWithQuotaRecovery(
       scope,
       blob.size,
       () => offlineDb.mediaBlobs.put({

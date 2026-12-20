@@ -47,10 +47,10 @@ export interface IAnalysisRepository {
   // Local Cache Methods
   getLocalAnalysis: (text: string, language?: string) => Promise<LlmAnalysis | null | undefined>
   getLocalAnalyses: (texts: string[], language?: string) => Promise<Map<string, LlmAnalysis>>
-  saveLocalAnalysis: (text: string, analysis: LlmAnalysis, language?: string) => Promise<void>
+  saveLocalAnalysis: (text: string, analysis: LlmAnalysis, language?: string) => Promise<boolean | void>
   getLocalTts: (cacheKey: string) => Promise<Blob | null | undefined>
   getLocalTtsMetadata: (cacheKey: string) => Promise<TtsCacheMetadata | null>
-  saveLocalTts: (cacheKey: string, audioBase64: string, metadata?: TtsCacheMetadata) => Promise<void>
+  saveLocalTts: (cacheKey: string, audioBase64: string, metadata?: TtsCacheMetadata) => Promise<boolean | void>
 }
 
 export class DefaultAnalysisRepository implements IAnalysisRepository {
@@ -275,7 +275,7 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
   }
 
   async saveLocalAnalysis(text: string, analysis: LlmAnalysis, language?: string) {
-    await offlineService.saveAnalysis(text, analysis, language)
+    return offlineService.saveAnalysis(text, analysis, language)
   }
 
   async getLocalTts(cacheKey: string) {
@@ -287,7 +287,7 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
   }
 
   async saveLocalTts(cacheKey: string, audioBase64: string, metadata?: TtsCacheMetadata) {
-    await offlineService.saveTts(cacheKey, audioBase64, metadata)
+    return offlineService.saveTts(cacheKey, audioBase64, metadata)
   }
 }
 

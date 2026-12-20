@@ -272,6 +272,7 @@ function availableImages(scope: string, mediaRows: MediaBlobRecord[], requests: 
 }
 
 export interface MangaCacheRequirements {
+  pages?: number[]
   images: boolean
   ocr: boolean
 }
@@ -285,6 +286,13 @@ async function cachedImageKeys(scope: string, bookId: number) {
   return availableImages(scope, images, requests)
 }
 
+function mangaPageMetadata({ pageNum, payload }: BookPageRecord) {
+  return [pageNum, {
+    image: Boolean(payload.imageUrl),
+    recognized: Boolean(payload.ocrVersion && payload.ocrBlocks),
+  }] as const
+}
+
 export async function missingMangaPages(
   scope: string,
   bookId: number,
@@ -295,19 +303,18 @@ export async function missingMangaPages(
     offlineDb.bookPages.where({ scope, bookId }).toArray(),
     requirements.images ? cachedImageKeys(scope, bookId) : null,
   ])
-  const metadata = new Map(pages.map(({ pageNum, payload }) => [pageNum, {
-    image: Boolean(payload.imageUrl),
-    recognized: Boolean(payload.ocrVersion && payload.ocrBlocks),
-  }]))
+  const metadata = new Map(pages.map(mangaPageMetadata))
   const missing: number[] = []
   const unrecognized: number[] = []
 
-  for (let num = 1; num <= total; num++) {
-    const page = metadata.get(num)
+  const selected = requirements.pages ?? Array.from({ length: total }, (_, i) => i + 1)
 
-    if (ready && (!page?.image || !ready.has(`${bookId}:${num}`)))
+  for (const num of selected) {
+    const page = metadata.get(num) ?? { image: false, recognized: false }
+
+    if (ready && !(page.image && ready.has(`${bookId}:${num}`)))
       missing.push(num)
-    else if (requirements.ocr && !page?.recognized)
+    else if (requirements.ocr && !page.recognized)
       unrecognized.push(num)
   }
 

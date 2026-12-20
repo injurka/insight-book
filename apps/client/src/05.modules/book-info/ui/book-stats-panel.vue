@@ -80,10 +80,13 @@ onMounted(() => {
       {{ libraryStore.currentBookInfo.author || t('bookStats.authorNotSpecified') }}
     </p>
 
-    <p v-if="libraryStore.currentBookInfo.type === 'manga'" class="book-author">
+    <p v-if="libraryStore.currentBookInfo.type === 'manga' && !libraryStore.currentBookInfo.totalPages" class="book-author">
+      {{ t('manga.draft') }}
+    </p>
+    <p v-else-if="libraryStore.currentBookInfo.type === 'manga'" class="book-author">
       {{ t('manga.ocrPages') }} {{ libraryStore.currentBookInfo.analyzedPages ?? 0 }} / {{ libraryStore.currentBookInfo.totalPages }}
     </p>
-    <div class="progress-section">
+    <div v-if="libraryStore.currentBookInfo.totalPages" class="progress-section">
       <div class="progress-header">
         <div class="progress-text">
           {{ t('bookStats.progressPage') }} {{ libraryStore.currentBookInfo.currentPage || 1 }} {{ t('bookStats.outOf') }} {{ formatNumber(libraryStore.currentBookInfo.totalPages) }}
