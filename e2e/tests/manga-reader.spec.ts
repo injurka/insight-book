@@ -29,10 +29,10 @@ async function fixture(page: Page, name: string) {
   return { buffer: await response.body(), mimeType, name: `${name}.${mimeType.split('/')[1]}` }
 }
 
-async function manga(page: Page, pages: string[], replay = false) {
+async function manga(page: Page, pages: string[], replay = false, owner = auth) {
   const title = `Manga ${randomUUID()}`
   const create = () => page.request.post('/api/books/custom', {
-    headers: { ...auth, 'Idempotency-Key': title.slice(6) },
+    headers: { ...owner, 'Idempotency-Key': title.slice(6) },
     data: { title, type: 'manga', language: 'en' },
   })
   const created = await create()
@@ -44,7 +44,7 @@ async function manga(page: Page, pages: string[], replay = false) {
     const file = await fixture(page, name)
     multipart.append('files', new Blob([new Uint8Array(file.buffer)], { type: file.mimeType }), `${index}-${file.name}`)
   }
-  const headers = { ...auth, 'Idempotency-Key': randomUUID() }
+  const headers = { ...owner, 'Idempotency-Key': randomUUID() }
   const append = () => page.request.post(`/api/books/${id}/manga-chapter`, { headers, multipart })
   await expect(await append()).toBeOK()
   if (replay) {
@@ -269,7 +269,7 @@ test('combines parallel translation with auto analysis and opens grammar explana
   expect(sentences.filter(s => s === 'Hello world.')).toHaveLength(1)
 })
 
-test('supports pinch, bounded pan, rotation, reset and keyboard access to the transcript', async ({ page }) => {
+test('supports pinch, bounded pan, rotation, reset and keyboard access to speech bubbles', async ({ page }) => {
   const id = await manga(page, ['regular', 'duplicate'])
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`/reader?bookId=${id}`)
@@ -297,8 +297,8 @@ test('supports pinch, bounded pan, rotation, reset and keyboard access to the tr
   }).toBeGreaterThan(100)
   await reset.click()
   await expect(reset).toHaveText('100%')
-  await page.getByRole('button', { name: 'Все реплики' }).click()
-  await page.locator('.transcript button').press('Enter')
+  await expect(page.getByRole('button', { name: 'Все реплики' })).toHaveCount(0)
+  await page.locator(bubble).first().press('Enter')
   await expect(page.locator('.bubble-popover-container')).toBeVisible()
 })
 
@@ -363,7 +363,7 @@ test('reopens saved images and OCR in a fresh offline PWA tab', async ({ context
   await page.goto(`/book/${id}`)
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
   await page.locator('.desktop-secondary-actions button').first().click()
-  await page.getByText('Распознать текст для чтения без сети').click()
+  await page.getByRole('checkbox', { name: 'Распознавание текста' }).click()
   await page.getByRole('button', { name: 'Начать', exact: true }).click()
   await expect(page.locator('.sync-progress-view')).toContainText('Успешно завершено')
   await page.locator('.dialog-footer').getByRole('button', { name: 'Закрыть' }).click()
@@ -436,7 +436,7 @@ test('ignores a late translation when another quote draft is open', async ({ pag
   })
   await page.goto(`/reader?bookId=${id}`)
   const lines = page.locator('.unplaced-text button')
-  const save = page.getByTitle('В цитаты', { exact: true })
+  const save = page.getByRole('button', { name: 'В цитаты', exact: true })
   const modal = page.getByRole('dialog').filter({ has: page.locator('.save-quote-content') })
   await lines.first().click()
   await save.click()
@@ -611,7 +611,7 @@ test('reports incomplete sentence and audio downloads and retries missing operat
   await page.goto(`/book/${id}`)
   await page.locator('.desktop-secondary-actions button').first().click()
   for (const text of ['Анализ предложений', 'Озвучка предложений'])
-    await page.locator('.sync-option-half .option-title').filter({ hasText: text }).click()
+    await page.getByRole('checkbox', { name: text }).click()
   await page.getByRole('button', { name: 'Начать', exact: true }).click()
   const progress = page.locator('.sync-progress-view')
   await expect(progress).toContainText('Нет разбора на стр. 1')
@@ -652,16 +652,23 @@ test('previews chapter size and tokens and keeps a retry within the chosen chapt
   await page.locator('.desktop-secondary-actions button').first().click()
   await page.setViewportSize({ width: 390, height: 844 })
   const estimate = page.locator('.sync-estimate strong')
-  await expect(estimate).toContainText('3 стр.')
+  await expect(estimate.first()).toHaveText('3')
+  const layout = () => page.locator('.sync-setup, .sync-option, .setup-actions').evaluateAll(nodes =>
+    nodes.map(node => Math.round(node.getBoundingClientRect().top)))
+  await page.locator('.sync-setup').evaluate(el => Promise.all(el.closest('[role="dialog"]')?.getAnimations().map(anim => anim.finished) ?? []))
+  const initial = await layout()
   await page.getByRole('checkbox', { name: 'Все главы' }).click()
   const start = page.getByRole('button', { name: 'Начать', exact: true })
   await expect(start).toBeDisabled()
+  await expect(page.getByText('Выберите хотя бы одну главу')).toBeVisible()
+  expect(await layout()).toEqual(initial)
   await page.getByRole('checkbox', { name: /Chapter 2/ }).click()
-  await expect(estimate).toContainText('2 стр.')
-  await expect(estimate).toContainText('≈ 0 токенов')
-  const ocr = page.getByText('Распознать текст для чтения без сети')
-  await ocr.click()
-  await expect(estimate).not.toContainText('≈ 0 токенов')
+  await expect(estimate.first()).toHaveText('2')
+  await expect(estimate.last()).toHaveText('0')
+  const ocr = page.getByRole('checkbox', { name: 'Распознавание текста' })
+  await ocr.press('Space')
+  await expect(estimate.last()).toHaveText(/3\s?000/)
+  expect(await layout()).toEqual(initial)
   await ocr.click()
   expect(downloads).toEqual([])
   await start.click()
@@ -713,4 +720,86 @@ test('keeps the second sync cancellable while an old table of contents request s
   }
   await start.click()
   await expect(page.locator('.sync-progress-view')).toContainText('Успешно завершено')
+})
+
+test('keeps long parallel translations scrollable inside the scan with grammar on its own row', async ({ page }, testInfo) => {
+  const id = await manga(page, ['duplicate'])
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    localStorage.setItem('global-auto-analyze-page', 'true')
+    localStorage.setItem('global-parallel-view-mode', 'split')
+    localStorage.setItem('global-parallel-show-grammar', 'true')
+  })
+  await page.route('**/analyze-batch*', async (route) => {
+    const items: { id: string }[] = route.request().postDataJSON().items
+    const analysis = {
+      translation: 'В книге об истории Китая упоминается, что император не выполнял свои обязанности. '.repeat(8).trim(),
+      transcription: '',
+      vocabulary: [],
+      grammarRules: ['在…中 (zài…zhōng)', '不好好 + V', '整天 + V', '靠 + V/N'].map(pattern => ({
+        pattern, explanation: 'Пример правила', example: 'Пример',
+      })),
+    }
+    await route.fulfill({ json: { results: items.map(item => ({ id: item.id, analysis })) } })
+  })
+  await page.goto(`/reader?bookId=${id}`)
+  const pane = page.locator('.manga-translations-pane')
+  await expect(pane.locator('.grammar-rule-badge')).toHaveCount(8)
+  const bounds = await page.evaluate(() => {
+    const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+    const scan = rect('.manga-image')
+    const right = rect('.manga-translations-pane')
+    return {
+      top: right.top - scan.top,
+      bottom: right.bottom - scan.bottom,
+      toolbarGap: scan.top - rect('.manga-toolbar').bottom,
+      footerGap: rect('.reader-footer').top - scan.bottom,
+      grammarGap: rect('.grammar-rules-container').top - rect('.translation-text').bottom,
+    }
+  })
+  expect(Math.abs(bounds.top)).toBeLessThan(1)
+  expect(Math.abs(bounds.bottom)).toBeLessThan(1)
+  expect(Math.abs(bounds.toolbarGap)).toBeLessThanOrEqual(6)
+  expect(Math.abs(bounds.footerGap)).toBeLessThanOrEqual(6)
+  expect(bounds.grammarGap).toBeGreaterThan(0)
+  await page.screenshot({ path: testInfo.outputPath('parallel.png') })
+  await pane.hover()
+  await page.mouse.wheel(0, 500)
+  await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  expect(await page.locator('.manga-reader-view').evaluate(el => el.scrollTop)).toBe(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => pane.evaluate(el => el.clientHeight)).toBeGreaterThan(100)
+  expect(await pane.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
+})
+
+test('shows kit tooltips for manga controls instead of native titles', async ({ page }) => {
+  const id = await manga(page, ['regular'])
+  await page.goto(`/reader?bookId=${id}`)
+  const refresh = page.getByRole('button', { name: 'Распознать страницу заново' })
+  await expect(refresh).toBeVisible()
+  await expect(page.locator('.manga-toolbar [title], .reader-footer [title]')).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await refresh.focus()
+  await expect(page.getByRole('tooltip')).toHaveText('Распознать страницу заново')
+  await page.locator(bubble).press('Enter')
+  await expect(page.locator('.bubble-actions')).toBeVisible()
+  await expect(page.locator('.bubble-actions [title]')).toHaveCount(0)
+})
+
+test('lets a non-admin owner read OCR but not force recognition again', async ({ page }) => {
+  const credentials = { login: `ocr-${randomUUID().slice(0, 8)}`, password: 'reader-test-password' }
+  await expect(await page.request.post('/api/admin/users', {
+    headers: auth,
+    data: { username: credentials.login, password: credentials.password, role: 'user' },
+  })).toBeOK()
+  const login = await page.request.post('/api/auth/login', { data: credentials })
+  await expect(login).toBeOK()
+  const headers = { Authorization: `Bearer ${(await login.json()).token}` }
+  await expect(await page.request.post('/api/auth/session/upgrade', { headers })).toBeOK()
+  const id = await manga(page, ['regular'], false, headers)
+  await page.goto(`/reader?bookId=${id}`)
+  await expect(page.locator(bubble)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Распознать страницу заново' })).toHaveCount(0)
+  const retry = await page.request.post(`/api/books/${id}/page/1/ocr?refresh=true`, { headers })
+  expect(retry.status()).toBe(403)
 })

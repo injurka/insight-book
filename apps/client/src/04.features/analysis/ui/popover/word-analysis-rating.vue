@@ -3,6 +3,7 @@ import type { WordAnalysisVote } from '@injurka/insight-book-contracts'
 import type { WordAnalysisRatingStatus } from '../../model'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
+import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 
 interface Props {
   status: WordAnalysisRatingStatus
@@ -32,19 +33,18 @@ const options = [
       <span :id="labelId" class="rating-label">{{ t('analysis.wordAnalysisVote') }}</span>
 
       <div v-if="status === 'ready' || status === 'loading'" class="rating-pills">
-        <button
-          v-for="option in options"
-          :key="option.value"
-          type="button"
-          class="rating-pill-btn"
-          :aria-label="t(option.label)"
-          :title="t(option.label)"
-          :aria-pressed="vote === option.value"
-          :disabled="status === 'loading' || isSaving"
-          @click.stop="emit('vote', option.value)"
-        >
-          <Icon :icon="option.icon" aria-hidden="true" />
-        </button>
+        <KitTooltip v-for="option in options" :key="option.value" :text="t(option.label)">
+          <button
+            type="button"
+            class="rating-pill-btn"
+            :aria-label="t(option.label)"
+            :aria-pressed="vote === option.value"
+            :disabled="status === 'loading' || isSaving"
+            @click.stop="emit('vote', option.value)"
+          >
+            <Icon :icon="option.icon" aria-hidden="true" />
+          </button>
+        </KitTooltip>
       </div>
     </div>
 

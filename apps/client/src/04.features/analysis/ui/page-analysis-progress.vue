@@ -2,6 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 
 const { t } = useI18n()
 const analysisStore = useAnalysisStore()
@@ -26,9 +27,11 @@ const isWidgetVisible = computed(() => {
         <span class="text">{{ t('analysis.analyzing') || 'Анализ страницы...' }}</span>
         <span class="count">{{ analysisStore.queueDone }} / {{ analysisStore.queueTotal }}</span>
 
-        <button class="cancel-btn" :title="t('common.cancel') || 'Отменить'" @click="analysisStore.cancelPageAnalysis()">
-          <Icon icon="mdi:close" />
-        </button>
+        <KitTooltip :text="t('common.cancel')" placement="top">
+          <button class="cancel-btn" :aria-label="t('common.cancel')" @click="analysisStore.cancelPageAnalysis()">
+            <Icon icon="mdi:close" />
+          </button>
+        </KitTooltip>
       </div>
       <div class="progress-bar">
         <div class="progress-fill" :style="{ width: `${percent}%` }" />

@@ -10,6 +10,7 @@ import { useAuthStore } from '~/01.shared/store/auth.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
+import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { useTextSelection } from '~/04.features/analysis'
 import { useMangaBubbles } from '../composables/use-manga-bubbles'
 import { usePanZoom } from '../composables/use-pan-zoom'
@@ -26,6 +27,7 @@ import ReaderTocDialog from './dialog/reader-toc-dialog.vue'
 import ReaderFooter from './partials/reader-footer.vue'
 import ReaderHeader from './partials/reader-header.vue'
 import ReaderLoader from './partials/reader-loader.vue'
+import ReaderPageAnalysisDialog from './partials/reader-page-analysis-dialog.vue'
 
 const { t } = useI18n()
 const readerStore = useReaderStore()
@@ -40,7 +42,6 @@ const {
   saveScrollPosition,
   restoreScrollPosition,
   setScrollIntent,
-
 } = useScrollRestoration(
   readerViewRef,
   () => readerStore.currentBook?.id,
@@ -84,9 +85,9 @@ const PageAnalysisModal = lazyComponent(() => import('~/04.features/analysis/ui/
 const SelectionTooltip = lazyComponent(() => import('~/05.modules/analysis/ui/selection-tooltip.vue'))
 const SentenceAnalysis = lazyComponent(() => import('~/05.modules/analysis/ui/sentence-analysis.vue'))
 const WordPopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/word-popover.vue'))
-const showTranscript = ref(false)
 const fitWidth = ref(false)
 
+const canRefreshOcr = computed(() => auth.user?.role === 'admin')
 const parallel = computed(() => settingsStore.parallelViewMode !== 'none'
   && readerStore.currentBook?.language !== settingsStore.appLanguage)
 const bubbles = computed(() => (readerStore.currentPage?.ocrBlocks ?? []).map((box, idx) => ({
@@ -100,7 +101,6 @@ const bubbles = computed(() => (readerStore.currentPage?.ocrBlocks ?? []).map((b
 
 watch(() => readerStore.currentPage?.localImageUrl, async () => {
   const page = readerStore.currentPage
-  showTranscript.value = false
   fitWidth.value = Boolean(page?.imageHeight && page.imageWidth && page.imageHeight > page.imageWidth * 2.5)
   resetZoom()
   closeBubblePopover()
@@ -116,10 +116,6 @@ watch(() => readerStore.isPageLoading, (loading) => {
     closeBubblePopover()
 })
 
-function openLine(event: MouseEvent, box: NonNullable<typeof activeBubble.value>) {
-  activeBubble.value = box
-  bubbleReference.value = event.currentTarget as HTMLElement
-}
 function handleWrapperClick(e: MouseEvent) {
   if (dragDist.value > 10 && scale.value > 1) {
     dragDist.value = 0
@@ -155,68 +151,66 @@ onUnmounted(() => {
     </div>
 
     <div v-if="readerStore.currentPage?.localImageUrl" class="manga-toolbar">
-      <KitBtn
-        size="sm"
-        variant="text"
-        :aria-label="t('manga.zoomOut')"
-        :disabled="scale <= 1"
-        @click="zoomBy(1 / 1.4)"
-      >
-        <Icon icon="mdi:magnify-minus-outline" />
-      </KitBtn>
-      <KitBtn
-        size="sm"
-        variant="text"
-        :aria-label="t('manga.reset')"
-        @click="resetZoom"
-      >
-        {{ Math.round(scale * 100) }}%
-      </KitBtn>
-      <KitBtn
-        size="sm"
-        variant="text"
-        :aria-label="t('manga.zoomIn')"
-        :disabled="scale >= 5"
-        @click="zoomBy(1.4)"
-      >
-        <Icon icon="mdi:magnify-plus-outline" />
-      </KitBtn>
-      <KitBtn
-        size="sm"
-        variant="text"
-        :aria-pressed="fitWidth"
-        :aria-label="t('manga.width')"
-        @click="fitWidth = !fitWidth"
-      >
-        <Icon :icon="fitWidth ? 'mdi:fit-to-screen-outline' : 'mdi:arrow-expand-horizontal'" />
-      </KitBtn>
-      <KitBtn
-        v-if="bubbles.length"
-        size="sm"
-        variant="text"
-        :aria-expanded="showTranscript"
-        :aria-label="t('manga.transcript')"
-        @click="showTranscript = !showTranscript"
-      >
-        <Icon icon="mdi:format-list-numbered" />
-      </KitBtn>
-      <KitBtn
-        v-if="readerStore.mangaOcrState === 'ready' && auth.user && auth.user.id === readerStore.currentBook?.userId"
-        size="sm"
-        variant="text"
-        :aria-label="t('manga.refresh')"
-        :title="t('manga.refresh')"
-        @click="readerStore.loadMangaOcr(true)"
-      >
-        <Icon icon="mdi:refresh" />
-      </KitBtn>
+      <KitTooltip :text="t('manga.zoomOut')" placement="bottom">
+        <KitBtn
+          size="sm"
+          variant="text"
+          :aria-label="t('manga.zoomOut')"
+          :disabled="scale <= 1"
+          @click="zoomBy(1 / 1.4)"
+        >
+          <Icon icon="mdi:magnify-minus-outline" />
+        </KitBtn>
+      </KitTooltip>
+      <KitTooltip :text="t('manga.reset')" placement="bottom">
+        <KitBtn
+          size="sm"
+          variant="text"
+          :aria-label="t('manga.reset')"
+          @click="resetZoom"
+        >
+          {{ Math.round(scale * 100) }}%
+        </KitBtn>
+      </KitTooltip>
+      <KitTooltip :text="t('manga.zoomIn')" placement="bottom">
+        <KitBtn
+          size="sm"
+          variant="text"
+          :aria-label="t('manga.zoomIn')"
+          :disabled="scale >= 5"
+          @click="zoomBy(1.4)"
+        >
+          <Icon icon="mdi:magnify-plus-outline" />
+        </KitBtn>
+      </KitTooltip>
+      <KitTooltip :text="t('manga.width')" placement="bottom">
+        <KitBtn
+          size="sm"
+          variant="text"
+          :aria-pressed="fitWidth"
+          :aria-label="t('manga.width')"
+          @click="fitWidth = !fitWidth"
+        >
+          <Icon :icon="fitWidth ? 'mdi:fit-to-screen-outline' : 'mdi:arrow-expand-horizontal'" />
+        </KitBtn>
+      </KitTooltip>
+      <KitTooltip v-if="canRefreshOcr && readerStore.mangaOcrState === 'ready'" :text="t('manga.refresh')" placement="bottom">
+        <KitBtn
+          size="sm"
+          variant="text"
+          :aria-label="t('manga.refresh')"
+          @click="readerStore.loadMangaOcr(true)"
+        >
+          <Icon icon="mdi:refresh" />
+        </KitBtn>
+      </KitTooltip>
       <span class="ocr-status" role="status">
         <template v-if="readerStore.mangaOcrState === 'loading'">{{ t('manga.recognizing') }}</template>
         <button
           v-else-if="readerStore.mangaOcrState === 'error'"
           type="button"
           class="ocr-retry"
-          @click="readerStore.loadMangaOcr(Boolean(readerStore.currentPage?.ocrBlocks))"
+          @click="readerStore.loadMangaOcr(canRefreshOcr && Boolean(readerStore.currentPage?.ocrBlocks))"
         >
           {{ t('manga.retryOcr') }}
         </button>
@@ -224,16 +218,6 @@ onUnmounted(() => {
       </span>
     </div>
 
-    <div v-if="showTranscript" class="unplaced-text transcript">
-      <button
-        v-for="{ box, number } in bubbles"
-        :key="box.id"
-        type="button"
-        @click.stop="openLine($event, box)"
-      >
-        {{ number }}. {{ box.text }}
-      </button>
-    </div>
     <div class="reader-content-wrapper" :class="{ 'fit-width': fitWidth }">
       <ReaderLoader :show="showSpinner" />
 
@@ -335,7 +319,7 @@ onUnmounted(() => {
       </Transition>
     </div>
 
-    <div v-if="!showTranscript && bubbles.some(b => !b.located)" class="unplaced-text">
+    <div v-if="bubbles.some(b => !b.located)" class="unplaced-text">
       <button
         v-for="{ box, number } in bubbles.filter(b => !b.located)"
         :key="box.id"
@@ -367,6 +351,7 @@ onUnmounted(() => {
     <WordPopover />
     <SelectionTooltip />
     <SentenceAnalysis />
+    <ReaderPageAnalysisDialog />
     <PageAnalysisModal />
 
     <ReaderFooter @prev="prevPage" @next="nextPage" @go-to="goToPage" />
@@ -375,6 +360,10 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 .manga-reader-view {
+  --manga-top: calc(74px + env(safe-area-inset-top, 0px));
+  --manga-toolbar-height: 44px;
+  --manga-footer-height: 50px;
+
   height: 100%;
   padding-bottom: env(safe-area-inset-bottom, 0px);
   display: flex;
@@ -410,7 +399,12 @@ onUnmounted(() => {
 .manga-toolbar {
   position: sticky;
   top: 0;
-  margin-top: calc(74px + env(safe-area-inset-top, 0px));
+  margin-top: var(--manga-top);
+  min-height: var(--manga-toolbar-height);
+
+  .ocr-status:empty {
+    display: none;
+  }
 }
 
 .manga-error {
@@ -440,21 +434,10 @@ onUnmounted(() => {
 }
 
 .reader-content-wrapper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0px;
   position: relative;
-  min-height: 0;
-  flex: 1 0 auto;
+  flex: none;
 
   &.fit-width {
-    .manga-layout-wrapper,
-    .manga-container {
-      height: auto;
-      align-items: flex-start;
-    }
-
     .manga-page-wrapper,
     .manga-image {
       width: 100%;
@@ -463,50 +446,52 @@ onUnmounted(() => {
   }
 }
 
+.reader-footer {
+  min-height: var(--manga-footer-height);
+  padding-block: 6px;
+}
+
 .manga-layout-wrapper {
-  width: 100%;
-  height: 100%;
   display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 24px;
+  padding-inline: 16px;
 
   @include media-down(sm) {
-    padding: 16px;
+    padding-inline: 8px;
   }
 
   &.is-parallel {
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
     .left-pane {
-      flex: 1;
-      height: 100%;
-      min-width: 0;
       justify-content: flex-end;
-      padding-right: 24px;
+      padding-right: 20px;
     }
+
     .right-pane {
-      flex: 1;
-      min-width: 0;
-      border-left: 1px dashed var(--border-secondary-color);
-      padding-left: 24px;
-      height: 100%;
+      // Only the scan determines the grid row height.
+      contain: size;
+      min-height: 0;
       overflow-y: auto;
+      border-left: 1px dashed var(--border-secondary-color);
+      padding-inline: 20px 8px;
     }
+
     @include media-down(md) {
-      flex-direction: column;
+      grid-template-columns: minmax(0, 1fr);
+
       .left-pane {
         padding-right: 0;
         justify-content: center;
-        height: auto;
       }
+
       .right-pane {
+        contain: none;
+        max-height: 50dvh;
         border-left: none;
         border-top: 1px dashed var(--border-secondary-color);
-        padding-left: 0;
-        padding-top: 24px;
-        margin-top: 24px;
-        height: auto;
-        overflow-y: visible;
+        padding: 12px 4px 0;
+        margin-top: 12px;
       }
     }
   }
@@ -515,9 +500,8 @@ onUnmounted(() => {
 .manga-container {
   display: flex;
   justify-content: center;
-  align-items: center;
+  align-items: flex-start;
   width: 100%;
-  height: 100%;
   user-select: none;
   overflow: clip;
 }
@@ -527,6 +511,7 @@ onUnmounted(() => {
   flex-direction: column;
 
   .translations-scroll {
+    flex: none;
     display: flex;
     flex-direction: column;
     gap: 16px;
@@ -536,6 +521,7 @@ onUnmounted(() => {
 
   .manga-translation-item {
     display: flex;
+    align-items: flex-start;
     gap: 12px;
     color: var(--fg-primary-color);
     font-size: 1.1rem;
@@ -556,7 +542,9 @@ onUnmounted(() => {
     }
 
     .translation-html {
-      flex-grow: 1;
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
 
       :deep(.sentence) {
         display: inline;
@@ -584,7 +572,42 @@ onUnmounted(() => {
       :deep(.untranslated-text) {
         opacity: 0.4;
       }
+      :deep(.parallel-sentence) {
+        display: block;
+
+        & + .parallel-sentence {
+          margin-top: 8px;
+        }
+      }
+
+      :deep(.grammar-rules-container) {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 6px;
+      }
+
+      :deep(.grammar-rule-badge) {
+        max-width: 100%;
+        padding: 2px 8px;
+        border: 1px solid var(--border-secondary-color);
+        border-radius: 6px;
+        background: var(--bg-secondary-color);
+        color: var(--fg-secondary-color);
+        font-size: 0.8rem;
+        line-height: 1.45;
+        cursor: pointer;
+        user-select: none;
+
+        &:hover {
+          color: var(--fg-accent-color);
+          border-color: currentColor;
+        }
+      }
+
       :deep(.split-translation) {
+        display: block;
+
         &.is-blurred {
           filter: blur(5px);
           cursor: pointer;
@@ -615,7 +638,15 @@ onUnmounted(() => {
 
 .manga-image {
   max-width: 100%;
-  max-height: max(180px, calc(100dvh - 245px));
+  max-height: max(
+    180px,
+    calc(
+      100dvh - var(--manga-top) - var(--manga-toolbar-height) - var(--manga-footer-height) - env(
+          safe-area-inset-bottom,
+          0px
+        )
+    )
+  );
   display: block;
   object-fit: contain;
   border-radius: 4px;

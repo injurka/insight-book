@@ -492,8 +492,12 @@ export class BookService {
     if (!book || book.type !== 'manga' || (book.userId !== userId && !book.isPublic))
       throw new AppError(404, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'Manga page not found')
 
-    if (refresh && book.userId !== userId)
-      throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Only the owner can replace OCR data')
+    if (refresh) {
+      const user = await this.bookRepo.getUserRole(userId)
+
+      if (user?.role !== 'admin')
+        throw new AppError(403, ERROR_CODES.SYSTEM.ADMIN_ONLY, 'Only administrators can replace OCR data')
+    }
 
     const language = normalizeLanguageCode(book.language)
     const ocrVersion = mangaOcrVersion(book, { model: config.ocrModel, refinementModel: config.ocrRefinementModel })

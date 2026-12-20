@@ -11,11 +11,10 @@ const props = defineProps<Props>()
 const selected = defineModel<Set<number>>({ required: true })
 const { t } = useI18n()
 
-function chapterLabel(chapter: SyncChapter) {
-  const title = chapter.title || t('bookInfo.beforeChapters')
+function pageRange(chapter: SyncChapter) {
   const pages = chapter.first === chapter.last ? String(chapter.first) : `${chapter.first}–${chapter.last}`
 
-  return t('bookInfo.chapterRange', { title, pages })
+  return t('bookInfo.chapterRange', { pages })
 }
 
 function toggle(first: number) {
@@ -40,36 +39,64 @@ function toggleAll() {
       :label="t('bookInfo.allChapters')"
       :model-value="selected.size === chapters.length"
       @update:model-value="toggleAll"
-    />
+    >
+      <template #label>
+        <span>{{ t('bookInfo.allChapters') }}</span>
+        <span class="chapter-count">{{ selected.size }} / {{ chapters.length }}</span>
+      </template>
+    </KitCheckbox>
     <div class="chapter-list">
       <KitCheckbox
         v-for="chapter in chapters"
         :key="chapter.first"
-        :label="chapterLabel(chapter)"
+        :label="[chapter.title || t('bookInfo.beforeChapters'), pageRange(chapter)].join(' · ')"
         :model-value="selected.has(chapter.first)"
         @update:model-value="toggle(chapter.first)"
-      />
+      >
+        <template #label>
+          <span>{{ chapter.title || t('bookInfo.beforeChapters') }}</span>
+          <span class="page-range">{{ pageRange(chapter) }}</span>
+        </template>
+      </KitCheckbox>
     </div>
   </div>
 </template>
 
 <style scoped>
 .sync-chapters {
-  padding: 8px;
+  padding: 4px;
   border: 1px solid var(--border-secondary-color);
   border-radius: 12px;
 }
 
-.chapter-list {
-  display: grid;
-  max-height: 150px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+.sync-chapters .kit-checkbox {
+  width: 100%;
+  min-height: 38px;
+  padding-inline: 10px;
+  gap: 12px;
+  font-size: 0.9rem;
   overflow-wrap: anywhere;
-  padding: 2px 2px 2px 16px;
 }
 
-.chapter-list > * {
-  min-height: 36px;
+.sync-chapters .kit-checkbox:hover {
+  background: var(--bg-hover-color);
+}
+
+.chapter-count,
+.page-range {
+  margin-left: auto;
+  color: var(--fg-secondary-color);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chapter-list {
+  display: grid;
+  max-height: clamp(48px, 90dvh - 544px, 154px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--border-secondary-color);
+  padding: 4px 2px 2px 14px;
 }
 </style>

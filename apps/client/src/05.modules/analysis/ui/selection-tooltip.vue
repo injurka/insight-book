@@ -8,6 +8,7 @@ import { useTts } from '~/01.shared/composables/use-tts'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { QuoteModal } from '~/04.features/quote-modal'
 import { useHighlightsStore, useReaderStore } from '~/05.modules/reader'
 
@@ -298,18 +299,22 @@ onUnmounted(() => {
         @touchstart.stop
         @click.stop
       >
-        <button class="tooltip-btn" :title="t('analysis.analyze')" @click="analyzeFragment">
-          <Icon icon="mdi:text-search" />
-          <span>{{ t('analysis.analyze') }}</span>
-        </button>
+        <KitTooltip :text="t('analysis.analyze')" placement="top">
+          <button class="tooltip-btn" :aria-label="t('analysis.analyze')" @click="analyzeFragment">
+            <Icon icon="mdi:text-search" />
+            <span>{{ t('analysis.analyze') }}</span>
+          </button>
+        </KitTooltip>
         <div class="divider" />
-        <button class="tooltip-btn" :title="t('analysis.voice')" @click="playTTS">
-          <Icon
-            :icon="isTooltipLoading ? 'mdi:loading' : (isTooltipPlaying ? 'mdi:stop' : 'mdi:volume-high')"
-            :class="{ 'pulse-animation': isTooltipPlaying, 'spin-animation': isTooltipLoading }"
-          />
-          <span>{{ t('analysis.listen') }}</span>
-        </button>
+        <KitTooltip :text="t('analysis.voice')" placement="top">
+          <button class="tooltip-btn" :aria-label="t('analysis.voice')" @click="playTTS">
+            <Icon
+              :icon="isTooltipLoading ? 'mdi:loading' : (isTooltipPlaying ? 'mdi:stop' : 'mdi:volume-high')"
+              :class="{ 'pulse-animation': isTooltipPlaying, 'spin-animation': isTooltipLoading }"
+            />
+            <span>{{ t('analysis.listen') }}</span>
+          </button>
+        </KitTooltip>
       </div>
     </Transition>
 

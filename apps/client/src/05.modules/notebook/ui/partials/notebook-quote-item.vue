@@ -162,7 +162,6 @@ const { t } = useI18n()
   border-radius: 8px;
   border-left: 4px solid var(--highlight-color, #fde047);
   padding: 16px;
-  margin-bottom: 12px;
   display: flex;
   flex-direction: column;
   gap: 12px;

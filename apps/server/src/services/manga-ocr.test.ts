@@ -1,5 +1,7 @@
-import { expect, it } from 'bun:test'
+import { expect, it, spyOn } from 'bun:test'
+import { bookRepository } from '../repositories/book.repository'
 import { mangaOcrVersion } from '../utils/manga-ocr-version'
+import { bookService } from './book.service'
 import { scaleOcrBlocks } from './manga-ocr'
 
 it('scales both axes from actual OCR bytes and clips boxes to the source page', () => {
@@ -45,4 +47,54 @@ it('invalidates persisted OCR when either model, language or text direction chan
   expect(mangaOcrVersion({ ...book, textDirection: null }, config)).not.toBe(version)
   expect(mangaOcrVersion(book, { ...config, model: 'new' })).not.toBe(version)
   expect(mangaOcrVersion(book, { ...config, refinementModel: 'new' })).not.toBe(version)
+})
+
+it('allows regular OCR for the owner but reserves forced refresh for admins with access', async () => {
+  const book = {
+    userId: 2,
+    type: 'manga',
+    language: 'ja',
+    textDirection: null,
+    isPublic: false,
+    totalPages: 1,
+  }
+  const access = spyOn(bookRepository, 'getBookForPage').mockResolvedValue(book)
+  const role = spyOn(bookRepository, 'getUserRole').mockResolvedValue({ role: 'user' })
+  const page = spyOn(bookRepository, 'getMangaPage').mockResolvedValueOnce({
+    id: 1,
+    bookId: 1,
+    pageNum: 1,
+    imageUrl: '/page.png',
+    imageWidth: 800,
+    imageHeight: 1200,
+    ocrData: '[]',
+    ocrVersion: mangaOcrVersion(book, {}),
+    ocrRevision: null,
+  }).mockResolvedValue(undefined)
+  const recognize = (id: number, refresh: boolean) => bookService.getMangaOcr(
+    1,
+    1,
+    id,
+    { url: '' },
+    refresh,
+  )
+
+  try {
+    await expect(recognize(2, true)).rejects.toMatchObject({ statusCode: 403, code: 'ADMIN_ONLY' })
+    expect(page).not.toHaveBeenCalled()
+    await expect(recognize(2, false)).resolves.toMatchObject({ ocrBlocks: [] })
+    expect(page).toHaveBeenCalledTimes(1)
+
+    role.mockResolvedValue({ role: 'admin' })
+    await expect(recognize(1, true)).rejects.toMatchObject({ statusCode: 404 })
+    expect(page).toHaveBeenCalledTimes(1)
+    access.mockResolvedValue({ ...book, isPublic: true })
+    await expect(recognize(1, true)).rejects.toMatchObject({ statusCode: 404 })
+    expect(page).toHaveBeenCalledTimes(2)
+  }
+  finally {
+    access.mockRestore()
+    role.mockRestore()
+    page.mockRestore()
+  }
 })

@@ -32,7 +32,9 @@ function toggle() {
         style="color: white;"
       />
     </div>
-    <span v-if="label" class="checkbox-label">{{ label }}</span>
+    <slot name="label">
+      <span v-if="label" class="checkbox-label">{{ label }}</span>
+    </slot>
   </div>
 </template>
 

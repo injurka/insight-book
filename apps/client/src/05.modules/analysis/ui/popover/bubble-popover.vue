@@ -7,6 +7,7 @@ import { useRepos } from '~/00.plugins/di'
 import { useTts } from '~/01.shared/composables/use-tts'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
+import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { QuoteModal } from '~/04.features/quote-modal'
 import { useHighlightsStore, useReaderStore } from '~/05.modules/reader'
 
@@ -186,7 +187,12 @@ async function handleSaveQuote(data: { text: string, translation: string, note: 
     isSavingHighlight.value = false
   }
 }
-async function deleteHighlight(id: number) {
+async function deleteHighlight() {
+  const id = removableId.value
+
+  if (id === undefined)
+    return
+
   try {
     await highlightsStore.deleteHighlight(id)
   }
@@ -257,36 +263,42 @@ onUnmounted(() => {
         </option>
       </select>
       <div class="bubble-actions" @mousedown.stop @touchstart.stop>
-        <button class="action-btn" :title="t('analysis.aiAnalysis')" @click.stop="analyzeSentence">
-          <Icon icon="mdi:text-search" />
-        </button>
-        <button class="action-btn" :title="t('analysis.voice')" @click.stop="playTTS">
-          <Icon
-            :icon="isBubbleLoading ? 'mdi:loading' : (isBubblePlaying ? 'mdi:stop' : 'mdi:volume-high')"
-            :class="{ 'spin-animation': isBubbleLoading, 'pulse-animation': isBubblePlaying }"
-          />
-        </button>
+        <KitTooltip :text="t('analysis.aiAnalysis')" placement="top">
+          <button class="action-btn" :aria-label="t('analysis.aiAnalysis')" @click.stop="analyzeSentence">
+            <Icon icon="mdi:text-search" />
+          </button>
+        </KitTooltip>
+        <KitTooltip :text="t('analysis.voice')" placement="top">
+          <button class="action-btn" :aria-label="t('analysis.voice')" @click.stop="playTTS">
+            <Icon
+              :icon="isBubbleLoading ? 'mdi:loading' : (isBubblePlaying ? 'mdi:stop' : 'mdi:volume-high')"
+              :class="{ 'spin-animation': isBubbleLoading, 'pulse-animation': isBubblePlaying }"
+            />
+          </button>
+        </KitTooltip>
 
-        <button
-          v-if="removableId !== undefined"
-          class="action-btn delete-btn"
-          :title="t('analysis.removeHighlight')"
-          @click.stop="deleteHighlight(removableId)"
-        >
-          <Icon icon="mdi:marker-cancel" />
-        </button>
+        <KitTooltip v-if="removableId !== undefined" :text="t('analysis.removeHighlight')" placement="top">
+          <button
+            class="action-btn delete-btn"
+            :aria-label="t('analysis.removeHighlight')"
+            @click.stop="deleteHighlight"
+          >
+            <Icon icon="mdi:marker-cancel" />
+          </button>
+        </KitTooltip>
         <template v-else>
           <div v-if="isSavingHighlight" class="action-btn" style="cursor: default;">
             <Icon icon="mdi:loading" class="spin-animation" style="color: var(--fg-accent-color);" />
           </div>
-          <button
-            v-else
-            class="action-btn"
-            :title="t('analysis.saveToNotebook')"
-            @click.stop="openSaveModal"
-          >
-            <Icon icon="mdi:bookmark-plus-outline" />
-          </button>
+          <KitTooltip v-else :text="t('analysis.saveToNotebook')" placement="top">
+            <button
+              class="action-btn"
+              :aria-label="t('analysis.saveToNotebook')"
+              @click.stop="openSaveModal"
+            >
+              <Icon icon="mdi:bookmark-plus-outline" />
+            </button>
+          </KitTooltip>
         </template>
       </div>
 

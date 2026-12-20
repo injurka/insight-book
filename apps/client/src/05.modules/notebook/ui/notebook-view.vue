@@ -610,7 +610,7 @@ onMounted(async () => {
   padding: 12px 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
-  gap: 20px;
+  gap: 12px 20px;
   align-items: start;
 }
 

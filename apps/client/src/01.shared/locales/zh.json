@@ -3,7 +3,6 @@
     "draft": "草稿 · 暂无页面",
     "addFirstChapter": "添加第一章",
     "chooseQuote": "选择要删除的摘录",
-    "transcript": "全部对白",
     "refresh": "重新识别本页",
     "page": "{title}，第 {page} 页",
     "imageError": "无法打开第 {page} 页",
@@ -20,7 +19,7 @@
     "resume": "从第 {chapter} 章继续",
     "added": "已添加 {count} 页",
     "chapterError": "无法添加页面",
-    "cacheOcr": "识别文字以供离线阅读",
+    "cacheOcr": "文字识别",
     "ocrMissing": "未识别文字的页面：{pages}"
   },
   "app": {
@@ -159,11 +158,13 @@
   "bookInfo": {
     "analysisFailed": "第 {pages} 页缺少分析",
     "audioFailed": "第 {pages} 页缺少语音",
-    "chapterRange": "{title} · 第 {pages} 页",
+    "chapterRange": "第 {pages} 页",
     "allChapters": "全部章节",
     "beforeChapters": "第一章之前",
     "pickChapter": "请至少选择一章",
-    "estimate": "{pages} 页 · 约 {size} · 约 {tokens} 个令牌",
+    "pageImages": "页面图片",
+    "estimateSize": "大小",
+    "estimateTokens": "令牌",
     "estimateHint": "估算未扣除缓存。实际用量取决于模型和文本长度。",
     "loginAndRead": "登录并阅读",
     "unavailable": "找不到此书或已被删除",
@@ -213,7 +214,6 @@
     },
     "syncNotificationPermissionDenied": "请允许 InsightBook 发送通知，以查看缓存进度。",
     "cachePages": "缓存页面",
-    "cachePagesDesc": "文本、样式和图片",
     "deepAnalysis": "句子分析",
     "deepAnalysisDesc": "句子的初步 AI 翻译",
     "analyzeWords": "分析单词",
@@ -238,7 +238,6 @@
     "tokenLimitTitle": "已超出 AI Token 额度",
     "tokenLimitSyncError": "由于 AI Token 额度耗尽，同步已停止。您可以仅缓存页面而不进行文本分析，或升级套餐。",
     "tokenLimitSetupWarning": "AI Token 额度已用尽。句子和单词分析暂不可用，但您仍然可以缓存书籍页面。",
-    "tokenLimitBadge": "额度已用尽",
     "changeSyncOptions": "调整选项",
     "viewLimits": "查看套餐与额度",
     "stop": "停止"

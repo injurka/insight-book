@@ -45,6 +45,15 @@ const options = ref({
   ttsSentences: false,
   ttsWords: false,
 })
+
+interface SetupOption {
+  key: keyof typeof options.value
+  icon: string
+  label: string
+  hidden?: boolean
+  limited?: boolean
+}
+
 const selected = ref(new Set<number>())
 
 const currentBook = computed(() =>
@@ -122,6 +131,25 @@ const syncStateClass = computed(() => {
 
   return 'is-running'
 })
+const setupOptions = computed(() => {
+  const manga = currentBook.value?.type === 'manga'
+  const limited = isAccountTokenLimitExceeded.value
+
+  const items: SetupOption[] = [
+    {
+      key: 'cachePages',
+      icon: manga ? 'mdi:image-multiple-outline' : 'mdi:file-document-multiple-outline',
+      label: t(manga ? 'bookInfo.pageImages' : 'bookInfo.cachePages'),
+    },
+    { key: 'cacheOcr', icon: 'mdi:text-box-search-outline', label: t('manga.cacheOcr'), hidden: !manga },
+    { key: 'analyzeSentences', icon: 'mdi:brain', label: t('bookInfo.deepAnalysis'), limited },
+    { key: 'analyzeWords', icon: 'mdi:format-text', label: t('bookInfo.analyzeWords'), limited },
+    { key: 'ttsSentences', icon: 'mdi:headphones', label: t('bookInfo.cacheTtsSentences') },
+    { key: 'ttsWords', icon: 'mdi:headphones', label: t('bookInfo.cacheTtsWords') },
+  ]
+
+  return items.filter(item => !item.hidden)
+})
 
 watch(visible, (val) => {
   if (val && syncState.value !== 'running') {
@@ -145,23 +173,14 @@ watch(visible, (val) => {
   }
 })
 
-function toggleSentences() {
-  if (isAccountTokenLimitExceeded.value) {
+function toggleOption(item: SetupOption, checked: boolean) {
+  if (item.limited) {
     toast.warn(t('bookInfo.tokenLimitSetupWarning'))
 
     return
   }
 
-  options.value.analyzeSentences = !options.value.analyzeSentences
-}
-function toggleWords() {
-  if (isAccountTokenLimitExceeded.value) {
-    toast.warn(t('bookInfo.tokenLimitSetupWarning'))
-
-    return
-  }
-
-  options.value.analyzeWords = !options.value.analyzeWords
+  options.value[item.key] = checked
 }
 function resetToSetup() {
   syncState.value = 'idle'
@@ -240,100 +259,20 @@ useAppWakeLock(isRunning)
       <BookSyncChapters v-if="chapters.length > 1" v-model="selected" :chapters="chapters" />
 
       <div class="sync-options">
-        <div class="sync-option" :class="{ 'is-active': options.cachePages }" @click="options.cachePages = !options.cachePages">
-          <div class="option-content">
-            <Icon icon="mdi:file-document-multiple-outline" class="option-icon" />
-            <div class="option-texts">
-              <span class="option-title">{{ t('bookInfo.cachePages') }}</span>
-              <span class="option-desc">{{ t('bookInfo.cachePagesDesc') }}</span>
-            </div>
-          </div>
-          <KitCheckbox :model-value="options.cachePages" style="pointer-events: none;" />
-        </div>
-
-        <div
-          v-if="currentBook?.type === 'manga'"
+        <KitCheckbox
+          v-for="item in setupOptions"
+          :key="item.key"
           class="sync-option"
-          :class="{ 'is-active': options.cacheOcr }"
-          @click="options.cacheOcr = !options.cacheOcr"
+          :label="item.label"
+          :model-value="options[item.key] && !item.limited"
+          :aria-disabled="item.limited"
+          @update:model-value="toggleOption(item, $event)"
         >
-          <span class="option-title">{{ t('manga.cacheOcr') }}</span>
-          <KitCheckbox :model-value="options.cacheOcr" style="pointer-events: none;" />
-        </div>
-
-        <!-- Группа анализа текста -->
-        <div class="sync-option-group">
-          <div
-            class="sync-option-half"
-            :class="{
-              'is-active': options.analyzeSentences && !isAccountTokenLimitExceeded,
-              'is-disabled': isAccountTokenLimitExceeded,
-            }"
-            @click="toggleSentences"
-          >
-            <div class="option-content">
-              <Icon icon="mdi:brain" class="option-icon" />
-              <div class="option-texts">
-                <span class="option-title">{{ t('bookInfo.deepAnalysis') }}</span>
-                <span v-if="isAccountTokenLimitExceeded" class="option-limit-chip">
-                  {{ t('bookInfo.tokenLimitBadge') }}
-                </span>
-              </div>
-            </div>
-            <KitCheckbox
-              :model-value="options.analyzeSentences && !isAccountTokenLimitExceeded"
-              :disabled="isAccountTokenLimitExceeded"
-              style="pointer-events: none;"
-            />
-          </div>
-
-          <div
-            class="sync-option-half"
-            :class="{
-              'is-active': options.analyzeWords && !isAccountTokenLimitExceeded,
-              'is-disabled': isAccountTokenLimitExceeded,
-            }"
-            @click="toggleWords"
-          >
-            <div class="option-content">
-              <Icon icon="mdi:format-text" class="option-icon" />
-              <div class="option-texts">
-                <span class="option-title">{{ t('bookInfo.analyzeWords') }}</span>
-                <span v-if="isAccountTokenLimitExceeded" class="option-limit-chip">
-                  {{ t('bookInfo.tokenLimitBadge') }}
-                </span>
-              </div>
-            </div>
-            <KitCheckbox
-              :model-value="options.analyzeWords && !isAccountTokenLimitExceeded"
-              :disabled="isAccountTokenLimitExceeded"
-              style="pointer-events: none;"
-            />
-          </div>
-        </div>
-
-        <!-- Группа TTS -->
-        <div class="sync-option-group">
-          <div class="sync-option-half" :class="{ 'is-active': options.ttsSentences }" @click="options.ttsSentences = !options.ttsSentences">
-            <div class="option-content">
-              <Icon icon="mdi:headphones" class="option-icon" />
-              <div class="option-texts">
-                <span class="option-title">{{ t('bookInfo.cacheTtsSentences') }}</span>
-              </div>
-            </div>
-            <KitCheckbox :model-value="options.ttsSentences" style="pointer-events: none;" />
-          </div>
-
-          <div class="sync-option-half" :class="{ 'is-active': options.ttsWords }" @click="options.ttsWords = !options.ttsWords">
-            <div class="option-content">
-              <Icon icon="mdi:headphones" class="option-icon" />
-              <div class="option-texts">
-                <span class="option-title">{{ t('bookInfo.cacheTtsWords') }}</span>
-              </div>
-            </div>
-            <KitCheckbox :model-value="options.ttsWords" style="pointer-events: none;" />
-          </div>
-        </div>
+          <template #label>
+            <Icon :icon="item.icon" class="option-icon" />
+            <span>{{ item.label }}</span>
+          </template>
+        </KitCheckbox>
       </div>
     </div>
 
@@ -470,13 +409,24 @@ useAppWakeLock(isRunning)
     <template #footer>
       <div v-if="isIdle" class="setup-footer">
         <div v-if="estimate" class="sync-estimate" aria-live="polite">
-          <strong v-if="estimate.pages">{{ t('bookInfo.estimate', {
-            pages: estimate.pages,
-            size: formatSyncSize(estimate.bytes, locale),
-            tokens: estimate.tokens.toLocaleString(locale),
-          }) }}</strong>
-          <strong v-else>{{ t('bookInfo.pickChapter') }}</strong>
-          <span v-if="estimate.pages">{{ t('bookInfo.estimateHint') }}</span>
+          <div class="estimate-values">
+            <div>
+              {{ t('bookInfo.pages') }}
+              <strong>{{ estimate.pages }}</strong>
+            </div>
+            <div>
+              {{ t('bookInfo.estimateSize') }}
+              <strong>{{ formatSyncSize(estimate.bytes, locale) }}</strong>
+            </div>
+            <div>
+              {{ t('bookInfo.estimateTokens') }}
+              <strong>{{ estimate.tokens.toLocaleString(locale) }}</strong>
+            </div>
+          </div>
+          <div class="estimate-note">
+            <span :class="{ hidden: !estimate.pages }">{{ t('bookInfo.estimateHint') }}</span>
+            <span v-if="!estimate.pages">{{ t('bookInfo.pickChapter') }}</span>
+          </div>
         </div>
         <div class="setup-actions">
           <KitBtn variant="tonal" @click="close">
@@ -522,13 +472,42 @@ useAppWakeLock(isRunning)
 
 .sync-estimate {
   display: grid;
-  gap: 4px;
+  gap: 8px;
   color: var(--fg-secondary-color);
   font-size: 0.78rem;
+  container-type: inline-size;
+}
+
+.estimate-values {
+  display: grid;
+  grid-template-columns: 0.85fr 1fr 1.15fr;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+
+  > div + div {
+    border-left: 1px solid var(--border-secondary-color);
+  }
 
   strong {
+    display: block;
+    margin-top: 3px;
     color: var(--fg-primary-color);
-    font-size: 0.9rem;
+    font-size: clamp(0.75rem, 3.8cqi, 0.95rem);
+    white-space: nowrap;
+  }
+}
+
+.estimate-note {
+  display: grid;
+  text-align: center;
+  line-height: 1.4;
+
+  span {
+    grid-area: 1 / 1;
+  }
+
+  .hidden {
+    visibility: hidden;
   }
 }
 
@@ -541,7 +520,7 @@ useAppWakeLock(isRunning)
 .sync-setup {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
 
   .token-limit-setup-alert {
     display: flex;
@@ -587,142 +566,46 @@ useAppWakeLock(isRunning)
   }
 
   .sync-options {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .sync-option-group {
-    display: flex;
-    gap: 12px;
-    @include media-down(sm) {
-      flex-direction: column;
-    }
-  }
-
-  .sync-option-half {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 12px 16px;
-    background: var(--bg-secondary-color);
-    border: 1px solid var(--border-secondary-color);
+    display: grid;
+    padding: 4px;
     border-radius: 12px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-
-    &:hover {
-      border-color: var(--border-primary-color);
-    }
-
-    &.is-active {
-      border-color: var(--fg-accent-color);
-      background: rgba(var(--bg-accent-color-rgb, 201, 117, 222), 0.05);
-
-      .option-icon {
-        color: var(--fg-accent-color);
-      }
-    }
-
-    &.is-disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-      border-color: var(--border-secondary-color) !important;
-      background: var(--bg-secondary-color) !important;
-
-      .option-icon {
-        color: var(--fg-secondary-color) !important;
-      }
-    }
-
-    .option-content {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .option-icon {
-      font-size: 1.6rem;
-      color: var(--fg-secondary-color);
-      transition: color 0.2s ease;
-    }
-
-    .option-texts {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-
-      .option-title {
-        font-weight: 500;
-        font-size: 0.9rem;
-        color: var(--fg-primary-color);
-      }
-
-      .option-limit-chip {
-        display: inline-flex;
-        font-size: 0.68rem;
-        font-weight: 600;
-        color: var(--fg-warning-color);
-        background: color-mix(in srgb, var(--fg-warning-color) 12%, transparent);
-        border-radius: 4px;
-        padding: 1px 5px;
-        width: fit-content;
-      }
-    }
+    background: var(--bg-secondary-color);
   }
 
   .sync-option {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 16px;
-    background: var(--bg-secondary-color);
-    border: 1px solid var(--border-secondary-color);
-    border-radius: 12px;
-    cursor: pointer;
-    transition: all 0.2s ease;
+    min-height: 44px;
+
+    @media (max-height: 680px) {
+      min-height: 41px;
+    }
+
+    padding: 8px 10px;
+    gap: 12px;
+    font-size: 0.92rem;
 
     &:hover {
-      border-color: var(--border-primary-color);
+      background: var(--bg-hover-color);
     }
 
-    &.is-active {
-      border-color: var(--fg-accent-color);
-      background: rgba(var(--bg-accent-color-rgb, 201, 117, 222), 0.05);
+    &[aria-disabled='true'] {
+      opacity: 0.6;
+      cursor: not-allowed;
     }
 
-    .option-content {
-      display: flex;
-      align-items: center;
-      gap: 16px;
+    :deep(.checkbox-box) {
+      order: 1;
+      margin-left: auto;
     }
 
     .option-icon {
-      font-size: 1.8rem;
+      flex: none;
+      width: 20px;
+      height: 20px;
       color: var(--fg-secondary-color);
-      transition: color 0.2s ease;
     }
 
-    &.is-active .option-icon {
+    &[aria-checked='true'] .option-icon {
       color: var(--fg-accent-color);
-    }
-
-    .option-texts {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-
-      .option-title {
-        font-weight: 600;
-        font-size: 1rem;
-        color: var(--fg-primary-color);
-      }
-
-      .option-desc {
-        font-size: 0.85rem;
-        color: var(--fg-secondary-color);
-      }
     }
   }
 }

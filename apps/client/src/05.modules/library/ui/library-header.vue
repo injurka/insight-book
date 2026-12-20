@@ -68,15 +68,14 @@ const filterCount = computed(() => Number(lang.value !== 'all') + Number(props.s
 
         <KitBtn
           class="mobile-filter-btn"
+          :data-count="filterCount || undefined"
           :aria-label="t('library.filterCount', { count: filterCount })"
           :aria-expanded="isMobileFiltersOpen"
           :icon="isMobileFiltersOpen ? 'mdi:chevron-up' : 'mdi:tune-variant'"
           variant="tonal"
           color="secondary"
           @click="isMobileFiltersOpen = !isMobileFiltersOpen"
-        >
-          <span v-if="filterCount">{{ filterCount }}</span>
-        </KitBtn>
+        />
         <KitBtn
           v-if="authStore.user"
           class="mobile-add-btn"
@@ -203,6 +202,26 @@ const filterCount = computed(() => Number(lang.value !== 'all') + Number(props.s
         .mobile-filter-btn {
           display: inline-flex;
           flex-shrink: 0;
+        }
+
+        .mobile-filter-btn[data-count] {
+          position: relative;
+
+          &::after {
+            content: attr(data-count);
+            position: absolute;
+            top: 1px;
+            right: 1px;
+            display: grid;
+            place-items: center;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--fg-accent-color);
+            color: var(--bg-primary-color);
+            font-size: 10px;
+            line-height: 1;
+          }
         }
       }
 

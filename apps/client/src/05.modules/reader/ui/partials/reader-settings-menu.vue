@@ -19,6 +19,7 @@ import {
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
+import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { useReaderStore } from '../../store/reader.store'
 
 const emit = defineEmits<{
@@ -223,16 +224,18 @@ function adjustReaderContentWidth(delta: number) {
             <span>{{ t('settings.autoAnalyzePage') }}</span>
           </div>
           <div class="item-actions">
-            <KitBtn
-              icon="mdi:cog-outline"
-              variant="tonal"
-              color="secondary"
-              size="xs"
-              density="compact"
-              class="auto-analyze-config-btn"
-              :title="t('reader.autoAnalyzeSettings')"
-              @click.stop="openAutoAnalyzeSettings"
-            />
+            <KitTooltip :text="t('reader.autoAnalyzeSettings')" placement="left">
+              <KitBtn
+                icon="mdi:cog-outline"
+                variant="tonal"
+                color="secondary"
+                size="xs"
+                density="compact"
+                class="auto-analyze-config-btn"
+                :aria-label="t('reader.autoAnalyzeSettings')"
+                @click.stop="openAutoAnalyzeSettings"
+              />
+            </KitTooltip>
             <KitCheckbox :model-value="settingsStore.autoAnalyzePage" class="readonly-checkbox" />
           </div>
         </div>
