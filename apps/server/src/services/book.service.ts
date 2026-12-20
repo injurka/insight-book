@@ -2,6 +2,7 @@ import type { UpdateBookDto, UpdateStatsDto } from '@injurka/insight-book-contra
 import type { IBookRepository } from '../repositories/interfaces'
 import type { LlmConfig, PagePayload } from '../types'
 import path from 'node:path'
+import { EPUB_NLP_VERSION } from '@injurka/insight-book-contracts'
 import { getAiConfig } from '~/utils/ai-config'
 import { decompressData } from '~/utils/compression'
 import { extractUniqueWordsFromHtml, normalizeLanguageCode, safeDecodeUriComponent } from '~/utils/helpers'
@@ -20,6 +21,24 @@ import { dictionaryService } from './dictionary.service'
 import { generateTts } from './llm.service'
 import { recognizeMangaImage } from './manga-ocr'
 import { storageService } from './storage.service'
+
+function readNlpPage(data: Buffer | undefined, language: string) {
+  if (!data)
+    return
+
+  try {
+    const payload = JSON.parse(decompressData(data)) as PagePayload
+
+    if (payload.nlpVersion === EPUB_NLP_VERSION && payload.nlpLanguage === language && typeof payload.content === 'string') {
+      delete payload.pageDictionary
+
+      return payload
+    }
+  }
+  catch {
+    // Regenerate corrupted cache entries from the original EPUB.
+  }
+}
 
 // A manual re-run can change a page even when the recognition settings
 // remain the same. Other clients must replace their local copy on next read.
@@ -393,23 +412,19 @@ export class BookService {
       }
     }
 
-    if (!isSync)
-      await activityService.trackActivity(userId, 'pagesRead', 1)
+    const finish = async (payload: PagePayload) => {
+      const content = signBookAssetsInHtml(payload.content, bookId)
 
-    const cached = await this.bookRepo.getNlpCache(bookId, pageNum)
+      if (!isSync)
+        await activityService.trackActivity(userId, 'pagesRead', 1)
 
-    if (cached) {
-      try {
-        const parsed = JSON.parse(decompressData(cached.data)) as PagePayload
-        delete parsed.pageDictionary
-
-        return {
-          ...parsed,
-          content: signBookAssetsInHtml(parsed.content, bookId),
-        }
-      }
-      catch { }
+      return { ...payload, content }
     }
+    const cached = await this.bookRepo.getNlpCache(bookId, pageNum)
+    const parsed = readNlpPage(cached?.data, bookLang)
+
+    if (parsed)
+      return finish(parsed)
 
     const pageRow = await this.bookRepo.getBookPageContent(bookId, pageNum)
 
@@ -429,14 +444,21 @@ export class BookService {
       totalPages: book.totalPages,
       content: processedHtml,
       type: 'epub',
+      nlpVersion: EPUB_NLP_VERSION,
+      nlpLanguage: bookLang,
     }
 
-    await this.bookRepo.upsertNlpCache(bookId, pageNum, JSON.stringify(payload))
+    const saved = await this.bookRepo.upsertNlpCache(
+      bookId,
+      pageNum,
+      JSON.stringify(payload),
+      bookLang,
+    )
 
-    return {
-      ...payload,
-      content: signBookAssetsInHtml(payload.content, bookId),
-    }
+    if (!saved)
+      throw new AppError(409, 'BOOK_LANGUAGE_CHANGED', 'Book language changed while processing page')
+
+    return finish(payload)
   }
 
   async confirmMangaRead(bookId: number, pageNum: number, userId: number) {
@@ -588,8 +610,9 @@ export class BookService {
     else {
       const cached = await this.bookRepo.getNlpCache(bookId, pageNum)
 
-      if (cached) {
-        const parsed = JSON.parse(decompressData(cached.data)) as PagePayload
+      const parsed = readNlpPage(cached?.data, bookLang)
+
+      if (parsed) {
         uniqueWords = extractUniqueWordsFromHtml(parsed.content)
       }
       else {

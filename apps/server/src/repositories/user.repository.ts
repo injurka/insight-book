@@ -52,19 +52,9 @@ export class UserRepository implements IUserRepository {
   async getUsedBooksCount(userId: number, periodStart: string) {
     const [{ count }] = await db.select({ count: sql<number>`count(*)` })
       .from(schema.books)
-      .where(sql`${schema.books.userId} = ${userId} AND datetime(${schema.books.createdAt}) >= datetime(${periodStart})`)
+      .where(sql`${schema.books.userId} = ${userId} AND julianday(${schema.books.createdAt}) >= julianday(${periodStart})`)
 
     return count
-  }
-
-  async getTotalTokens(userId: number, periodStart: string) {
-    const [{ totalTokens }] = await db.select({
-      totalTokens: sql<number>`COALESCE(SUM(${schema.tokenUsage.inputTokens} + ${schema.tokenUsage.outputTokens}), 0)`.mapWith(Number),
-    })
-      .from(schema.tokenUsage)
-      .where(sql`${schema.tokenUsage.userId} = ${userId} AND date(${schema.tokenUsage.date}) >= date(${periodStart})`)
-
-    return totalTokens
   }
 
   async createEmailConfirmation(email: string, code: string) {

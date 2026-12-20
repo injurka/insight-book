@@ -125,6 +125,8 @@ export interface OcrBlock {
 }
 
 export interface PagePayload {
+  nlpLanguage?: string
+  nlpVersion?: number
   bookId: number
   pageNum: number
   totalPages: number

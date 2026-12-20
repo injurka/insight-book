@@ -14,8 +14,8 @@ export function computeAnalyticsOverview(
   periodDays: number,
   pricing: Record<string, PricingEntry>,
   todayDateStr: string = toUtcDateStr(new Date())!,
+  engagements = buildUserEngagements(dataset, todayDateStr),
 ): AdminAnalyticsOverview {
-  const engagements = buildUserEngagements(dataset, todayDateStr)
   const totalUsers = engagements.length
 
   const startDateStr = shiftDateStr(todayDateStr, -(periodDays - 1))

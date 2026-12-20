@@ -235,7 +235,7 @@ describe('usePluginManager - install', () => {
       finishActivation = resolve
     })
     const activate = vi.fn(async (ctx: InsightBookPluginContext) => {
-      ctx.addNavigationItem({ title: 'Scroll study', routeName: 'plugin-test-plugin-index' })
+      ctx.addNavigationItem({ title: 'Test page', routeName: 'plugin-test-plugin-index' })
       await pending
     })
     const plugin = createTestPlugin({ activate })
@@ -256,7 +256,7 @@ describe('usePluginManager - install', () => {
     let shouldFail = true
     const plugin = createTestPlugin({
       activate(ctx: InsightBookPluginContext) {
-        ctx.addNavigationItem({ title: 'Scroll study', routeName: 'plugin-test-plugin-index' })
+        ctx.addNavigationItem({ title: 'Test page', routeName: 'plugin-test-plugin-index' })
         ctx.registerUIWidget('reader:header-actions', 'scroll-widget', createTestComponent('Scroll'))
 
         if (shouldFail)
@@ -281,8 +281,8 @@ describe('usePluginManager - install', () => {
     const router = createTestRouter()
     const plugin = createTestPlugin({
       activate(ctx: InsightBookPluginContext) {
-        ctx.addNavigationItem({ title: 'Scroll study', routeName: 'scroll' })
-        ctx.addNavigationItem({ title: 'Scroll study', routeName: 'scroll' })
+        ctx.addNavigationItem({ title: 'Test page', routeName: 'scroll' })
+        ctx.addNavigationItem({ title: 'Test page', routeName: 'scroll' })
         ctx.addNavigationItem({ title: 'Settings', routeName: 'settings' })
       },
     })
@@ -646,6 +646,9 @@ describe('usePluginManager - api facade', () => {
 
     expect(capturedCtx).not.toBeNull()
     const facade = capturedCtx!.api
+
+    await expect(Reflect.apply(facade.dictionary.submitGrade, null, [1, 5])).rejects.toThrow(RangeError)
+    await expect(Reflect.apply(facade.dictionary.updateWordStats, null, [1, 0])).rejects.toThrow(RangeError)
 
     // Test llm.generate
     const signal = new AbortController().signal

@@ -8,7 +8,7 @@ import { rmSync } from 'node:fs'
  *   "pack": "bun run --filter @injurka/insight-book-pack-plugin pack $PWD"
  *
  * Или напрямую:
- *   bun run src/index.ts packages/plugin-scroll-study
+ *   bun run src/index.ts packages/plugin-grammar-rules
  */
 
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Z.-]+)?(?:\+[0-9A-Z.-]+)?$/i

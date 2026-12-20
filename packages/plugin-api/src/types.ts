@@ -69,6 +69,11 @@ export interface PluginLlmGenerateResult<T = unknown> {
 
 export type ReviewGrade = 1 | 2 | 3 | 4
 
+export function assertReviewGrade(grade: number): asserts grade is ReviewGrade {
+  if (!Number.isInteger(grade) || grade < 1 || grade > 4)
+    throw new RangeError('Review grade must be 1–4')
+}
+
 export interface InsightBookPluginApiFacade {
   /** Универсальный метод выполнения HTTP-запросов к API бэкенда через клиент приложения */
   request: <T = unknown>(endpoint: string, options?: PluginHttpRequestOptions) => Promise<T>
@@ -81,6 +86,7 @@ export interface InsightBookPluginApiFacade {
   /** Методы словаря пользователя */
   dictionary: {
     getWords: () => Promise<unknown[]>
+    getCharacterCandidates: (language: string, characters: string) => Promise<{ id: number, word: string }[]>
     /** Получить карточки, которые SRS назначил к повторению для языка. */
     getDueWords: (language: string) => Promise<unknown[]>
     updateWordStats: (id: number, score: ReviewGrade) => Promise<void>

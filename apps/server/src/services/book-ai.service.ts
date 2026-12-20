@@ -6,7 +6,6 @@ import { parseLlmJson } from '../utils/helpers'
 import { callLlmJsonWithRetry } from '../utils/llm-api'
 import { logger } from '../utils/logger'
 import { checkTokenLimit } from './limits.service'
-import { trackConfiguredUsage } from './token.service'
 
 export async function analyzeBookExcerpt(userId: number, excerpt: string, config: LlmConfig): Promise<{ description: string, difficulty: string, tags: string[] }> {
   await checkTokenLimit(userId)
@@ -31,18 +30,7 @@ export async function analyzeBookExcerpt(userId: number, excerpt: string, config
         AbortSignal.timeout(90000),
         config,
         raw => parseLlmJson(raw),
-        (usage, rawText, messagesUsed) => {
-          trackConfiguredUsage(
-            config,
-            userId,
-            'analyze_book',
-            model,
-            usage.promptTokens,
-            usage.completionTokens,
-            JSON.stringify(messagesUsed, null, 2),
-            rawText,
-          )
-        },
+        { userId, action: 'analyze_book' },
       )
 
       return parsed
@@ -102,18 +90,7 @@ export async function analyzeMangaInfo(
         AbortSignal.timeout(90000),
         config,
         raw => parseLlmJson(raw),
-        (usage, rawText, messagesUsed) => {
-          trackConfiguredUsage(
-            config,
-            userId,
-            'analyze_manga',
-            model,
-            usage.promptTokens,
-            usage.completionTokens,
-            JSON.stringify(messagesUsed, null, 2),
-            rawText,
-          )
-        },
+        { userId, action: 'analyze_manga' },
       )
 
       return parsed

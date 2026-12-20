@@ -1,4 +1,4 @@
-import type { WordAnalysisFeedbackReason, WordAnalysisFeedbackTarget, WordAnalysisVote } from '@injurka/insight-book-contracts'
+import type { ImportCsvRequest, WordAnalysisFeedbackReason, WordAnalysisFeedbackTarget, WordAnalysisVote, WordSelection } from '@injurka/insight-book-contracts'
 import type {
   AuthLoginDto,
   AuthRegisterDto,
@@ -27,6 +27,7 @@ import type {
 import type { ApiRequestOptions, SentenceAnalysisRefreshOptions } from './api-client'
 import type { DictionaryPage, DictionaryPageOptions } from '~/01.shared/types/schemas/dictionary.schema'
 import type { TtsResult } from '~/01.shared/types/schemas/tts.schema'
+import { ANALYSIS_CACHE_VERSION } from '@injurka/insight-book-contracts'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 import { getApiEndpointUrl, isTauri } from '~/01.shared/lib/env'
 import { getMediaUrl } from '~/01.shared/lib/helpers'
@@ -242,7 +243,7 @@ export const api = {
       return request<{ results: { sentence: string, analysis: LlmAnalysis }[] }>(`/api/books/${bookId}/cache-check`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items, language, targetLanguage }),
+        body: JSON.stringify({ items, language, targetLanguage, version: ANALYSIS_CACHE_VERSION }),
         signal,
       })
     },
@@ -400,6 +401,10 @@ export const api = {
       timeout: 300000,
       retry: 0,
     }),
+    candidates: (language: string, characters: string) => request<{ id: number, word: string }[]>('/api/dictionary/character-candidates', {
+      method: 'POST',
+      body: JSON.stringify({ language, characters }),
+    }),
     page: async (options: DictionaryPageOptions, requestOptions?: ApiRequestOptions) =>
       request<DictionaryPage>('/api/dictionary/page', { query: options, signal: requestOptions?.signal }),
     list: async () => request<UserDictItem[]>('/api/dictionary'),
@@ -465,8 +470,8 @@ export const api = {
         body: JSON.stringify({ wordId, grade, reviewedAt: options?.reviewedAt }),
       }),
 
-    bulkDelete: async (wordIds: number[]) => request<{ success: boolean }>('/api/dictionary/bulk/delete', { method: 'POST', body: JSON.stringify({ wordIds }) }),
-    bulkMove: async (wordIds: number[], deckIds: number[]) => request<{ success: boolean }>('/api/dictionary/bulk/move', { method: 'POST', body: JSON.stringify({ wordIds, deckIds }) }),
+    bulkDelete: async (wordIds: WordSelection) => request<{ success: boolean }>('/api/dictionary/bulk/delete', { method: 'POST', body: JSON.stringify(Array.isArray(wordIds) ? { wordIds } : { wordIds: [], selection: wordIds }) }),
+    bulkMove: async (wordIds: WordSelection, deckIds: number[]) => request<{ success: boolean }>('/api/dictionary/bulk/move', { method: 'POST', body: JSON.stringify(Array.isArray(wordIds) ? { wordIds, deckIds } : { wordIds: [], selection: wordIds, deckIds }) }),
 
     generateExamples: async (word: string, language: string) =>
       request<GeneratedWordExamples>('/api/dictionary/generate-examples', {
@@ -505,7 +510,7 @@ export const api = {
       })
     },
 
-    importCsv: async (data: unknown) => request<{ success: boolean }>('/api/dictionary/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
+    importCsv: async (data: ImportCsvRequest) => request<{ success: boolean }>('/api/dictionary/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
     catalog: async () => request<CatalogDeck[]>('/api/dictionary/catalog'),
     catalogWords: async (id: number) => request<CatalogWord[]>(`/api/dictionary/catalog/${id}/words`),
     cloneCatalog: async (id: number) => request<{ success: boolean, deckId: number }>(`/api/dictionary/catalog/${id}/clone`, { method: 'POST' }),

@@ -20,6 +20,7 @@ export interface S3Config {
 }
 
 const S3_DELETE_CONCURRENCY = 8
+const STREAM_BUFFER_BYTES = 64 * 1024
 
 class S3Service {
   private client: S3Client
@@ -35,12 +36,13 @@ class S3Service {
         secretAccessKey: config.secretKey,
       },
       forcePathStyle: true,
+      requestStreamBufferSize: STREAM_BUFFER_BYTES,
     })
   }
 
   async uploadStream(key: string, stream: StorageStream) {
     // The AWS SDK's server transport expects a Node readable with backpressure.
-    const body = Readable.from(stream.body, { objectMode: false })
+    const body = Readable.from(stream.body, { objectMode: false, highWaterMark: STREAM_BUFFER_BYTES })
 
     try {
       await this.client.send(new PutObjectCommand({

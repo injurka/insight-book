@@ -57,7 +57,7 @@ const settingsState = vi.hoisted(() => ({
 }))
 
 vi.mock('~/01.shared/services/api.service', () => ({ api: { dictionary: apiMocks } }))
-vi.mock('~/01.shared/services/offline.service', () => ({ offlineService: offlineMocks }))
+vi.mock('~/01.shared/services/offline.service', () => ({ getCacheScope: () => null, offlineService: offlineMocks }))
 vi.mock('~/01.shared/store/settings.store', () => ({ useGlobalSettingsStore: () => settingsState }))
 
 const card = UserDictItemSchema.parse({
@@ -310,7 +310,7 @@ describe('dictionary repository offline links', () => {
     await expect(repo.generateExamples('gift', 'en')).resolves.toEqual({ examples: [] })
     await expect(repo.generateDeepDive('gift', 'en', 'collocations')).resolves.toEqual({ items: [] })
     await expect(repo.submitReview(1, 3)).resolves.toEqual({ success: true })
-    await expect(repo.importCsv([])).resolves.toEqual({ success: true })
+    await expect(repo.importCsv({ rows: [{ a: 'word' }], mapping: { word: 'a' }, language: 'en' })).resolves.toEqual({ success: true })
     await expect(repo.catalog()).resolves.toEqual([{
       id: 1,
       name: 'HSK 1',

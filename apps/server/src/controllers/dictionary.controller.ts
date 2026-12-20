@@ -3,6 +3,7 @@ import {
   CreateDeckRequestSchema,
   DeepDiveRequestSchema,
   GenerateExamplesRequestSchema,
+  ImportCsvRequestSchema,
   SrsReviewRequestSchema,
   UpsertUserDictRequestSchema,
 } from '@injurka/insight-book-contracts'
@@ -106,6 +107,20 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     cache: 'shortPrivate',
     query: t.Object({ targetLang: t.Optional(t.String()) }),
   })
+  .get('/metadata', ({ userId, query }) =>
+    dictionaryService.getWidgetMetadata(userId, normalizeLanguageCode(query.targetLang || 'ru')), {
+    query: t.Object({ targetLang: t.Optional(t.String()) }),
+  })
+  .post('/character-candidates', ({ userId, body, query }) =>
+    dictionaryService.getCharacterCandidates(
+      userId,
+      normalizeLanguageCode(query.targetLang || 'ru'),
+      normalizeLanguageCode(body.language),
+      body.characters,
+    ), {
+    query: t.Object({ targetLang: t.Optional(t.String()) }),
+    body: t.Object({ language: t.String({ maxLength: 32 }), characters: t.String({ maxLength: 8192 }) }),
+  })
   .get('/page', async ({ userId, query }) => {
     const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
 
@@ -118,6 +133,8 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     cache: 'shortPrivate',
     query: t.Object({
       targetLang: t.Optional(t.String()),
+      beforeId: t.Optional(t.Numeric({ minimum: 1, multipleOf: 1 })),
+      beforeUpdatedAt: t.Optional(t.String({ maxLength: 64 })),
       offset: t.Optional(t.Numeric({ minimum: 0, maximum: 10000000, multipleOf: 1 })),
       limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })),
       search: t.Optional(t.String({ maxLength: 500 })),
@@ -148,14 +165,14 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     body: UpsertUserDictRequestSchema,
   })
   .post('/bulk/delete', async ({ userId, body }) => {
-    await dictionaryService.bulkDeleteDict(userId, body.wordIds)
+    await dictionaryService.bulkDeleteDict(userId, body.selection ?? body.wordIds)
 
     return { success: true }
   }, {
     body: BulkWordActionRequestSchema,
   })
   .post('/bulk/move', async ({ userId, body }) => {
-    await dictionaryService.bulkMoveDict(userId!, body.wordIds, body.deckIds)
+    await dictionaryService.bulkMoveDict(userId, body.selection ?? body.wordIds, body.deckIds)
 
     return { success: true }
   }, {
@@ -309,29 +326,17 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
   .post('/import', async ({ userId, body, query, request }) => {
     const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
     const config = extractLlmConfig(request)
-    await dictionaryService.importCsv(
+    const counts = await dictionaryService.importCsv(
       userId,
-      body.rows,
-      body.mapping,
+      body,
       targetLang,
-      body.language,
-      body.deckId,
-      body.newDeckName,
-      body.autoFill,
       config,
     )
 
-    return { success: true }
+    return { success: true, ...counts }
   }, {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
-    body: t.Object({
-      rows: t.Array(t.Record(t.String(), t.String()), { maxItems: 2000 }),
-      mapping: t.Record(t.String(), t.String()),
-      deckId: t.Optional(t.Number()),
-      newDeckName: t.Optional(t.String({ maxLength: 200 })),
-      language: t.Optional(t.String({ maxLength: 32 })),
-      autoFill: t.Optional(t.Boolean()),
-    }),
+    body: ImportCsvRequestSchema,
   })
   .get('/review/count', async ({ userId, query }) => {
     return dictionaryService.getReviewCount(

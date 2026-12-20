@@ -19,8 +19,8 @@ async function retryChanges() {
   const language = settings.appLanguage
   // eslint-disable-next-line no-alert -- Confirm assignment before replaying legacy changes.
   const assign = networkStore.unassignedChanges && window.confirm(t('network.assignLanguage', { count: networkStore.unassignedChanges, language }))
-  // eslint-disable-next-line no-alert -- Confirm deletion of stale reviews.
-  const discard = networkStore.staleReviews > 0 && window.confirm(t('network.staleReviews', { count: networkStore.staleReviews }))
+  // eslint-disable-next-line no-alert -- Confirm deletion of conflicted changes.
+  const discard = networkStore.conflictedChanges > 0 && window.confirm(t('network.conflictedChanges', { count: networkStore.conflictedChanges }))
   await networkStore.retryChanges(assign ? language : undefined, discard)
 }
 function handleBadgeClick() {

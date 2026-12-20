@@ -1,4 +1,4 @@
-import type { UpsertUserDictDto } from '@injurka/insight-book-contracts'
+import type { ImportCsvRequest, UpsertUserDictDto, WordSelection } from '@injurka/insight-book-contracts'
 import type { DatabaseExecutor } from '../db'
 import type { IDictionaryRepository } from '../repositories/interfaces'
 import type { LlmConfig, PageDictEntry } from '../types'
@@ -16,9 +16,7 @@ import { logger } from '../utils/logger'
 import { activityService } from './activity.service'
 import { checkTokenLimit } from './limits.service'
 import { generateWordAutoFill } from './llm.service'
-import { trackConfiguredUsage } from './token.service'
 
-const MAX_CSV_IMPORT_ROWS = 2000
 const MAX_CSV_AUTOFILL_WORDS = 100
 
 export class DictionaryService {
@@ -132,6 +130,24 @@ export class DictionaryService {
       throw new AppError(404, ERROR_CODES.DICTIONARY.DECK_NOT_FOUND, 'Deck not found')
   }
 
+  getCharacterCandidates(
+    userId: number,
+    targetLang: string,
+    language: string,
+    characters: string,
+  ) {
+    return this.dictRepo.getCharacterCandidates(
+      userId,
+      targetLang,
+      language,
+      characters,
+    )
+  }
+
+  getWidgetMetadata(userId: number, targetLang: string) {
+    return this.dictRepo.getWidgetMetadata(userId, targetLang)
+  }
+
   async getUserDictionaryPage(userId: number, targetLang: string, options: DictionaryPageOptions) {
     return this.dictRepo.getUserDictionaryPage(userId, targetLang, options)
   }
@@ -165,8 +181,8 @@ export class DictionaryService {
     targetLang: string,
     database?: DatabaseExecutor,
   ): Promise<void> {
-    if (item.language === targetLang)
-      return
+    if (normalizeLanguageCode(item.language || 'en') === targetLang)
+      throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'Source and target language must differ')
 
     if ((item.contextOnly || item.contextBookId) && (!database || database === db)) {
       return db.transaction(tx => this.upsertToUserDictionary(
@@ -245,12 +261,14 @@ export class DictionaryService {
       database,
     )
 
-    await activityService.trackActivity(
-      userId,
-      'wordsAdded',
-      1,
-      database,
-    )
+    if (upserted.inserted) {
+      await activityService.trackActivity(
+        userId,
+        'wordsAdded',
+        1,
+        database,
+      )
+    }
   }
 
   private async saveWordEncounter(
@@ -340,7 +358,7 @@ export class DictionaryService {
     const word = await this.dictRepo.getWordById(wordId, userId, database)
 
     if (!word)
-      throw new Error('Word not found')
+      throw new AppError(404, ERROR_CODES.DICTIONARY.WORD_NOT_FOUND, 'Word not found')
 
     const fsrs = new FSRS({})
     const card = createEmptyCard()
@@ -406,11 +424,11 @@ export class DictionaryService {
     )
   }
 
-  async bulkDeleteDict(userId: number, wordIds: number[]) {
+  async bulkDeleteDict(userId: number, wordIds: WordSelection) {
     await this.dictRepo.bulkDeleteWords(userId, wordIds)
   }
 
-  async bulkMoveDict(userId: number, wordIds: number[], deckIds?: number[]) {
+  async bulkMoveDict(userId: number, wordIds: WordSelection, deckIds?: number[]) {
     await this.dictRepo.bulkMoveWords(userId, wordIds, deckIds)
   }
 
@@ -462,14 +480,12 @@ export class DictionaryService {
         updatedAt: new Date().toISOString(),
       }))
 
-      const upserted = await this.dictRepo.upsertClonedWords(userWords)
-
-      if (upserted.length > 0) {
-        const links = upserted.map(u => ({ wordId: u.id, deckId: newDeck.id }))
-        await this.dictRepo.linkWordsToDeck(links)
-      }
-
-      await activityService.trackActivity(userId, 'wordsAdded', userWords.length)
+      await this.dictRepo.upsertClonedWords(userWords, newDeck.id, (count, tx) => activityService.trackActivity(
+        userId,
+        'wordsAdded',
+        count,
+        tx,
+      ))
     }
 
     return newDeck.id
@@ -510,129 +526,106 @@ export class DictionaryService {
       0.3,
       AbortSignal.timeout(60000),
       config || {} as LlmConfig,
-    )
-
-    trackConfiguredUsage(
-      config,
-      userId,
-      'chat_ai',
-      modelName,
-      result.usage.promptTokens,
-      result.usage.completionTokens,
-      JSON.stringify(messages),
-      result.text,
-
+      false,
+      { userId, action: 'chat_ai' },
     )
 
     return result.text
   }
 
-  async processAutofillInBackground(
+  private async processAutofillInBackground(
     userId: number,
-    targetDeckId: number | undefined,
     targetLang: string,
-    wordsToFill: string[],
-    language: string | undefined,
+    cards: { id: number, word: string, updatedAt: string }[],
+    language: string,
     config: LlmConfig,
   ) {
-    for (const word of wordsToFill) {
+    for (const card of cards) {
       try {
         const result = await generateWordAutoFill(
           userId,
-          word,
-          normalizeLanguageCode(language || 'en'),
+          card.word,
+          language,
           targetLang,
           config,
         )
 
-        if (result) {
-          await this.upsertToUserDictionary({
-            word,
-            translation: result.translation || '',
-            transcription: result.transcription || '',
-            language: normalizeLanguageCode(language || 'en'),
-            deckIds: targetDeckId ? [targetDeckId] : [],
-          }, userId, targetLang)
-        }
+        if (result)
+          await this.dictRepo.fillImportedWord(userId, card, result)
       }
-      catch (e) {
-        logger.error({ word, err: e }, 'Failed to background autofill word:')
+      catch (err) {
+        logger.error({ wordId: card.id, err }, 'Failed to autofill word')
       }
     }
   }
 
   async importCsv(
     userId: number,
-    rows: Record<string, string>[],
-    mapping: Record<string, string>,
+    request: ImportCsvRequest,
     targetLang: string,
-    language?: string,
-    deckId?: number,
-    newDeckName?: string,
-    autoFill?: boolean,
-    config?: LlmConfig,
+    config: LlmConfig,
   ) {
-    if (rows.length > MAX_CSV_IMPORT_ROWS) {
-      throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, `CSV import exceeds maximum of ${MAX_CSV_IMPORT_ROWS} rows`)
-    }
+    const { mapping, deckId, newDeckName, autoFill } = request
+    const language = normalizeLanguageCode(request.language)
+
+    if (language === targetLang)
+      throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'Source and target language must differ')
+
+    const words = request.rows.flatMap((row) => {
+      const word = row[mapping.word]?.trim()
+
+      if (!word)
+        return []
+
+      return [{
+        userId,
+        word,
+        language,
+        targetLanguage: targetLang,
+        translation: mapping.translation ? row[mapping.translation]?.trim() : undefined,
+        transcription: mapping.transcription ? row[mapping.transcription]?.trim() : undefined,
+        tags: mapping.tags ? row[mapping.tags]?.trim() : undefined,
+        due: new Date().toISOString(),
+      }]
+    })
 
     let targetDeckId = deckId
 
     if (newDeckName) {
-      const newDeck = await this.createDeck(
+      const deck = await this.createDeck(
         userId,
         newDeckName,
-        normalizeLanguageCode(language || 'en'),
+        language,
         targetLang,
       )
-      targetDeckId = newDeck.id
+      targetDeckId = deck.id
     }
-    else if (targetDeckId !== undefined) {
-      const existingDeck = await this.dictRepo.getDeck(targetDeckId, userId)
+    else if (deckId !== undefined) {
+      const deck = await this.dictRepo.getDeck(deckId, userId)
 
-      if (!existingDeck) {
-        throw new AppError(404, ERROR_CODES.DICTIONARY.DECK_NOT_FOUND, 'Deck not found')
-      }
-    }
-
-    const wordsToFill: string[] = []
-
-    for (const row of rows) {
-      const word = row[mapping.word]
-
-      if (!word)
-        continue
-
-      const translation = mapping.translation ? row[mapping.translation] : ''
-      const transcription = mapping.transcription ? row[mapping.transcription] : ''
-      const tags = mapping.tags ? row[mapping.tags] : ''
-
-      await this.upsertToUserDictionary({
-        word,
-        translation,
-        transcription,
-        tags,
-        deckIds: targetDeckId ? [targetDeckId] : [],
-        language: normalizeLanguageCode(language || 'en'),
-      }, userId, targetLang)
-
-      if (autoFill && !translation && wordsToFill.length < MAX_CSV_AUTOFILL_WORDS) {
-        wordsToFill.push(word)
-      }
+      if (!deck || deck.language !== language || deck.targetLanguage !== targetLang)
+        throw new AppError(404, ERROR_CODES.DICTIONARY.DECK_NOT_FOUND, 'Deck not found for this language pair')
     }
 
-    if (wordsToFill.length > 0) {
-      this.processAutofillInBackground(
+    const { added, updated, missing } = await this.dictRepo.upsertClonedWords(words, targetDeckId, (count, tx) => activityService.trackActivity(
+      userId,
+      'wordsAdded',
+      count,
+      tx,
+    ))
+
+    if (autoFill && missing.length) {
+      void this.processAutofillInBackground(
         userId,
-        targetDeckId,
         targetLang,
-        wordsToFill,
+        missing.slice(0, MAX_CSV_AUTOFILL_WORDS),
         language,
-        config || {} as LlmConfig,
-      ).catch((e) => {
-        logger.error(e, 'Background autofill loop crashed:')
-      })
+        config,
+      )
+        .catch(err => logger.error(err, 'Background autofill loop crashed'))
     }
+
+    return { added, updated }
   }
 
   async getCustomPrompts(userId: number) {

@@ -17,7 +17,6 @@ import { audit } from './admin-audit'
 import { adminService } from './admin.service'
 import { recordCache } from './ai-metrics'
 import { checkTokenLimit } from './limits.service'
-import { trackConfiguredUsage } from './token.service'
 
 interface AnalysisGenerationOptions {
   type: 'sentence' | 'word'
@@ -81,18 +80,7 @@ async function fetchAndCacheSentenceAnalysis(
         AbortSignal.timeout(60000),
         config,
         raw => refresh ? parseRegeneratedAnalysis(raw, regenerateWord ? undefined : sentence) : parseLlmJson<LlmAnalysis>(raw),
-        (usage, rawText, messagesUsed) => {
-          trackConfiguredUsage(
-            config,
-            userId,
-            regenerateWord ? 'regenerate_word_analysis' : 'analyze_sentence',
-            model,
-            usage.promptTokens,
-            usage.completionTokens,
-            JSON.stringify(messagesUsed, null, 2),
-            rawText,
-          )
-        },
+        { userId, action: regenerateWord ? 'regenerate_word_analysis' : 'analyze_sentence' },
       )
 
       if (isOldFormatAnalysis(parsed)) {
@@ -386,18 +374,7 @@ async function fetchWordExamples(
         AbortSignal.timeout(60000),
         config,
         raw => parseLlmJson<GeneratedWordExamples>(raw),
-        (usage, rawText, messagesUsed) => {
-          trackConfiguredUsage(
-            config,
-            userId,
-            'dict_examples',
-            model,
-            usage.promptTokens,
-            usage.completionTokens,
-            JSON.stringify(messagesUsed, null, 2),
-            rawText,
-          )
-        },
+        { userId, action: 'dict_examples' },
       )
 
       return parsed
@@ -463,18 +440,7 @@ async function fetchWordAutoFill(
         AbortSignal.timeout(60000),
         config,
         raw => parseLlmJson<WordAutoFillResponse>(raw),
-        (usage, rawText, messagesUsed) => {
-          trackConfiguredUsage(
-            config,
-            userId,
-            'dict_autofill',
-            model,
-            usage.promptTokens,
-            usage.completionTokens,
-            JSON.stringify(messagesUsed, null, 2),
-            rawText,
-          )
-        },
+        { userId, action: 'dict_autofill' },
       )
 
       return parsed
@@ -611,18 +577,7 @@ export async function analyzeBatch(
 
           return arr as BatchAnalysisResponse[]
         },
-        (usage, rawText, messagesUsed) => {
-          trackConfiguredUsage(
-            config,
-            userId,
-            'analyze_batch',
-            model,
-            usage.promptTokens,
-            usage.completionTokens,
-            JSON.stringify(messagesUsed, null, 2),
-            rawText,
-          )
-        },
+        { userId, action: 'analyze_batch' },
       )
 
       const llmCacheInserts: { sentenceHash: string, language: string, targetLanguage: string, sentence: string, analysis: Buffer }[] = []

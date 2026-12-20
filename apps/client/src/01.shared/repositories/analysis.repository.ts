@@ -46,7 +46,8 @@ export interface IAnalysisRepository {
 
   // Local Cache Methods
   getLocalAnalysis: (text: string, language?: string) => Promise<LlmAnalysis | null | undefined>
-  getLocalAnalyses: (texts: string[], language?: string) => Promise<Map<string, LlmAnalysis>>
+  getLocalAnalyses: (texts: string[], language?: string, persistedOnly?: boolean) => Promise<Map<string, LlmAnalysis>>
+  saveLocalAnalyses: (items: { sentence: string, analysis: LlmAnalysis }[], language: string, targetLanguage: string) => Promise<boolean>
   saveLocalAnalysis: (text: string, analysis: LlmAnalysis, language?: string) => Promise<boolean>
   getLocalTts: (cacheKey: string) => Promise<Blob | null | undefined>
   getLocalTtsMetadata: (cacheKey: string) => Promise<TtsCacheMetadata | null>
@@ -65,15 +66,37 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
     items: { text: string, type: 'sentence' | 'word' }[],
     language: string,
     signal?: AbortSignal,
-  ) {
-    const raw = await api.books.checkCache(
-      bookId,
-      items,
-      language,
-      signal,
-    )
+  ): Promise<{ results: { sentence: string, analysis: LlmAnalysis }[] }> {
+    try {
+      const raw = await api.books.checkCache(
+        bookId,
+        items,
+        language,
+        signal,
+      )
 
-    return applyAcl(SentenceCacheResultsSchema, raw, `analysis.checkCache(${bookId})`)
+      return applyAcl(SentenceCacheResultsSchema, raw, `analysis.checkCache(${bookId})`)
+    }
+    catch (error) {
+      if (items.length < 2 || (error as { status?: number })?.status !== 413)
+        throw error
+
+      const middle = Math.floor(items.length / 2)
+      const first = await this.checkCache(
+        bookId,
+        items.slice(0, middle),
+        language,
+        signal,
+      )
+      const second = await this.checkCache(
+        bookId,
+        items.slice(middle),
+        language,
+        signal,
+      )
+
+      return { results: [...first.results, ...second.results] }
+    }
   }
 
   async analyzeBatch(
@@ -258,8 +281,8 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
     return applyAcl(LlmAnalysisSchema, cached, 'analysis.getLocalAnalysis()')
   }
 
-  async getLocalAnalyses(texts: string[], language?: string): Promise<Map<string, LlmAnalysis>> {
-    const rawMap = await offlineService.getAnalyses(texts, language)
+  async getLocalAnalyses(texts: string[], language?: string, persistedOnly = false): Promise<Map<string, LlmAnalysis>> {
+    const rawMap = await offlineService.getAnalyses(texts, language, persistedOnly)
     const validated = new Map<string, LlmAnalysis>()
 
     for (const [text, raw] of rawMap) {
@@ -272,6 +295,10 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
     }
 
     return validated
+  }
+
+  async saveLocalAnalyses(items: { sentence: string, analysis: LlmAnalysis }[], language: string, targetLanguage: string) {
+    return offlineService.saveAnalyses(items, language, targetLanguage)
   }
 
   async saveLocalAnalysis(text: string, analysis: LlmAnalysis, language?: string) {

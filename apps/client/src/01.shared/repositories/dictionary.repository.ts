@@ -1,3 +1,4 @@
+import type { ImportCsvRequest, WordSelection } from '@injurka/insight-book-contracts'
 import type { ApiRequestOptions } from '~/01.shared/services/api.service'
 import type {
   CatalogDeck,
@@ -29,6 +30,7 @@ export interface IDictionaryRepository {
   generateBookDeckWord: (id: string, word: string, regenerate?: boolean, signal?: AbortSignal) => Promise<BookDeckWord>
   saveBookDeck: (id: string, name: string, words: string[], updateExisting: boolean) => Promise<{ deckId: number }>
 
+  candidates: (language: string, characters: string) => Promise<{ id: number, word: string }[]>
   page: (options: DictionaryPageOptions, requestOptions?: ApiRequestOptions) => Promise<DictionaryPage>
   list: () => Promise<UserDictItem[]>
   remove: (word: string, language: string) => Promise<{ success: boolean }>
@@ -40,8 +42,8 @@ export interface IDictionaryRepository {
   deleteDeck: (id: number, mode: 'keep' | 'delete_all' | 'delete_exclusive') => Promise<{ success: boolean }>
   saveLocalDecks: (decks: DictDeck[]) => Promise<void>
 
-  bulkDelete: (ids: number[]) => Promise<{ success: boolean }>
-  bulkMove: (ids: number[], deckIds: number[]) => Promise<{ success: boolean }>
+  bulkDelete: (ids: WordSelection) => Promise<{ success: boolean }>
+  bulkMove: (ids: WordSelection, deckIds: number[]) => Promise<{ success: boolean }>
   getReviewQueue: (opts: { lang: string, mode: 'srs' | 'random' | 'deep_dive' | 'cram' | 'match', deckId?: (number | 'all' | 'none')[] | number | 'all' | 'none', difficulty?: string }) => Promise<UserDictItem[]>
   get: (word: string, language?: string) => Promise<UserDictItem>
   upsert: (item: DictionaryWordSave) => Promise<{ success: boolean }>
@@ -49,7 +51,7 @@ export interface IDictionaryRepository {
   generateExamples: (word: string, lang: string) => Promise<GeneratedWordExamples>
   generateDeepDive: (word: string, lang: string, mode: 'collocations' | 'radicals') => Promise<unknown>
   submitReview: (id: number, grade: number) => Promise<{ success: boolean }>
-  importCsv: (data: unknown) => Promise<{ success: boolean }>
+  importCsv: (data: ImportCsvRequest) => Promise<{ success: boolean }>
   catalog: () => Promise<CatalogDeck[]>
   catalogWords: (deckId: number) => Promise<CatalogWord[]>
   cloneCatalog: (id: number) => Promise<{ success: boolean, deckId: number }>
@@ -132,6 +134,27 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
     return result
   }
 
+  async candidates(language: string, characters: string) {
+    const scope = dictionaryCacheScope()
+
+    try {
+      const result = await api.dictionary.candidates(language, characters)
+
+      if (scope !== dictionaryCacheScope())
+        return []
+
+      return applyAcl(z.array(z.object({ id: z.number(), word: z.string() })), result, 'dictionary.candidates()')
+    }
+    catch (error) {
+      if (scope !== dictionaryCacheScope() || !canUseOfflineFallback(error))
+        throw error
+
+      const result = await offlineService.getCharacterCandidates(language, characters)
+
+      return scope === dictionaryCacheScope() ? result : []
+    }
+  }
+
   async page(options: DictionaryPageOptions, requestOptions?: ApiRequestOptions): Promise<DictionaryPage> {
     const scope = dictionaryCacheScope()
     const auth = getAuthContext()
@@ -206,6 +229,7 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   }
 
   async remove(word: string, language: string) {
+    const account = getAuthContext().userId
     const targetLang = useGlobalSettingsStore().appLanguage
 
     if (isEffectivelyOffline()) {
@@ -219,7 +243,7 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
       return await this.mutateDictionary(() => api.dictionary.remove(word, language, targetLang))
     }
     catch (error) {
-      if (canUseOfflineFallback(error)) {
+      if (account === getAuthContext().userId && canUseOfflineFallback(error)) {
         await outboxService.enqueueDictionaryRemove(word, language, targetLang)
         await offlineService.invalidateDictionaryCache().catch(() => {})
 
@@ -281,11 +305,11 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
     await offlineService.saveDecks(decks)
   }
 
-  async bulkDelete(ids: number[]) {
+  async bulkDelete(ids: WordSelection) {
     return this.mutateDictionary(() => api.dictionary.bulkDelete(ids))
   }
 
-  async bulkMove(ids: number[], deckIds: number[]) {
+  async bulkMove(ids: WordSelection, deckIds: number[]) {
     return this.mutateDictionary(() => api.dictionary.bulkMove(ids, deckIds))
   }
 
@@ -323,6 +347,7 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   }
 
   async upsert(item: DictionaryWordSave) {
+    const account = getAuthContext().userId
     const targetLang = useGlobalSettingsStore().appLanguage
     const idempotencyKey = generateIdempotencyKey()
 
@@ -340,7 +365,7 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
       return await this.mutateDictionary(() => api.dictionary.upsert(item, { idempotencyKey, targetLang }))
     }
     catch (error) {
-      if (canUseOfflineFallback(error)) {
+      if (account === getAuthContext().userId && canUseOfflineFallback(error)) {
         await outboxService.enqueueDictionaryUpsert(item, targetLang, idempotencyKey)
         await offlineService.invalidateDictionaryCache().catch(() => {})
 
@@ -355,9 +380,15 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   async generateExamples(word: string, lang: string) { return api.dictionary.generateExamples(word, lang) }
   async generateDeepDive(word: string, lang: string, mode: 'collocations' | 'radicals') { return api.dictionary.generateDeepDive(word, lang, mode) }
   async submitReview(id: number, grade: number) {
+    const account = getAuthContext().userId
     const event = { idempotencyKey: generateIdempotencyKey(), reviewedAt: new Date().toISOString() }
 
-    if (isEffectivelyOffline()) {
+    const queue = isEffectivelyOffline() || await outboxService.hasQueuedReview(id)
+
+    if (getAuthContext().userId !== account)
+      throw new Error('Dictionary session changed')
+
+    if (queue) {
       await outboxService.enqueueDictionaryReview(id, grade, event)
 
       return { success: true }
@@ -367,7 +398,7 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
       return await this.mutateDictionary(() => api.dictionary.submitReview(id, grade, event))
     }
     catch (error) {
-      if (canUseOfflineFallback(error)) {
+      if (account === getAuthContext().userId && canUseOfflineFallback(error)) {
         await outboxService.enqueueDictionaryReview(id, grade, event)
 
         return { success: true }
@@ -377,7 +408,7 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
     }
   }
 
-  async importCsv(data: unknown) { return this.mutateDictionary(() => api.dictionary.importCsv(data)) }
+  async importCsv(data: ImportCsvRequest) { return this.mutateDictionary(() => api.dictionary.importCsv(data)) }
   async catalog() {
     const raw = await api.dictionary.catalog()
 

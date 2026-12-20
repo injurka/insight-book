@@ -1,5 +1,5 @@
 import { registerForcedOfflineReader } from '~/01.shared/lib/network-state'
-import { failedOutboxCount, isOutboxSyncing, legacyDictionaryCount, outboxService, staleReviewsCount } from '~/01.shared/services/outbox.service'
+import { conflictedChangesCount, failedOutboxCount, isOutboxSyncing, legacyDictionaryCount, outboxService } from '~/01.shared/services/outbox.service'
 
 export interface NetworkState {
   isOnline: boolean
@@ -25,7 +25,7 @@ export const useNetworkStore = defineStore('network', {
   getters: {
     failedChanges: () => failedOutboxCount.value,
     unassignedChanges: () => legacyDictionaryCount.value,
-    staleReviews: () => staleReviewsCount.value,
+    conflictedChanges: () => conflictedChangesCount.value,
     isSyncing: () => isOutboxSyncing.value,
     effectiveOffline(state): boolean {
       return !state.isOnline || state.isForcedOffline
@@ -33,8 +33,8 @@ export const useNetworkStore = defineStore('network', {
   },
 
   actions: {
-    retryChanges(legacyTarget?: string, dismissStale = false) {
-      return outboxService.retryFailed(legacyTarget, dismissStale)
+    retryChanges(legacyTarget?: string, dismissConflicts = false) {
+      return outboxService.retryFailed(legacyTarget, dismissConflicts)
     },
 
     initListeners() {

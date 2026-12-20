@@ -36,6 +36,7 @@ it('reports a missing manifest', async () => {
 it.each([
   ['invalid JSON', '{'],
   ['an unsupported version', JSON.stringify({ version: 2, files: [mainDumpDatabase] })],
+  ['a snapshot without its DB', JSON.stringify({ version: 1, files: [catalogDumpDatabase], databases: { main: 'snapshot', catalog: 'snapshot' } })],
   ['an empty list', JSON.stringify({ version: 1, files: [] })],
   ['duplicate entries', JSON.stringify({ version: 1, files: [mainDumpDatabase, mainDumpDatabase] })],
   ['a file outside backup directories', JSON.stringify({ version: 1, files: ['uploads/unknown/plugin.zip'] })],

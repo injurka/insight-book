@@ -23,12 +23,12 @@ export class BookAnalysisService {
   }
 
   async getAllCache(bookId: number, userId: number, targetLang: string) {
-    const book = await bookRepository.getBookUserIdAndPublic(bookId)
+    const book = await bookRepository.getBookLanguage(bookId)
 
     if (!book || (book.userId !== userId && !book.isPublic))
       throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied')
 
-    const results = await bookRepository.getAllBookLlmCache(bookId, targetLang)
+    const results = await bookRepository.getAllBookLlmCache(bookId, targetLang, normalizeLanguageCode(book.language))
 
     return { results }
   }
@@ -40,13 +40,16 @@ export class BookAnalysisService {
       throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied')
 
     const result = await runWorkerTask<Pick<BookStats, 'posDistribution' | 'topWords' | 'lexicalDiversity' | 'totalSentences' | 'totalWords'>>('analyzeBookVocabulary', { bookId: id, language: normalizeLanguageCode(book.language) })
-    await bookRepository.upsertBookStats(id, {
+    const saved = await bookRepository.saveAnalyzedStats(id, book.language, {
       posDistribution: JSON.stringify(result.posDistribution),
       topWords: JSON.stringify(result.topWords),
       lexicalDiversity: result.lexicalDiversity,
       totalSentences: result.totalSentences,
       totalWords: result.totalWords,
     })
+
+    if (!saved)
+      throw new AppError(409, 'BOOK_LANGUAGE_CHANGED', 'Book language changed while processing stats')
 
     return { success: true, lexicalStats: result }
   }
@@ -113,13 +116,16 @@ export class BookAnalysisService {
     const tagsJson = JSON.stringify(aiData.tags || [])
     const descriptionJson = typeof aiData.description === 'string' ? aiData.description : JSON.stringify(aiData.description || {})
 
-    await bookRepository.upsertBookStats(id, {
+    const saved = await bookRepository.saveAnalyzedStats(id, book.language, {
       description: descriptionJson,
       difficulty: aiData.difficulty,
       tags: tagsJson,
       totalChars: totalItems,
       uniqueChars: uniqueSet.size,
     })
+
+    if (!saved)
+      throw new AppError(409, 'BOOK_LANGUAGE_CHANGED', 'Book language changed while processing stats')
 
     const newStats = await bookRepository.getBookStats(id)
 
@@ -138,12 +144,17 @@ export class BookAnalysisService {
     if (!book || (book.userId !== userId && !book.isPublic))
       throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied')
 
-    return checkCacheBatch(
+    const results = await checkCacheBatch(
       bookId,
       items,
       normalizeLanguageCode(language),
       targetLang,
     )
+
+    if (Buffer.byteLength(JSON.stringify({ results })) > 1024 * 1024)
+      throw new AppError(413, 'CACHE_BATCH_TOO_LARGE', 'Split this cache request into smaller batches')
+
+    return results
   }
 
   async analyzeSentence(

@@ -1,4 +1,4 @@
-import { expect, loginAsAdmin, test } from '../fixtures'
+import { expect, loginAsAdmin, openAsAdmin, test } from '../fixtures'
 
 test.describe('auth', () => {
   test('неавторизованный пользователь редиректится на /sign-in', async ({ page }) => {
@@ -15,7 +15,7 @@ test.describe('auth', () => {
   })
 
   test('F5 в личной библиотеке сохраняет вход при медленном восстановлении сессии', async ({ page }) => {
-    await loginAsAdmin(page)
+    await openAsAdmin(page)
     const booksTab = page.getByRole('button', { name: 'Книги и документы', exact: true })
     await booksTab.click()
     await expect(page).toHaveURL(/\?view=books$/)
@@ -33,7 +33,7 @@ test.describe('auth', () => {
   })
 
   test('выход из аккаунта → снова /sign-in', async ({ page }) => {
-    await loginAsAdmin(page)
+    await openAsAdmin(page)
     await page.waitForURL(url => new URL(url).pathname === '/')
     await expect(page.locator('.library-view')).toBeVisible()
 

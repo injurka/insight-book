@@ -1,5 +1,21 @@
 import { z } from 'zod'
 
+export const ImportCsvRequestSchema = z.object({
+  rows: z.array(z.record(z.string(), z.string())).min(1).max(2000),
+  mapping: z.object({
+    word: z.string().min(1),
+    translation: z.string().optional(),
+    transcription: z.string().optional(),
+    tags: z.string().optional(),
+  }),
+  language: z.string().trim().min(1).max(32),
+  deckId: z.number().int().positive().optional(),
+  newDeckName: z.string().trim().max(200).optional(),
+  autoFill: z.boolean().optional(),
+}).refine(data => data.rows.some(row => row[data.mapping.word]?.trim()), { message: 'No words to import' })
+
+export type ImportCsvRequest = z.infer<typeof ImportCsvRequestSchema>
+
 export const WordEncounterSchema = z.object({
   id: z.number(),
   wordId: z.number(),
@@ -116,12 +132,30 @@ export const CreateDeckRequestSchema = z.object({
   language: z.string().optional(),
 })
 
-export const BulkWordActionRequestSchema = z.object({
-  wordIds: z.array(z.number()),
-  deckIds: z.array(z.number()).optional(),
+const filteredWordsSchema = z.object({
+  filter: z.object({
+    targetLang: z.string().min(1).max(32),
+    language: z.string().max(20),
+    search: z.string().max(500),
+    decks: z.string().max(2000),
+    difficulties: z.string().max(500),
+    statuses: z.string().max(100),
+  }).strict(),
+  excludedIds: z.array(z.number().int().positive()),
 })
 
+export type FilteredWords = z.infer<typeof filteredWordsSchema>
+export type WordSelection = number[] | FilteredWords
+
+export const BulkWordActionRequestSchema = z.object({
+  wordIds: z.array(z.number().int().positive()),
+  deckIds: z.array(z.number().int().positive()).optional(),
+  selection: filteredWordsSchema.optional(),
+}).refine(data => !data.selection || !data.wordIds.length)
+
 export interface DictionaryPageOptions {
+  beforeId?: number
+  beforeUpdatedAt?: string
   offset?: number
   limit?: number
   search?: string

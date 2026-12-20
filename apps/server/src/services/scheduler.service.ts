@@ -1,4 +1,4 @@
-import { desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, lte, sql } from 'drizzle-orm'
 import { LLM_LOGS_RETENTION_DAYS } from '../config'
 import { db } from '../db'
 import * as schema from '../db/schema'
@@ -45,41 +45,43 @@ async function checkAndRunDump() {
 
 let isResettingLimits = false
 
-async function checkAndResetLimits() {
+export async function checkAndResetLimits() {
   if (isResettingLimits)
     return
 
   isResettingLimits = true
 
   try {
+    await db.delete(schema.tokenReservations).where(lte(schema.tokenReservations.expiresAt, Date.now()))
     const usersToReset = await db.query.users.findMany({
       where: sql`datetime(${schema.users.periodStart}, '+1 day') <= datetime('now')`,
     })
 
     for (const user of usersToReset) {
       await db.transaction(async (tx) => {
+        // Re-read inside the same write transaction. Another instance may
+        // have reset this user, or a request may have settled since the scan.
+        const current = await tx.select({ usedTokens: schema.users.usedTokens })
+          .from(schema.users)
+          .where(and(eq(schema.users.id, user.id), eq(schema.users.periodStart, user.periodStart)))
+          .get()
+
+        if (!current)
+          return
+
+        const periodEnd = new Date().toISOString()
         const [{ count: usedBooks }] = await tx.select({ count: sql<number>`count(*)` })
           .from(schema.books)
-          .where(sql`${schema.books.userId} = ${user.id} AND datetime(${schema.books.createdAt}) >= datetime(${user.periodStart})`)
-
-        const [{ totalTokens }] = await tx.select({
-          totalTokens: sql<number>`COALESCE(SUM(${schema.tokenUsage.inputTokens} + ${schema.tokenUsage.outputTokens}), 0)`.mapWith(Number),
-        })
-          .from(schema.tokenUsage)
-          .where(sql`${schema.tokenUsage.userId} = ${user.id} AND date(${schema.tokenUsage.date}) >= date(${user.periodStart})`)
+          .where(sql`${schema.books.userId} = ${user.id} AND julianday(${schema.books.createdAt}) >= julianday(${user.periodStart}) AND julianday(${schema.books.createdAt}) < julianday(${periodEnd})`)
 
         await tx.insert(schema.limitHistory).values({
           userId: user.id,
           periodStart: user.periodStart,
-          periodEnd: sql`(datetime('now'))`,
-          usedTokens: totalTokens,
+          periodEnd,
+          usedTokens: current.usedTokens,
           usedBooks,
         })
-
-        await tx.update(schema.users).set({
-          periodStart: sql`(datetime('now'))`,
-          usedTokens: 0,
-        }).where(eq(schema.users.id, user.id))
+        await tx.update(schema.users).set({ periodStart: periodEnd, usedTokens: 0 }).where(eq(schema.users.id, user.id))
       })
 
       logger.info({ userId: user.id, username: user.username }, '✅ Reset daily limits for user')

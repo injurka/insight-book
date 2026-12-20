@@ -1,5 +1,7 @@
 import type { LlmConfig, ModelMessage } from '~/types'
 import { measureProvider } from '../services/ai-metrics'
+import { reserveTokens } from '../services/token-reservation'
+import { trackConfiguredUsage } from '../services/token.service'
 import { logger } from '../utils/logger'
 import { AppError } from './errors'
 import { parseLlmJson } from './helpers'
@@ -7,6 +9,11 @@ import { recordAiMetric } from './metrics'
 import { assertSafeOutboundUrl, pinnedFetch } from './outbound-url'
 
 const MAX_OUTPUT_TOKENS = 8192
+
+interface Billing {
+  userId: number
+  action: string
+}
 
 interface OpenAiChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
@@ -42,10 +49,16 @@ async function callLlmApi(
   signal: AbortSignal,
   config: LlmConfig,
   forceJson: boolean = false,
+  billing?: Billing,
 ): Promise<{ text: string, usage: TokenUsage }> {
   if (config.isCustom) {
     await assertSafeOutboundUrl(config.url, { label: 'Custom LLM URL' })
   }
+
+  const input = JSON.stringify(messages)
+  // Budget UTF-8 bytes plus message framing, then reconcile provider counts.
+  const inputBudget = Buffer.byteLength(input) + messages.length * 12 + 8
+  await using reservation = billing ? await reserveTokens(billing.userId, inputBudget, MAX_OUTPUT_TOKENS) : undefined
 
   try {
     const result = await measureProvider(
@@ -59,8 +72,32 @@ async function callLlmApi(
         signal,
         config,
         forceJson,
+        reservation?.outputLimit,
       ),
     )
+
+    if (billing && reservation) {
+      const usage = result.usage
+
+      if (!usage.promptTokens && !usage.completionTokens) {
+        usage.promptTokens = inputBudget
+        usage.completionTokens = Math.min(reservation.outputLimit, Buffer.byteLength(result.text))
+      }
+
+      await trackConfiguredUsage(
+        config,
+        billing.userId,
+        billing.action,
+        modelName,
+        usage.promptTokens,
+        usage.completionTokens,
+        input,
+        result.text,
+        undefined,
+        reservation,
+      )
+    }
+
     recordAiMetric('llm', modelName, 'ok')
 
     return result
@@ -83,6 +120,7 @@ async function dispatchLlm(
   signal: AbortSignal,
   config: LlmConfig,
   forceJson: boolean = false,
+  outputLimit?: number,
 ): Promise<{ text: string, usage: TokenUsage }> {
   if (isOllamaNativeUrl(config.url)) {
     return await callOllamaNative({
@@ -92,6 +130,7 @@ async function dispatchLlm(
       signal,
       config,
       forceJson,
+      outputLimit,
     })
   }
 
@@ -103,6 +142,7 @@ async function dispatchLlm(
       signal,
       config,
       forceJson,
+      outputLimit,
     })
   }
 
@@ -113,6 +153,7 @@ async function dispatchLlm(
     signal,
     config,
     forceJson,
+    outputLimit,
   })
 }
 
@@ -126,8 +167,9 @@ async function callLlmJsonWithRetry<T = unknown>(
   signal: AbortSignal,
   config: LlmConfig,
   parseFn: (text: string) => T = parseLlmJson,
-  onTokenUsage?: (usage: TokenUsage, rawText: string, messagesUsed: ModelMessage[]) => void,
+  onTokenUsage?: Billing | ((usage: TokenUsage, rawText: string, messagesUsed: ModelMessage[]) => void),
 ): Promise<{ parsed: T, text: string, usage: TokenUsage }> {
+  const billing = typeof onTokenUsage === 'object' ? onTokenUsage : undefined
   // Для JSON структуры принудительно требуем JSON формат
   const res = await callLlmApi(
     modelName,
@@ -136,11 +178,12 @@ async function callLlmJsonWithRetry<T = unknown>(
     signal,
     config,
     true,
+    billing,
   )
   const rawResponse = res.text
   const usage = res.usage
 
-  if (onTokenUsage) {
+  if (typeof onTokenUsage === 'function') {
     onTokenUsage(usage, rawResponse, messages)
   }
 
@@ -170,11 +213,12 @@ async function callLlmJsonWithRetry<T = unknown>(
       signal,
       config,
       true,
+      billing,
     )
     const retryRawResponse = retryRes.text
     const retryUsage = retryRes.usage
 
-    if (onTokenUsage) {
+    if (typeof onTokenUsage === 'function') {
       onTokenUsage(retryUsage, retryRawResponse, retryMessages)
     }
 
@@ -204,6 +248,7 @@ async function callOpenAiCompatible(params: {
   signal: AbortSignal
   config: LlmConfig
   forceJson?: boolean
+  outputLimit?: number
 }): Promise<{ text: string, usage: TokenUsage }> {
   const {
     modelName,
@@ -221,7 +266,7 @@ async function callOpenAiCompatible(params: {
     messages: toOpenAiMessages(messages),
     temperature,
     stream: false,
-    max_tokens: MAX_OUTPUT_TOKENS,
+    max_tokens: params.outputLimit ?? MAX_OUTPUT_TOKENS,
   }
 
   // Native JSON Mode для OpenAI
@@ -247,18 +292,10 @@ async function callOpenAiCompatible(params: {
     bodyVariants.push(withoutResponseFormat)
   }
 
-  const withoutMaxTokens = { ...baseBody }
-  delete withoutMaxTokens.max_tokens
-
-  if (forceJson) {
-    bodyVariants.push(withoutMaxTokens)
-
-    const withoutMaxTokensAndResponseFormat = { ...withoutMaxTokens }
-    delete withoutMaxTokensAndResponseFormat.response_format
-    bodyVariants.push(withoutMaxTokensAndResponseFormat)
-  }
-  else {
-    bodyVariants.push(withoutMaxTokens)
+  // Some OpenAI-compatible servers only support max_completion_tokens.
+  for (const variant of [...bodyVariants]) {
+    const { max_tokens: limit, ...rest } = variant
+    bodyVariants.push({ ...rest, max_completion_tokens: limit })
   }
 
   let lastError: unknown
@@ -324,6 +361,7 @@ async function callGeminiNative(params: {
   signal: AbortSignal
   config: LlmConfig
   forceJson?: boolean
+  outputLimit?: number
 }): Promise<{ text: string, usage: TokenUsage }> {
   const {
     modelName,
@@ -342,7 +380,7 @@ async function callGeminiNative(params: {
     contents,
     generationConfig: {
       temperature,
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      maxOutputTokens: params.outputLimit ?? MAX_OUTPUT_TOKENS,
     } as Record<string, unknown>,
   }
 
@@ -430,6 +468,7 @@ async function callOllamaNative(params: {
   signal: AbortSignal
   config: LlmConfig
   forceJson?: boolean
+  outputLimit?: number
 }): Promise<{ text: string, usage: TokenUsage }> {
   const {
     modelName,
@@ -450,6 +489,7 @@ async function callOllamaNative(params: {
     options: {
       temperature,
       num_ctx: 8192,
+      num_predict: params.outputLimit ?? MAX_OUTPUT_TOKENS,
     },
   }
 

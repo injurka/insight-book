@@ -307,7 +307,7 @@ describe('Dictionary source language identity', () => {
       993,
       'ru',
       'de',
-    )).toMatchObject({ id: german.id, translation: 'немецкое значение', reps: 0 })
+    )).toMatchObject({ id: german.id, translation: 'яд', reps: 0 })
     expect(await repository.getWordFromUserDictionary(
       'gift',
       993,
@@ -340,7 +340,7 @@ describe('Dictionary source language identity', () => {
       'de',
       'ru',
       993,
-    )).toEqual({ gift: { translation: 'немецкое значение', transcription: '', isUserDict: true } })
+    )).toEqual({ gift: { translation: 'яд', transcription: '', isUserDict: true } })
     expect(await service.lookupSingleWord(
       'gift',
       'en',

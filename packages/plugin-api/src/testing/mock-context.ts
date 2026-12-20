@@ -9,6 +9,7 @@ import type {
   UIPosition,
 } from '../types'
 import { markRaw, reactive, ref } from 'vue'
+import { assertReviewGrade } from '../types'
 import { MockEventBus } from './event-bus'
 
 export interface PluginNotification {
@@ -94,6 +95,15 @@ class MockDictionaryApi {
     return JSON.parse(JSON.stringify(this.words))
   }
 
+  async getCharacterCandidates(language: string, characters: string) {
+    const symbols = new Set(characters)
+    this.logger.log('dictionary.getCharacterCandidates', language)
+
+    return this.words.filter(item => item.language === language && [...item.word].some(char => symbols.has(char)))
+      .slice(0, 16)
+      .map(({ id, word }) => ({ id, word }))
+  }
+
   async getDueWords(language: string) {
     this.logger.log('dictionary.getDueWords', language)
     const now = Date.now()
@@ -107,6 +117,7 @@ class MockDictionaryApi {
   }
 
   async updateWordStats(id: number, score: number) {
+    assertReviewGrade(score)
     this.logger.log('dictionary.updateWordStats', id, score)
     const word = this.words.find(w => w.id === id)
 
@@ -116,8 +127,7 @@ class MockDictionaryApi {
   }
 
   async submitGrade(wordId: number, grade: number) {
-    if (!Number.isInteger(grade) || grade < 1 || grade > 4)
-      throw new RangeError('Review grade must be 1–4')
+    assertReviewGrade(grade)
 
     this.logger.log('dictionary.submitGrade', wordId, grade)
     const word = this.words.find(w => w.id === wordId)
@@ -219,6 +229,7 @@ export function createMockPluginContext(options: MockContextOptions = {}): MockP
     },
     dictionary: {
       getWords: () => dictionaryApi.getWords(),
+      getCharacterCandidates: (language, characters) => dictionaryApi.getCharacterCandidates(language, characters),
       getDueWords: language => dictionaryApi.getDueWords(language),
       updateWordStats: (id, score) => dictionaryApi.updateWordStats(id, score),
       submitGrade: (wordId, grade) => dictionaryApi.submitGrade(wordId, grade),

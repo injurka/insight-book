@@ -68,13 +68,12 @@ export class AdminService {
     }
 
     const usedBooks = await userRepository.getUsedBooksCount(user.id, user.periodStart)
-    const totalTokens = await userRepository.getTotalTokens(user.id, user.periodStart)
 
     return {
       ...user,
       passwordHash: undefined,
       usedBooks,
-      usedTokens: totalTokens,
+      usedTokens: user.usedTokens,
     }
   }
 

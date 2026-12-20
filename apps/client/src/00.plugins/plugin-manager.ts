@@ -12,7 +12,7 @@ import type {
 } from '@injurka/insight-book-plugin-api'
 import type { App, AsyncComponentLoader, Component } from 'vue'
 import type { RouteComponent, Router } from 'vue-router'
-import { clearPluginContext } from '@injurka/insight-book-plugin-api'
+import { assertReviewGrade, clearPluginContext } from '@injurka/insight-book-plugin-api'
 import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { init, loadRemote, registerRemotes } from '@module-federation/enhanced/runtime'
 import { defineAsyncComponent, defineComponent, h, markRaw, reactive } from 'vue'
@@ -215,6 +215,7 @@ export function usePluginManager(): PluginManager {
       },
     },
     dictionary: {
+      getCharacterCandidates: (language, characters) => defaultRepositories.dictionary.candidates(language, characters),
       getWords: async () => {
         try {
           return await defaultRepositories.dictionary.list()
@@ -232,9 +233,11 @@ export function usePluginManager(): PluginManager {
         })
       },
       updateWordStats: async (id: number, score: number) => {
+        assertReviewGrade(score)
         await defaultRepositories.dictionary.submitReview(id, score)
       },
       submitGrade: async (wordId: number, grade: number) => {
+        assertReviewGrade(grade)
         await defaultRepositories.dictionary.submitReview(wordId, grade)
       },
     },

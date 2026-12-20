@@ -16,7 +16,7 @@ test('onboarding fits short screens and advances one step per click', async ({ p
 test('login, open a book from the shelf, return and delete it', async ({ page }) => {
   await loginAsAdmin(page)
   await expect(page.locator('.library-view')).toBeVisible()
-  const book = await uploadEpubViaApi(page, ZETA_BOOK)
+  const book = await uploadEpubViaApi(page, ZETA_BOOK, true)
   await page.reload()
   const card = page.locator('.book-card').filter({ hasText: book.title })
   await card.locator('.open-book').click()
@@ -39,7 +39,7 @@ test('a saved book can be reopened in a new offline tab', async ({ context, page
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready
   })
-  const book = await uploadEpubViaApi(page, OMEGA_BOOK)
+  const book = await uploadEpubViaApi(page, OMEGA_BOOK, true)
   await page.goto(`/book/${book.id}`)
   await page.getByRole('button', { name: 'Кэшировать', exact: true }).click()
   await page.getByRole('button', { name: 'Начать', exact: true }).click()

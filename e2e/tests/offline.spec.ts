@@ -13,10 +13,11 @@ test.describe('offline', () => {
     expect(book.title).toBe(ZETA_BOOK.title)
 
     // Открываем страницу книги через библиотеку
-    await page.goto('/')
+    await page.goto('/?view=books')
+    await expect(page.getByRole('heading', { name: 'Книги и документы', exact: true })).toBeVisible()
     const card = page.locator('.book-card', { hasText: ZETA_BOOK.title })
     await expect(card).toBeVisible()
-    await card.click()
+    await card.locator('.open-book').click()
     await expect(page).toHaveURL(new RegExp(`/book/${book.id}$`))
 
     // Кэшируем книгу: «Кэшировать» → «Начать»
@@ -47,7 +48,7 @@ test.describe('offline', () => {
     const offlineCard = page.locator('.book-card', { hasText: ZETA_BOOK.title })
     await expect(offlineCard).toBeVisible()
 
-    await offlineCard.click()
+    await offlineCard.locator('.open-book').click()
     await expect(page).toHaveURL(new RegExp(`/book/${book.id}$`))
     await expect(page.getByRole('heading', { name: ZETA_BOOK.title })).toBeVisible()
 
@@ -64,10 +65,11 @@ test.describe('offline', () => {
     // Книга из 2 страниц (контент > PAGE_SIZE_CHARS на сервере)
     const book = await uploadEpubViaApi(page, OMEGA_BOOK)
 
-    await page.goto('/')
+    await page.goto('/?view=books')
+    await expect(page.getByRole('heading', { name: 'Книги и документы', exact: true })).toBeVisible()
     const card = page.locator('.book-card', { hasText: OMEGA_BOOK.title })
     await expect(card).toBeVisible()
-    await card.click()
+    await card.locator('.open-book').click()
     await expect(page).toHaveURL(new RegExp(`/book/${book.id}$`))
 
     // Открываем страницу 1 онлайн (она попадёт в кэш при чтении), синк НЕ запускаем

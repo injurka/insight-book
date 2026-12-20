@@ -5,7 +5,7 @@ import { normalizeBookSearch } from '@injurka/insight-book-language-utils'
 import { and, desc, eq, exists, getTableColumns, inArray, isNotNull, like, or, sql } from 'drizzle-orm'
 import { getAiConfig } from '~/utils/ai-config'
 import { compressData, decompressData } from '~/utils/compression'
-import { isOldFormatAnalysis } from '~/utils/helpers'
+import { isOldFormatAnalysis, normalizeLanguageCode } from '~/utils/helpers'
 import { logger } from '~/utils/logger'
 import { mangaOcrVersion } from '~/utils/manga-ocr-version'
 import { db } from '../db'
@@ -83,7 +83,7 @@ export class BookRepository implements IBookRepository {
       .groupBy(schema.bookLlmCache.bookId)
   }
 
-  async getAllBookLlmCache(id: number, targetLang: string) {
+  async getAllBookLlmCache(id: number, targetLang: string, language: string) {
     const rows = await db.select({
       sentenceHash: schema.llmCache.sentenceHash,
       sentence: schema.llmCache.sentence,
@@ -91,7 +91,7 @@ export class BookRepository implements IBookRepository {
     })
       .from(schema.bookLlmCache)
       .innerJoin(schema.llmCache, eq(schema.bookLlmCache.sentenceHash, schema.llmCache.sentenceHash))
-      .where(and(eq(schema.bookLlmCache.bookId, id), eq(schema.llmCache.targetLanguage, targetLang)))
+      .where(and(eq(schema.bookLlmCache.bookId, id), eq(schema.llmCache.language, language), eq(schema.llmCache.targetLanguage, targetLang)))
 
     const validResults: { sentenceHash: string, sentence: string, analysis: unknown }[] = []
 
@@ -168,10 +168,25 @@ export class BookRepository implements IBookRepository {
     return { sentencesCountRes, wordsCountRes, ttsCountRes }
   }
 
+  async cacheTranslationStatus(rows: { sentenceHash: string, analysis: Buffer, translated: boolean }[]) {
+    const cache = schema.llmCache
+
+    for (let i = 0; i < rows.length; i += 50) {
+      const updates = rows.slice(i, i + 50).map(row => db.update(cache)
+        .set({ hasTranslation: row.translated })
+        .where(and(eq(cache.sentenceHash, row.sentenceHash), eq(cache.analysis, row.analysis))))
+      const [first, ...rest] = updates
+      await db.batch([first, ...rest])
+    }
+  }
+
   async getBookSentenceAnalyses(id: number, language: string, targetLanguage: string) {
+    const cache = schema.llmCache
+
     return db.select({
-      sentenceHash: schema.llmCache.sentenceHash,
-      analysis: schema.llmCache.analysis,
+      sentenceHash: cache.sentenceHash,
+      hasTranslation: cache.hasTranslation,
+      analysis: sql<Buffer | null>`case when ${cache.hasTranslation} is null then ${cache.analysis} end`.mapWith((value: Uint8Array | null): Buffer | null => value === null ? null : Buffer.from(value)),
     })
       .from(schema.bookLlmCache)
       .innerJoin(schema.llmCache, eq(schema.bookLlmCache.sentenceHash, schema.llmCache.sentenceHash))
@@ -214,8 +229,21 @@ export class BookRepository implements IBookRepository {
     }).onConflictDoNothing()
   }
 
-  async upsertBookStats(bookId: number, data: Partial<typeof schema.bookStats.$inferInsert>) {
-    return db.insert(schema.bookStats).values({
+  async saveAnalyzedStats(bookId: number, language: string, data: Partial<typeof schema.bookStats.$inferInsert>) {
+    return db.transaction(async (tx) => {
+      const current = await tx.select({ language: schema.books.language }).from(schema.books).where(eq(schema.books.id, bookId)).get()
+
+      if (current?.language !== language)
+        return false
+
+      await this.upsertBookStats(bookId, data, tx)
+
+      return true
+    })
+  }
+
+  async upsertBookStats(bookId: number, data: Partial<typeof schema.bookStats.$inferInsert>, database: DatabaseExecutor = db) {
+    return database.insert(schema.bookStats).values({
       bookId,
       ...data,
     }).onConflictDoUpdate({
@@ -229,7 +257,30 @@ export class BookRepository implements IBookRepository {
   }
 
   async updateBook(id: number, data: Partial<typeof schema.books.$inferInsert>) {
-    return db.update(schema.books).set({ ...data, ...bookSearchFields(data) }).where(eq(schema.books.id, id))
+    const values = { ...data, ...bookSearchFields(data) }
+
+    if (!data.language)
+      return db.update(schema.books).set(values).where(eq(schema.books.id, id))
+
+    return db.transaction(async (tx) => {
+      const previous = await tx.select({ language: schema.books.language }).from(schema.books).where(eq(schema.books.id, id)).get()
+
+      if (previous && previous.language !== data.language) {
+        await tx.delete(schema.nlpCache).where(eq(schema.nlpCache.bookId, id))
+        // Explicitly edited descriptions, labels and tags belong to the user.
+        await tx.update(schema.bookStats).set({
+          totalChars: 0,
+          uniqueChars: 0,
+          totalSentences: 0,
+          totalWords: 0,
+          posDistribution: null,
+          topWords: null,
+          lexicalDiversity: null,
+        }).where(eq(schema.bookStats.bookId, id))
+      }
+
+      return tx.update(schema.books).set(values).where(eq(schema.books.id, id))
+    })
   }
 
   async upsertReadingProgress(bookId: number, userId: number, payload: Partial<typeof schema.readingProgress.$inferInsert>) {
@@ -251,6 +302,36 @@ export class BookRepository implements IBookRepository {
       target: [schema.readingProgress.bookId, schema.readingProgress.userId],
       set: values,
     })
+  }
+
+  // Source EPUB pages are immutable. Replacements have new ids, while
+  // re-recognition of a manga page changes its OCR revision.
+  async getCoveragePages(bookId: number, manga: boolean) {
+    if (!manga) {
+      const pages = schema.bookPages
+
+      return db.select({ id: pages.id, revision: sql<string>`''` }).from(pages).where(eq(pages.bookId, bookId))
+    }
+
+    const book = await this.getBookForPage(bookId)
+
+    if (!book)
+      return []
+
+    const pages = schema.mangaPages
+    const version = mangaOcrVersion(book, getAiConfig().ocr)
+
+    return db.select({ id: pages.id, revision: sql<string>`${pages.ocrVersion} || ':' || coalesce(${pages.ocrRevision}, '')` })
+      .from(pages)
+      .where(and(eq(pages.bookId, bookId), eq(pages.ocrVersion, version), isNotNull(pages.ocrData)))
+  }
+
+  async getCoverageContent(bookId: number, manga: boolean, ids: number[]) {
+    const pages = manga ? schema.mangaPages : schema.bookPages
+
+    return db.select({ id: pages.id, content: manga ? schema.mangaPages.ocrData : schema.bookPages.content })
+      .from(pages)
+      .where(and(eq(pages.bookId, bookId), inArray(pages.id, ids)))
   }
 
   async getBookPages(bookId: number) {
@@ -359,15 +440,29 @@ export class BookRepository implements IBookRepository {
     return db.select({ content: schema.bookPages.content }).from(schema.bookPages).where(and(eq(schema.bookPages.bookId, bookId), eq(schema.bookPages.pageNum, pageNum))).get()
   }
 
-  async upsertNlpCache(bookId: number, pageNum: number, data: string) {
+  async upsertNlpCache(
+    bookId: number,
+    pageNum: number,
+    data: string,
+    language: string,
+  ) {
     const compressed = compressData(data)
 
-    return db.insert(schema.nlpCache)
-      .values({ bookId, pageNum, data: compressed })
-      .onConflictDoUpdate({
-        target: [schema.nlpCache.bookId, schema.nlpCache.pageNum],
-        set: { data: compressed },
-      })
+    return db.transaction(async (tx) => {
+      const current = await tx.select({ language: schema.books.language }).from(schema.books).where(eq(schema.books.id, bookId)).get()
+
+      if (!current || normalizeLanguageCode(current.language) !== language)
+        return false
+
+      await tx.insert(schema.nlpCache)
+        .values({ bookId, pageNum, data: compressed })
+        .onConflictDoUpdate({
+          target: [schema.nlpCache.bookId, schema.nlpCache.pageNum],
+          set: { data: compressed },
+        })
+
+      return true
+    })
   }
 
   async getBookLangAndType(id: number) {

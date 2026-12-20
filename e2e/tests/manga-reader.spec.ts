@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { ADMIN_CREDENTIALS, expect, test } from '../fixtures'
+import { expect, getAdminToken, test } from '../fixtures'
 
 const provider = `http://127.0.0.1:${process.env.E2E_PROVIDER_PORT || '4456'}`
 const image = '.manga-image'
@@ -10,9 +10,7 @@ test.use({ hasTouch: true })
 
 let auth: { Authorization: string }
 test.beforeAll(async ({ request }) => {
-  const login = await request.post('/api/auth/login', { data: ADMIN_CREDENTIALS })
-  await expect(login).toBeOK()
-  auth = { Authorization: `Bearer ${(await login.json()).token}` }
+  auth = { Authorization: `Bearer ${await getAdminToken(request)}` }
 })
 
 test.beforeEach(async ({ page }) => {
@@ -338,6 +336,7 @@ test('loads the dictionary after OCR and re-recognizes after direction changes',
   await expect(page.locator(bubble)).toBeVisible()
   expect((await info()).analyzedPages).toBe(1)
   await expect.poll(async () => (await info()).stats?.totalWords).toBeGreaterThan(0)
+  await expect(await page.request.delete('/api/dictionary/world?language=en&targetLang=ru', { headers: auth })).toBeOK()
 })
 
 test('retries a direct image failure and keeps a normally viewed page available offline', async ({ page }) => {
@@ -655,7 +654,9 @@ test('previews chapter size and tokens and keeps a retry within the chosen chapt
   await expect(estimate.first()).toHaveText('3')
   const layout = () => page.locator('.sync-setup, .sync-option, .setup-actions').evaluateAll(nodes =>
     nodes.map(node => Math.round(node.getBoundingClientRect().top)))
-  await page.locator('.sync-setup').evaluate(el => Promise.all(el.closest('[role="dialog"]')?.getAnimations().map(anim => anim.finished) ?? []))
+  // A viewport change may cancel the desktop transition and start a mobile one.
+  await expect.poll(() => page.locator('.sync-setup').evaluate(el =>
+    el.closest('[role="dialog"]')?.getAnimations().filter(anim => anim.playState === 'running').length)).toBe(0)
   const initial = await layout()
   await page.getByRole('checkbox', { name: 'Все главы' }).click()
   const start = page.getByRole('button', { name: 'Начать', exact: true })

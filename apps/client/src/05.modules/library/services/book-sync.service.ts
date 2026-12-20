@@ -1,8 +1,8 @@
 import type { SyncNotificationPhase, SyncProgressNotificationOptions } from '../model'
-import type { LlmAnalysis, PagePayload } from '~/01.shared/types/models'
+import type { PagePayload } from '~/01.shared/types/models'
 import { isValidWordForLanguage } from '@injurka/insight-book-language-utils'
 import { v4 as uuidv4 } from 'uuid'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { i18n } from '~/00.plugins/i18n'
 import { useTracking } from '~/01.shared/composables/use-tracking'
@@ -94,6 +94,7 @@ interface AnalysisContext {
   retryPages?: number[]
   bookId: number
   language: string
+  targetLanguage: string
   totalPages: number
   signal: AbortSignal
   batchSize: number
@@ -129,45 +130,6 @@ export function cancelSync(): void {
   void stopSyncProgressNotification()
 
   syncState.value = 'idle'
-}
-
-async function fetchAndHydrateServerCache(ctx: AnalysisContext): Promise<void> {
-  ctx.activity.phase = 'serverCache'
-
-  try {
-    ctx.progress.currentTask = i18n.global.t('bookInfo.syncTask.downloadingServerCache')
-    const settingsStore = useGlobalSettingsStore()
-    const targetLang = settingsStore.appLanguage
-    const res = await getRepos().analysis.getAllCacheAll(ctx.bookId, targetLang)
-
-    ctx.signal.throwIfAborted()
-
-    if (res && res.results && res.results.length > 0) {
-      ctx.progress.totalPreloadedCache = res.results.length
-      const CHUNK_SIZE = 50
-
-      for (let i = 0; i < res.results.length; i += CHUNK_SIZE) {
-        if (ctx.signal.aborted)
-          throw new Error('Aborted')
-
-        const chunk = res.results.slice(i, i + CHUNK_SIZE)
-        await Promise.all(chunk.map(item => getRepos().analysis.saveLocalAnalysis(item.sentence, item.analysis, ctx.language)))
-
-        ctx.progress.currentTask = i18n.global.t('bookInfo.syncTask.savingCache', {
-          done: Math.min(i + CHUNK_SIZE, res.results.length),
-          total: res.results.length,
-        })
-      }
-    }
-  }
-  catch (e) {
-    const err = e as Error
-
-    if (err.name === 'AbortError' || err.message === 'Aborted' || isTokenLimitError(e))
-      throw err
-
-    console.warn('[Sync Service] Failed to pre-fetch server cache in bulk:', e)
-  }
 }
 
 /** Синхронизирует оглавление книги (ошибки не прерывают синк). */
@@ -247,6 +209,15 @@ async function cachePageAssets(
   await repos.book.saveLocalImage(bookId, pageNum, blob)
 }
 
+function countOccurrences(texts: string[]) {
+  const counts = new Map<string, number>()
+
+  for (const text of texts)
+    counts.set(text, (counts.get(text) ?? 0) + 1)
+
+  return counts
+}
+
 /**
  * Общий шаг анализа текстов (предложений или слов):
  * локальный кэш → серверный кэш → пакетный LLM-анализ.
@@ -263,36 +234,43 @@ async function filterServerCachedTexts(
 
   try {
     const repos = getRepos()
-    const checkItems = missingTexts.map(textItem => ({ text: textItem, type }))
-    const res = await repos.analysis.checkCache(
-      ctx.bookId,
-      checkItems,
-      ctx.language,
-      ctx.signal,
-    )
-    const cacheMap = new Map(res.results.map(resItem => [resItem.sentence, resItem.analysis]))
+    const remaining = countOccurrences(missingTexts)
+    const unique = [...remaining.keys()]
 
-    for (let j = missingTexts.length - 1; j >= 0; j--) {
-      const text = missingTexts[j]
-      const serverCached = cacheMap.get(text) as LlmAnalysis
+    // Request just the gaps, bounded by both the page and the API batch limit.
+    for (let offset = 0; offset < unique.length; offset += 32) {
+      ctx.signal.throwIfAborted()
+      const items = unique.slice(offset, offset + 32).map(text => ({ text, type }))
+      const res = await repos.analysis.checkCache(
+        ctx.bookId,
+        items,
+        ctx.language,
+        ctx.signal,
+      )
+      ctx.signal.throwIfAborted()
 
-      if (serverCached) {
-        ctx.signal.throwIfAborted()
-        const saved = await repos.analysis.saveLocalAnalysis(text, serverCached, ctx.language)
-        missingTexts.splice(j, 1)
+      let count = 0
 
-        if (saved) {
-          ctx.progress[doneKey]++
-          ctx.progress[cacheKey]++
-        }
+      for (const { sentence } of res.results) {
+        count += remaining.get(sentence) ?? 0
+        remaining.delete(sentence)
+      }
+
+      if (res.results.length && await repos.analysis.saveLocalAnalyses(res.results, ctx.language, ctx.targetLanguage)) {
+        ctx.progress.totalPreloadedCache += res.results.length
+        ctx.progress[doneKey] += count
+        ctx.progress[cacheKey] += count
       }
     }
+
+    const uncached = missingTexts.filter(text => remaining.has(text))
+    missingTexts.splice(0, missingTexts.length, ...uncached)
   }
   catch (e) {
-    const err = e as Error
+    if (ctx.signal.aborted || isTokenLimitError(e))
+      throw e
 
-    if (err.name === 'AbortError' || isTokenLimitError(e))
-      throw err
+    missingTexts.length = 0
   }
 }
 
@@ -310,10 +288,10 @@ async function analyzeMissingTexts(
   ctx.progress[totalKey] += texts.length
   const missingTexts: string[] = []
 
-  for (const text of texts) {
-    const cached = await repos.analysis.getLocalAnalysis(text, ctx.language)
+  const cached = await repos.analysis.getLocalAnalyses(texts, ctx.language, true)
 
-    if (cached) {
+  for (const text of texts) {
+    if (cached.has(text)) {
       ctx.progress[doneKey]++
       ctx.progress[cacheKey]++
     }
@@ -354,13 +332,15 @@ async function analyzeMissingTexts(
 
         const byId = new Map(res.results.map(result => [result.id, result.analysis]))
 
-        for (const item of itemsToAnalyze) {
-          ctx.signal.throwIfAborted()
+        ctx.signal.throwIfAborted()
+        const entries = itemsToAnalyze.flatMap((item) => {
           const analysis = byId.get(item.id)
 
-          if (analysis && await repos.analysis.saveLocalAnalysis(item.sentence, analysis, ctx.language))
-            ctx.progress[doneKey]++
-        }
+          return analysis ? [{ sentence: item.sentence, analysis }] : []
+        })
+
+        if (entries.length && await repos.analysis.saveLocalAnalyses(entries, ctx.language, ctx.targetLanguage))
+          ctx.progress[doneKey] += entries.length
       }
       catch (e) {
         const err = e as Error
@@ -495,7 +475,7 @@ async function downloadPage(ctx: AnalysisContext, pageNum: number, cachePages: b
       ctx.bookId,
       pageNum,
       true,
-      { signal: ctx.signal },
+      { signal: ctx.signal, requireSavedPage: cachePages },
     )
 
     if (!page)
@@ -647,12 +627,6 @@ async function executeBookSync(book: SyncBook, options: typeof syncOptions.value
   await cacheBookCover(book, options.cachePages, ctx)
   ctx.signal.throwIfAborted()
 
-  const needAnalysis = options.analyzeSentences || options.analyzeWords
-
-  if (needAnalysis && !ctx.progress.selectedPages && !ctx.retryPages) {
-    await fetchAndHydrateServerCache(ctx)
-  }
-
   const needPageContent = options.cachePages || needsOcr(options)
 
   if (needPageContent) {
@@ -672,6 +646,12 @@ async function executeBookSync(book: SyncBook, options: typeof syncOptions.value
     ctx.signal.throwIfAborted()
     progress.missing = [...new Set([...progress.missing, ...audit.missing])]
     progress.unrecognized = [...new Set([...progress.unrecognized, ...audit.unrecognized])].filter(num => !progress.missing.includes(num))
+  }
+
+  else if (options.cachePages) {
+    const missing = await getRepos().book.missingBookPages(book.id, book.totalPages, progress.selectedPages)
+    ctx.signal.throwIfAborted()
+    progress.missing = [...new Set([...progress.missing, ...missing])]
   }
 
   finishBookSync(ctx)
@@ -769,6 +749,10 @@ export async function startWholeBookSync(book: SyncBook | null | undefined, opti
   const signal = syncAbortController.signal
 
   const settingsStore = useGlobalSettingsStore()
+  const stopLanguageWatch = watch(() => settingsStore.appLanguage, () => {
+    if (syncAbortController?.signal === signal)
+      syncAbortController.abort()
+  }, { flush: 'sync' })
   const batchSize = settingsStore.useCustomLlm ? 1 : 5
   const concurrencyLimit = batchSize
 
@@ -803,6 +787,7 @@ export async function startWholeBookSync(book: SyncBook | null | undefined, opti
     retryPages,
     bookId,
     language: book.language,
+    targetLanguage: settingsStore.appLanguage,
     totalPages: book.totalPages,
     signal,
     batchSize,
@@ -818,6 +803,8 @@ export async function startWholeBookSync(book: SyncBook | null | undefined, opti
       handleSyncFailure(e)
   }
   finally {
+    stopLanguageWatch()
+
     if (syncAbortController?.signal === signal) {
       syncAbortController = null
       await stopSyncProgressNotification()

@@ -32,11 +32,6 @@ export class AuthService {
   constructor(private userRepo: IUserRepository = userRepository) {}
   async getUserPayload(user: DbUser) {
     const usedBooks = await this.userRepo.getUsedBooksCount(user.id, user.periodStart)
-    const totalTokens = await this.userRepo.getTotalTokens(user.id, user.periodStart)
-
-    if (user.usedTokens !== totalTokens) {
-      await this.userRepo.updateUser(user.id, { usedTokens: totalTokens }).catch(logger.error)
-    }
 
     return {
       id: user.id,
@@ -47,7 +42,7 @@ export class AuthService {
       hasPassword: Boolean(user.passwordHash),
       role: user.role,
       subscriptionTier: user.subscriptionTier || 'free',
-      usedTokens: totalTokens,
+      usedTokens: user.usedTokens,
       tokenLimit: user.tokenLimit,
       usedBooks,
       bookLimit: user.bookLimit,

@@ -5,7 +5,7 @@ import { getOcrPrompt, getOcrRefinementPrompt } from '../prompts'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
 import { measureProvider } from './ai-metrics'
-import { checkTokenLimit } from './limits.service'
+import { reserveTokens } from './token-reservation'
 import { trackConfiguredUsage } from './token.service'
 
 export interface OcrBlock {
@@ -33,8 +33,6 @@ export async function recognizeMangaPage(
   textDirection: string | undefined,
   config: LlmConfig,
 ): Promise<OcrBlock[]> {
-  await checkTokenLimit(userId)
-
   let imageUrl = base64Image
 
   if (!base64Image.startsWith('data:image/')) {
@@ -87,6 +85,8 @@ async function getOcrLayout(
 
   const promptText = getOcrPrompt(language, textDirection)
 
+  const layoutBudget = Buffer.byteLength(promptText) + 4096
+  await using layout = await reserveTokens(userId, layoutBudget, 8192)
   const response = await measureProvider(
     config,
     'ocr',
@@ -96,6 +96,7 @@ async function getOcrLayout(
       headers,
       body: JSON.stringify({
         model,
+        max_tokens: layout.outputLimit,
         messages: [
           {
             role: 'user',
@@ -123,12 +124,12 @@ async function getOcrLayout(
   }
 
   const data = await response.json() as OpenAiResponse
-  const promptTokens = data.usage?.prompt_tokens || 0
+  const promptTokens = data.usage?.prompt_tokens ?? layoutBudget
   const completionTokens = data.usage?.completion_tokens || 0
 
   const inputTextForLog = JSON.stringify({ prompt: promptText, imageBase64: `${imageUrl.substring(0, 100)}...[TRUNCATED]` }, null, 2)
   const outputTextForLog = JSON.stringify(data, null, 2)
-  trackConfiguredUsage(
+  await trackConfiguredUsage(
     config,
     userId,
     'ocr_layout',
@@ -137,6 +138,8 @@ async function getOcrLayout(
     completionTokens,
     inputTextForLog,
     outputTextForLog,
+    undefined,
+    layout,
   )
 
   const blocks: OcrBlock[] = []
@@ -273,6 +276,8 @@ async function refineOcrText(
     // Both refinement attempts share one deadline. Together with the 90 s
     // layout request this stays within the server's 255 s idle timeout.
     const refinementSignal = AbortSignal.timeout(120000)
+    const refineBudget = contentArray.reduce((sum, item) => sum + (item.type === 'text' ? Buffer.byteLength(item.text ?? '') : 512), 64)
+    await using refine = await reserveTokens(userId, refineBudget, 8192)
     let response = await measureProvider(
       config,
       'ocr',
@@ -282,6 +287,7 @@ async function refineOcrText(
         headers,
         body: JSON.stringify({
           model,
+          max_tokens: refine.outputLimit,
           messages,
           temperature: 0.1,
         }),
@@ -293,7 +299,7 @@ async function refineOcrText(
       let data = await response.json() as OpenAiResponse
       const content = data.choices?.[0]?.message?.content || ''
 
-      const promptTokens = data.usage?.prompt_tokens || 0
+      const promptTokens = data.usage?.prompt_tokens ?? refineBudget
       const completionTokens = data.usage?.completion_tokens || 0
 
       const safeInput = contentArray.map((c: OpenAiMessageContent) => {
@@ -303,7 +309,7 @@ async function refineOcrText(
         return c
       })
       const inputTextForLog = JSON.stringify(safeInput, null, 2)
-      trackConfiguredUsage(
+      await trackConfiguredUsage(
         config,
         userId,
         'ocr_refine',
@@ -312,6 +318,8 @@ async function refineOcrText(
         completionTokens,
         inputTextForLog,
         content,
+        undefined,
+        refine,
       )
 
       let cleanJson = content.replace(/^```json\n?/, '').replace(/\n?```$/, '').trim()
@@ -342,6 +350,8 @@ async function refineOcrText(
           { role: 'user', content: `Your previous response was not valid JSON or did not contain the correct number of items. Please fix it. Error details: ${err.message || err}. Make sure to output ONLY valid JSON.` },
         ]
 
+        const retryBudget = refineBudget + Buffer.byteLength(content) + 512
+        await using retry = await reserveTokens(userId, retryBudget, 8192)
         response = await measureProvider(
           config,
           'ocr',
@@ -351,6 +361,7 @@ async function refineOcrText(
             headers,
             body: JSON.stringify({
               model,
+              max_tokens: retry.outputLimit,
               messages: retryMessages,
               temperature: 0.1,
             }),
@@ -361,7 +372,7 @@ async function refineOcrText(
         if (response.ok) {
           data = await response.json() as OpenAiResponse
           const retryContent = data.choices?.[0]?.message?.content || ''
-          const retryPromptTokens = data.usage?.prompt_tokens || 0
+          const retryPromptTokens = data.usage?.prompt_tokens ?? retryBudget
           const retryCompletionTokens = data.usage?.completion_tokens || 0
 
           const retryInputTextForLog = JSON.stringify([
@@ -370,7 +381,7 @@ async function refineOcrText(
             { role: 'user', content: 'Your previous response was not valid JSON or did not contain the correct number of items...' },
           ], null, 2)
 
-          trackConfiguredUsage(
+          await trackConfiguredUsage(
             config,
             userId,
             'ocr_refine',
@@ -379,6 +390,8 @@ async function refineOcrText(
             retryCompletionTokens,
             retryInputTextForLog,
             retryContent,
+            undefined,
+            retry,
           )
 
           cleanJson = retryContent.replace(/^```json\n?/, '').replace(/\n?```$/, '').trim()

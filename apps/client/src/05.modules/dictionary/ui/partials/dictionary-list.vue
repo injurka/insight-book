@@ -3,6 +3,7 @@ import type { UserDictItem } from '~/01.shared/types/models'
 import { useElementSize, useScroll, useVirtualList } from '@vueuse/core'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useToast } from '~/01.shared/composables/use-toast'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
@@ -27,6 +28,7 @@ const emit = defineEmits<{
 const store = useDictionaryStore()
 const analysisStore = useAnalysisStore()
 const { t } = useI18n()
+const toast = useToast()
 const { exportToAnki } = useAnkiExport()
 
 const listRowHeight = 116
@@ -92,10 +94,18 @@ function handleItemClick(item: UserDictItem) {
 
   emit('openDetails', item)
 }
-function handleExport() {
-  const wordsToExport = store.words.filter(w => store.selectedWordIds.has(w.id))
-  exportToAnki(wordsToExport)
-  store.clearSelection()
+async function handleExport() {
+  try {
+    const wordsToExport = await store.selectedWordsForExport()
+
+    if (wordsToExport.length) {
+      await exportToAnki(wordsToExport)
+      store.clearSelection()
+    }
+  }
+  catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error))
+  }
 }
 function openDeleteWord(word: UserDictItem) {
   wordToDelete.value = word
@@ -116,9 +126,9 @@ function handleEditWord(item: UserDictItem) {
 <template>
   <div class="words-content">
     <Transition name="fade">
-      <div v-if="store.selectedWordIds.size > 0 && isEditMode" class="bulk-action-bar">
+      <div v-if="store.selectedCount > 0 && isEditMode" class="bulk-action-bar">
         <div class="selection-controls">
-          <span class="selected-count" role="status">{{ t('dictionary.selectedCount', { count: store.selectedWordIds.size }) }}</span>
+          <span class="selected-count" role="status">{{ t('dictionary.selectedCount', { count: store.selectedCount }) }}</span>
           <KitBtn
             size="sm"
             density="compact"
@@ -211,7 +221,7 @@ function handleEditWord(item: UserDictItem) {
             :item="item"
             view-mode="grid"
             :is-edit-mode="isEditMode"
-            :is-selected="store.selectedWordIds.has(item.id)"
+            :is-selected="store.isSelected(item.id)"
             @click="handleItemClick"
             @edit="handleEditWord"
             @delete="openDeleteWord"
@@ -237,7 +247,7 @@ function handleEditWord(item: UserDictItem) {
           :item="item.data"
           view-mode="list"
           :is-edit-mode="isEditMode"
-          :is-selected="store.selectedWordIds.has(item.data.id)"
+          :is-selected="store.isSelected(item.data.id)"
           @click="handleItemClick"
           @edit="handleEditWord"
           @delete="openDeleteWord"

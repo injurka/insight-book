@@ -7,7 +7,6 @@ import { parseLlmJson } from '../utils/helpers'
 import { callLlmJsonWithRetry } from '../utils/llm-api'
 import { logger } from '../utils/logger'
 import { checkTokenLimit } from './limits.service'
-import { trackConfiguredUsage } from './token.service'
 
 export async function generateDeepDiveQuiz(
   userId: number,
@@ -39,18 +38,7 @@ export async function generateDeepDiveQuiz(
         AbortSignal.timeout(60000),
         config,
         raw => parseLlmJson<DeepDiveQuizResponse>(raw),
-        (usage, rawText, messagesUsed) => {
-          trackConfiguredUsage(
-            config,
-            userId,
-            `deep_dive_${mode}`,
-            model,
-            usage.promptTokens,
-            usage.completionTokens,
-            JSON.stringify(messagesUsed, null, 2),
-            rawText,
-          )
-        },
+        { userId, action: `deep_dive_${mode}` },
       )
 
       return parsed
@@ -205,18 +193,7 @@ export async function generateLevelQuiz(
         AbortSignal.timeout(90000),
         config,
         raw => parseLlmJson<QuizQuestion[]>(raw),
-        (usage, rawText, messagesUsed) => {
-          trackConfiguredUsage(
-            config,
-            userId,
-            `generate_quiz`,
-            model,
-            usage.promptTokens,
-            usage.completionTokens,
-            JSON.stringify(messagesUsed, null, 2),
-            rawText,
-          )
-        },
+        { userId, action: `generate_quiz` },
       )
 
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -239,18 +216,7 @@ export async function generateLevelQuiz(
             AbortSignal.timeout(90000),
             config,
             raw => parseLlmJson<QuizQuestion[]>(raw),
-            (usage, rawText, messagesUsed) => {
-              trackConfiguredUsage(
-                config,
-                userId,
-                `generate_quiz`,
-                model,
-                usage.promptTokens,
-                usage.completionTokens,
-                JSON.stringify(messagesUsed, null, 2),
-                rawText,
-              )
-            },
+            { userId, action: `generate_quiz` },
           )
 
           const finalError = validateQuizQuestions(corrected.parsed)
@@ -295,18 +261,7 @@ Output MUST be a valid JSON array of question objects, exactly matching the sche
             AbortSignal.timeout(90000),
             config,
             raw => parseLlmJson<QuizQuestion[]>(raw),
-            (usage, rawText, messagesUsed) => {
-              trackConfiguredUsage(
-                config,
-                userId,
-                `generate_quiz`,
-                model,
-                usage.promptTokens,
-                usage.completionTokens,
-                JSON.stringify(messagesUsed, null, 2),
-                rawText,
-              )
-            },
+            { userId, action: `generate_quiz` },
           )
 
           const reviewError = validateQuizQuestions(reviewed.parsed)

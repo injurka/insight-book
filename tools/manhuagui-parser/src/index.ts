@@ -1,6 +1,5 @@
-import type { BookmarkInfo } from './core/metadata'
 import type { MangaConfig } from './types'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 
@@ -8,9 +7,8 @@ import { cancel, intro, isCancel, log, multiselect, outro, select, spinner, text
 import pc from 'picocolors'
 import { launchBrowser } from './core/browser'
 import { downloadImageNode } from './core/downloader'
-import { writeComicInfo } from './core/metadata'
 import { downloadChapter, getMangaInfo } from './core/parser'
-import { packToCbz } from './core/zipper'
+import { createVolume } from './core/volume'
 import { parseMangaConfig } from './utils/config'
 
 const DOWNLOADS_DIR = path.resolve(process.cwd(), 'downloads')
@@ -39,8 +37,8 @@ async function main() {
       autoConfig = parseMangaConfig(content)
       targetUrl = autoConfig.url
     }
-    catch (err: any) {
-      cancel(`❌ Ошибка чтения конфига: ${err.message}`)
+    catch (err) {
+      cancel(`❌ Ошибка чтения конфига: ${err instanceof Error ? err.message : String(err)}`)
       process.exit(1)
     }
   }
@@ -175,8 +173,8 @@ async function main() {
         try {
           config = parseMangaConfig(content)
         }
-        catch (err: any) {
-          cancel(`❌ Ошибка чтения конфига: ${err.message}`)
+        catch (err) {
+          cancel(`❌ Ошибка чтения конфига: ${err instanceof Error ? err.message : String(err)}`)
           return
         }
       }
@@ -271,75 +269,64 @@ async function main() {
 
     log.info(`🚀 Всего будет скачано частей/томов: ${batches.length}`)
 
+    const skipped: string[] = []
     for (const [batchIdx, batch] of batches.entries()) {
       const batchTitleSafe = batch.title.replace(/[^\w\p{Script=Cyrillic} -]/gu, '_')
-      const mangaDir = path.join(baseMangaDir, batchTitleSafe)
+      const volume = createVolume(baseMangaDir, batchTitleSafe)
+      try {
+        log.info(`\n📦 [${batchIdx + 1}/${batches.length}] Подготовка: ${batch.title} (${batch.chapters.length} глав)`)
 
-      mkdirSync(mangaDir, { recursive: true })
-
-      log.info(`\n📦 [${batchIdx + 1}/${batches.length}] Подготовка: ${batch.title} (${batch.chapters.length} глав)`)
-
-      let globalPageCounter = 0
-      const bookmarks: BookmarkInfo[] = []
-
-      // Скачиваем обложку
-      if (mangaInfo.coverUrl) {
-        const fullCoverUrl = mangaInfo.coverUrl.startsWith('//') ? `https:${mangaInfo.coverUrl}` : mangaInfo.coverUrl
-        try {
-          await downloadImageNode(fullCoverUrl, path.join(mangaDir, '000_cover'), targetUrl)
-          globalPageCounter++
+        // Скачиваем обложку
+        if (mangaInfo.coverUrl) {
+          const fullCoverUrl = mangaInfo.coverUrl.startsWith('//') ? `https:${mangaInfo.coverUrl}` : mangaInfo.coverUrl
+          try {
+            await volume.cover(prefix => downloadImageNode(fullCoverUrl, prefix, targetUrl))
+          }
+          catch {
+            log.warn(`Не удалось скачать обложку для ${batch.title}`)
+          }
         }
-        catch {
-          log.warn(`Не удалось скачать обложку для ${batch.title}`)
+
+        for (const [idx, chapter] of batch.chapters.entries()) {
+          const folderPrefix = String(idx + 1).padStart(Math.max(3, String(batch.chapters.length).length), '0')
+          const safeChapterTitle = chapter.title.replace(/[^\w\p{Script=Cyrillic} -]/gu, '_')
+          const chapterDirName = `${folderPrefix}_${safeChapterTitle}`
+          s.start(`[${idx + 1}/${batch.chapters.length}] Скачивается: ${chapter.title} (0/${chapter.pages} стр.)`)
+
+          try {
+            await volume.chapter(chapter, chapterDirName, dir => downloadChapter(page, chapter, dir, (p, total) => {
+              s.message(`[${idx + 1}/${batch.chapters.length}] Скачивается: ${chapter.title} (${p}/${total} стр.)`)
+            }))
+            s.stop(`✅ [${idx + 1}/${batch.chapters.length}] Глава "${chapter.title}" скачана.`)
+          }
+          catch (err) {
+            s.stop(`❌ Ошибка в главе "${chapter.title}": ${err instanceof Error ? err.message : String(err)}`)
+            log.warn(`Глава ${chapter.title} была пропущена из-за ошибки.`)
+          }
         }
+
+        const comicInfoTitle = mode === 'split' ? `${finalSeriesName} - ${batch.title}` : finalSeriesName
+        const output = volume.finish(comicInfoTitle, isCbz)
+        log.info(`Сохранено в ${output}`)
       }
-
-      for (const [idx, chapter] of batch.chapters.entries()) {
-        const folderPrefix = String(idx + 1).padStart(3, '0')
-        const safeChapterTitle = chapter.title.replace(/[^\w\p{Script=Cyrillic} -]/gu, '_')
-        const chapterDirName = `${folderPrefix}_${safeChapterTitle}`
-        const chapterDir = path.join(mangaDir, chapterDirName)
-
-        mkdirSync(chapterDir, { recursive: true })
-
-        bookmarks.push({
-          pageIndex: globalPageCounter,
-          title: chapter.title,
-        })
-
-        s.start(`[${idx + 1}/${batch.chapters.length}] Скачивается: ${chapter.title} (0/${chapter.pages} стр.)`)
-
-        try {
-          const downloadedPages = await downloadChapter(page, chapter, chapterDir, (p, total) => {
-            s.message(`[${idx + 1}/${batch.chapters.length}] Скачивается: ${chapter.title} (${p}/${total} стр.)`)
-          })
-          globalPageCounter += downloadedPages
-          s.stop(`✅ [${idx + 1}/${batch.chapters.length}] Глава "${chapter.title}" скачана.`)
-        }
-        catch (err: any) {
-          s.stop(`❌ Ошибка в главе "${chapter.title}": ${err.message}`)
-          log.warn(`Глава ${chapter.title} была пропущена из-за ошибки.`)
-        }
-      }
-
-      const comicInfoTitle = mode === 'split' ? `${finalSeriesName} - ${batch.title}` : finalSeriesName
-      writeComicInfo(mangaDir, comicInfoTitle, globalPageCounter, bookmarks)
-
-      if (isCbz) {
-        s.start(`Упаковка ${batch.title} в CBZ архив...`)
-        const cbzPath = packToCbz(mangaDir, baseMangaDir, batchTitleSafe)
-        s.stop(`📦 Архив сохранен: ${cbzPath}`)
-      }
-      else {
-        log.success(`📁 Манга сохранена в папку: ${mangaDir}`)
+      finally {
+        skipped.push(...volume.skipped)
+        volume.dispose()
       }
     }
 
-    outro(pc.green('🎉 Работа успешно завершена!'))
+    if (skipped.length) {
+      process.exitCode = 1
+      outro(pc.yellow(`Пропущено глав — ${skipped.length}. Для повтора выберите ${skipped.join(', ')}`))
+    }
+    else {
+      outro(pc.green('🎉 Работа успешно завершена!'))
+    }
   }
-  catch (error: any) {
+  catch (error) {
+    process.exitCode = 1
     s.stop('❌ Произошла ошибка')
-    cancel(error.message || String(error))
+    cancel(error instanceof Error ? error.message : String(error))
   }
   finally {
     await browser.close()

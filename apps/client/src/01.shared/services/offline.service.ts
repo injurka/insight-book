@@ -2,12 +2,13 @@ import type { Book, DictDeck, Highlight, LlmAnalysis, PageDictEntry, PagePayload
 import type { DictionaryPage, DictionaryPageOptions } from '../types/schemas/dictionary.schema'
 import type { TtsCacheMetadata } from '../types/schemas/tts.schema'
 import type { BookCacheStat, CacheStatsSummary } from './offline-eviction'
+import { ANALYSIS_CACHE_VERSION, EPUB_NLP_VERSION } from '@injurka/insight-book-contracts'
 import { isReusableLocalTtsKey, ttsBase64ToBlob, unknownTtsMetadata } from '~/01.shared/lib/tts-cache'
 import { useGlobalSettingsStore } from '../store/settings.store'
 import { hasActiveAuthSession } from './auth-session.service'
-import { purgeBook } from './offline-book'
+import { purgeBook, setCachedBookLanguage } from './offline-book'
 import { cloneForStorage, estimateValueBytes, extractTtsBookId, offlineDb } from './offline-db'
-import { collectScopeCacheStats, evictLruForScope, getTrackedScopeBytes, isQuotaError } from './offline-eviction'
+import { collectScopeCacheStats, evictLruForScope, isQuotaError } from './offline-eviction'
 import {
   buildMediaCachePath,
   buildTtsCacheHeaders,
@@ -16,6 +17,7 @@ import {
   safeCacheMatch,
   safeCachePut,
 } from './offline-media'
+import { adjustUsage, deleteTracked, getTrackedScopeBytes, putTracked } from './offline-quota'
 
 export type { BookCacheStat, CacheStatsSummary }
 
@@ -173,13 +175,18 @@ async function runWithQuotaRecovery(
   writeOp: () => Promise<unknown>,
   shouldTrim = false,
 ): Promise<boolean> {
-  try {
-    await writeOp()
+  async function write() {
+    if (await writeOp() === false)
+      return false
 
     if (shouldTrim)
       await trimScopeIfOverQuota(scope)
 
     return true
+  }
+
+  try {
+    return await write()
   }
   catch (err) {
     if (!isQuotaError(err)) {
@@ -193,9 +200,7 @@ async function runWithQuotaRecovery(
 
     if (freed > 0) {
       try {
-        await writeOp()
-
-        return true
+        return await write()
       }
       catch (retryErr) {
         if (!isQuotaError(retryErr))
@@ -309,6 +314,15 @@ async function findCachedDictionaryWord(word: string, language?: string): Promis
 export const offlineService = {
   getCacheScope,
 
+  async availableCacheBytes() {
+    const scope = getCacheScope()
+    const max = offlineHandlers.maxCacheBytes ?? DEFAULT_MAX_CACHE_BYTES
+    const device = await this.getStorageEstimate()
+    const used = scope ? await getTrackedScopeBytes(scope) : 0
+
+    return Math.max(0, Math.min(max > 0 ? max - used : Infinity, device?.quota ? device.quota - device.usage : Infinity))
+  },
+
   clearMemoryCache(): void {
     l1AnalysisCache.clear()
   },
@@ -328,14 +342,17 @@ export const offlineService = {
     if (!scope)
       return
 
+    if (payload.nlpVersion !== undefined && payload.nlpVersion !== EPUB_NLP_VERSION)
+      return false
+
     const cloned = cloneForStorage(payload)
     const sizeBytes = estimateValueBytes(cloned)
     const now = Date.now()
 
-    await runWithQuotaRecovery(
+    return runWithQuotaRecovery(
       scope,
       sizeBytes,
-      () => offlineDb.bookPages.put({
+      () => putTracked(offlineDb.bookPages, {
         scope,
         bookId,
         pageNum,
@@ -343,7 +360,7 @@ export const offlineService = {
         sizeBytes,
         updatedAt: now,
         accessedAt: now,
-      }),
+      }, cloned.nlpLanguage ? { bookId, language: cloned.nlpLanguage } : undefined),
       true,
     )
   },
@@ -354,10 +371,20 @@ export const offlineService = {
     if (!scope)
       return null
 
-    const row = await safeRead(() => offlineDb.bookPages.get([scope, bookId, pageNum]), () => offlineDb.bookPages.delete([scope, bookId, pageNum]))
+    const row = await safeRead(() => offlineDb.bookPages.get([scope, bookId, pageNum]), () => deleteTracked(offlineDb.bookPages, [scope, bookId, pageNum], scope))
 
     if (!row)
       return null
+
+    if (row.payload.nlpVersion !== undefined && row.payload.nlpVersion !== EPUB_NLP_VERSION)
+      return null
+
+    if (row.payload.nlpLanguage) {
+      const current = await offlineDb.books.get([scope, bookId])
+
+      if (current?.info.language && current.info.language !== row.payload.nlpLanguage)
+        return null
+    }
 
     void offlineDb.bookPages.update([scope, bookId, pageNum], { accessedAt: Date.now() }).catch(() => {})
 
@@ -370,17 +397,27 @@ export const offlineService = {
     if (!scope)
       return
 
+    await getTrackedScopeBytes(scope)
     await offlineDb.transaction(
       'rw',
+      offlineDb.cacheUsage,
       offlineDb.bookPages,
       offlineDb.bookPageDicts,
       async () => {
+        let delta = 0
         await offlineDb.bookPages.where({ scope, bookId }).modify((row) => {
+          delta -= row.sizeBytes
           delete row.payload.ocrBlocks
           delete row.payload.ocrVersion
           row.sizeBytes = estimateValueBytes(row.payload)
+          delta += row.sizeBytes
         })
-        await offlineDb.bookPageDicts.where({ scope, bookId }).delete()
+        const dictionaries = offlineDb.bookPageDicts.where({ scope, bookId })
+        await dictionaries.clone().each((row) => {
+          delta -= row.sizeBytes
+        })
+        await dictionaries.delete()
+        await adjustUsage(scope, delta)
       },
     )
   },
@@ -392,7 +429,7 @@ export const offlineService = {
       return
 
     const key = String(pageNum)
-    await offlineDb.mediaBlobs.delete([scope, 'image', bookId, key])
+    await deleteTracked(offlineDb.mediaBlobs, [scope, 'image', bookId, key], scope)
     const cache = await getMediaCache()
     await cache?.delete(buildMediaCachePath(
       scope,
@@ -432,7 +469,7 @@ export const offlineService = {
     await runWithQuotaRecovery(
       scope,
       blob.size,
-      () => offlineDb.mediaBlobs.put({
+      () => putTracked(offlineDb.mediaBlobs, {
         scope,
         kind: 'image',
         bookId,
@@ -472,7 +509,7 @@ export const offlineService = {
       }
     }
 
-    const row = await safeRead(() => offlineDb.mediaBlobs.get([scope, 'image', bookId, key]), () => offlineDb.mediaBlobs.delete([scope, 'image', bookId, key]))
+    const row = await safeRead(() => offlineDb.mediaBlobs.get([scope, 'image', bookId, key]), () => deleteTracked(offlineDb.mediaBlobs, [scope, 'image', bookId, key], scope))
 
     if (!row?.data)
       return null
@@ -512,7 +549,7 @@ export const offlineService = {
     await runWithQuotaRecovery(
       scope,
       blob.size,
-      () => offlineDb.mediaBlobs.put({
+      () => putTracked(offlineDb.mediaBlobs, {
         scope,
         kind: 'cover',
         bookId,
@@ -591,7 +628,7 @@ export const offlineService = {
     await runWithQuotaRecovery(
       scope,
       sizeBytes,
-      () => offlineDb.bookPageDicts.put({
+      () => putTracked(offlineDb.bookPageDicts, {
         scope,
         bookId,
         pageNum,
@@ -612,7 +649,7 @@ export const offlineService = {
       return null
 
     const targetLang = getAppLanguage()
-    const row = await safeRead(() => offlineDb.bookPageDicts.get([scope, bookId, pageNum, targetLang]), () => offlineDb.bookPageDicts.delete([scope, bookId, pageNum, targetLang]))
+    const row = await safeRead(() => offlineDb.bookPageDicts.get([scope, bookId, pageNum, targetLang]), () => deleteTracked(offlineDb.bookPageDicts, [scope, bookId, pageNum, targetLang], scope))
 
     if (!row)
       return null
@@ -627,6 +664,14 @@ export const offlineService = {
 
     if (!scope)
       return
+
+    if (info.language) {
+      const old = await offlineDb.books.get([scope, bookId])
+      const previous = old?.info.language ?? (await offlineDb.booksList.get(scope))?.books.find(book => book.id === bookId)?.language
+
+      if (previous && previous !== info.language)
+        await setCachedBookLanguage(scope, bookId, info.language)
+    }
 
     const cloned = cloneForStorage(info)
     const sizeBytes = estimateValueBytes(cloned)
@@ -658,6 +703,13 @@ export const offlineService = {
 
     if (!scope)
       return
+
+    const previous = new Map((await offlineDb.booksList.get(scope))?.books.map(book => [book.id, book.language]))
+
+    for (const book of books) {
+      if (book.language && previous.get(book.id) && previous.get(book.id) !== book.language)
+        await setCachedBookLanguage(scope, book.id, book.language)
+    }
 
     const cloned = cloneForStorage(books)
     const sizeBytes = estimateValueBytes(cloned)
@@ -772,6 +824,39 @@ export const offlineService = {
       sizeBytes,
       updatedAt: now,
     }))
+  },
+
+  async getCharacterCandidates(language: string, characters: string) {
+    const scope = getCacheScope()
+    const targetLang = getAppLanguage()
+
+    if (!scope)
+      return []
+
+    const symbols = new Set(characters)
+    const candidates = new Map<number, string>()
+    function check(card: UserDictItem) {
+      if (card.id > 0 && card.language === language && [...card.word].some(char => symbols.has(char)))
+        candidates.set(card.id, card.word)
+    }
+    await offlineDb.dictionaryWords.where('[scope+targetLang]').equals([scope, targetLang]).until(() => candidates.size >= 16).each(row => check(row.item))
+
+    if (candidates.size < 16) {
+      await offlineDb.dictionaryPages.where('[scope+targetLang]').equals([scope, targetLang]).until(() => candidates.size >= 16).each(row => row.page.items.forEach(check))
+    }
+
+    if (!candidates.size) {
+      const legacy = await offlineDb.dictionarySnapshots.get([scope, targetLang])
+
+      for (const card of legacy?.words ?? []) {
+        check(card)
+
+        if (candidates.size >= 16)
+          break
+      }
+    }
+
+    return [...candidates].slice(0, 16).map(([id, word]) => ({ id, word }))
   },
 
   async getDictionaryWord(word: string, language?: string): Promise<UserDictItem | null> {
@@ -898,11 +983,12 @@ export const offlineService = {
     const saved = await runWithQuotaRecovery(
       scope,
       sizeBytes,
-      () => offlineDb.analyses.put({
+      () => putTracked(offlineDb.analyses, {
         scope,
         srcLang: normalizedSrc,
         targetLang,
         normalizedText,
+        version: ANALYSIS_CACHE_VERSION,
         analysis: cloned,
         sizeBytes,
         updatedAt: now,
@@ -918,6 +1004,51 @@ export const offlineService = {
         targetLang,
         normalizedText,
       ), cloned)
+    }
+
+    return saved
+  },
+
+  async saveAnalyses(items: { sentence: string, analysis: LlmAnalysis }[], language: string, targetLang: string) {
+    const scope = getCacheScope()
+
+    if (!scope)
+      return false
+
+    const srcLang = language.trim().toLowerCase()
+    const now = Date.now()
+    const unique = new Map(items.map(item => [item.sentence.trim().toLowerCase(), item.analysis]))
+    const rows = [...unique].map(([normalizedText, value]) => {
+      const analysis = cloneForStorage(value)
+
+      return {
+        scope,
+        srcLang,
+        targetLang,
+        normalizedText,
+        version: ANALYSIS_CACHE_VERSION,
+        analysis,
+        sizeBytes: estimateValueBytes(analysis),
+        accessedAt: now,
+        updatedAt: now,
+      }
+    })
+    const saved = await runWithQuotaRecovery(
+      scope,
+      rows.reduce((sum, row) => sum + row.sizeBytes, 0),
+      () => putTracked(offlineDb.analyses, rows),
+      true,
+    )
+
+    if (saved) {
+      for (const row of rows) {
+        setL1Analysis(buildL1AnalysisKey(
+          scope,
+          srcLang,
+          targetLang,
+          row.normalizedText,
+        ), row.analysis)
+      }
     }
 
     return saved
@@ -947,7 +1078,7 @@ export const offlineService = {
     if (l1Hit)
       return l1Hit
 
-    const row = await safeRead(() => offlineDb.analyses.get([scope, normalizedSrc, targetLang, normalizedText]), () => offlineDb.analyses.delete([scope, normalizedSrc, targetLang, normalizedText]))
+    const row = await safeRead(() => offlineDb.analyses.get([scope, normalizedSrc, targetLang, normalizedText]), () => deleteTracked(offlineDb.analyses, [scope, normalizedSrc, targetLang, normalizedText], scope))
 
     if (!row)
       return null
@@ -958,7 +1089,7 @@ export const offlineService = {
     return row.analysis
   },
 
-  async getAnalyses(texts: string[], srcLang?: string): Promise<Map<string, LlmAnalysis>> {
+  async getAnalyses(texts: string[], srcLang?: string, persistedOnly = false): Promise<Map<string, LlmAnalysis>> {
     const result = new Map<string, LlmAnalysis>()
     const scope = texts.length > 0 ? getCacheScope() : null
 
@@ -968,13 +1099,15 @@ export const offlineService = {
     const targetLang = getAppLanguage()
     const normalizedSrc = (srcLang || 'any').toLowerCase().trim()
     const textsByNorm = groupTextsByNormalized(texts)
-    const missingNorms = resolveL1AnalysisHits(
-      textsByNorm,
-      scope,
-      normalizedSrc,
-      targetLang,
-      result,
-    )
+    const missingNorms = persistedOnly
+      ? [...textsByNorm.keys()]
+      : resolveL1AnalysisHits(
+          textsByNorm,
+          scope,
+          normalizedSrc,
+          targetLang,
+          result,
+        )
 
     if (missingNorms.length === 0)
       return result
@@ -994,7 +1127,7 @@ export const offlineService = {
     const accessedUpdates: Array<{ key: [string, string, string, string], changes: { accessedAt: number } }> = []
 
     rows.forEach((row, index) => {
-      if (!row)
+      if (!row || (persistedOnly && row.version !== ANALYSIS_CACHE_VERSION))
         return
 
       const normalizedText = missingNorms[index]
@@ -1040,7 +1173,7 @@ export const offlineService = {
     return runWithQuotaRecovery(
       scope,
       blob.size,
-      () => offlineDb.mediaBlobs.put({
+      () => putTracked(offlineDb.mediaBlobs, {
         scope,
         kind: 'tts',
         bookId,

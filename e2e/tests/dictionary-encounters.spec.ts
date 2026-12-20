@@ -1,5 +1,7 @@
-import { expect, openAsAdmin, test } from '../fixtures'
+import { cleanupEnglishWords, expect, openAsAdmin, test } from '../fixtures'
 import { E2E_SERVER_URL, uploadBookViaApi } from './reader-ai.helpers'
+
+cleanupEnglishWords('quixotic', 'surprised')
 
 test('reader saves a word and adds a book encounter to an existing card', async ({ page, request }) => {
   const { book, token } = await uploadBookViaApi(request, 'Encounter journal')

@@ -51,9 +51,7 @@ vi.mock('~/01.shared/services/api.service', () => ({
   api: { books: apiMocks },
 }))
 
-vi.mock('~/01.shared/services/offline.service', () => ({
-  offlineService: offlineMocks,
-}))
+vi.mock('~/01.shared/services/offline.service', () => ({ getCacheScope: () => null, offlineService: offlineMocks }))
 
 const rawBook = {
   id: 10,

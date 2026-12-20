@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CsvField } from '../../lib/csv-import'
 import type { CatalogDeck, CatalogWord, SelectOption } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
@@ -6,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { formatDifficultyLabel } from '~/01.shared/constants/difficulties'
+import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
@@ -14,6 +16,8 @@ import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitViewSwitcher } from '~/02.kit/molecules/kit-view-switcher/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
+import { useDictFilterOptions } from '../../composables/use-dict-filter-options'
+import { csvRequest, fields, parseCsv } from '../../lib/csv-import'
 import { useDictionaryStore } from '../../store/dictionary.store'
 
 const visible = defineModel<boolean>('visible', { required: true })
@@ -25,11 +29,15 @@ const { t } = useI18n()
 // -- Import Block --
 const fileInputRef = useTemplateRef<HTMLInputElement>('fileInputRef')
 const contentRef = useTemplateRef<HTMLElement>('contentRef')
+const settings = useGlobalSettingsStore()
+const { newDeckLangOptions } = useDictFilterOptions()
 
 const activeTab = ref<'import' | 'catalog'>('catalog')
 const selectedFile = ref<File | null>(null)
-const previewRows = ref<string[][]>([])
-const mapping = ref({ word: 0, translation: 1, transcription: 2, tags: 3 })
+const sourceLanguage = ref(settings.appLanguage === 'en' ? 'zh' : 'en')
+const csvRows = ref<string[][]>([])
+const skipHeader = ref(false)
+const columns = ref<CsvField[]>([])
 const importDeckId = ref('none')
 const importNewDeckName = ref('')
 const importAutoFill = ref(false)
@@ -42,6 +50,9 @@ const previewDeck = ref<CatalogDeck | null>(null)
 const previewWords = ref<CatalogWord[]>([])
 const isPreviewLoading = ref(false)
 
+const sourceOptions = computed(() => newDeckLangOptions.value.filter(option => option.value !== settings.appLanguage))
+const importRows = computed(() => csvRows.value.slice(skipHeader.value ? 1 : 0))
+const previewRows = computed(() => importRows.value.slice(0, 3))
 const tabItems = computed(() => [
   { id: 'catalog', label: t('dictionary.discover.marketplace_tab') },
   { id: 'import', label: t('dictionary.discover.import_tab') },
@@ -50,17 +61,29 @@ const isCloning = computed(() => cloningDeckId.value !== null)
 const isBusy = computed(() => isCloning.value || isImporting.value)
 const deckOptions = computed(() => {
   const opts: SelectOption[] = [{ label: t('dictionary.discover.no_deck'), value: 'none' }]
-  store.decks.forEach((d) => {
+  store.decks.filter(d => d.language === sourceLanguage.value).forEach((d) => {
     opts.push({ label: d.name, value: d.id })
   })
 
   return opts
 })
 
+watch(sourceLanguage, () => {
+  importDeckId.value = 'none'
+})
 watch([activeTab, previewDeck], () => {
   contentRef.value?.parentElement?.scrollTo({ top: 0 })
 }, { flush: 'post' })
 
+function setColumn(index: number, event: Event) {
+  const field = (event.target as HTMLSelectElement).value as CsvField
+  const previous = columns.value.indexOf(field)
+
+  if (field && previous >= 0)
+    columns.value[previous] = columns.value[index]
+
+  columns.value[index] = field
+}
 function triggerFileUpload() {
   if (isBusy.value)
     return
@@ -70,14 +93,23 @@ function triggerFileUpload() {
 async function onFileSelected(e: Event) {
   const target = e.target as HTMLInputElement
 
-  if (target.files && target.files.length > 0) {
-    selectedFile.value = target.files[0]
-    target.value = ''
+  const file = target.files?.[0]
 
-    // Read preview
-    const text = await selectedFile.value.text()
-    const lines = text.split('\n').filter(l => l.trim().length > 0).slice(0, 3)
-    previewRows.value = lines.map(l => l.split('\t').length > 1 ? l.split('\t') : l.split(','))
+  if (!file)
+    return
+
+  target.value = ''
+
+  try {
+    const rows = parseCsv(await file.text())
+    csvRows.value = rows
+    skipHeader.value = rows[0].some(cell => /^(?:word|слово|单词)$/i.test(cell))
+    const count = rows.reduce((max, row) => Math.max(max, row.length), 0)
+    columns.value = Array.from({ length: count }, (_, i) => fields[i] ?? '')
+    selectedFile.value = file
+  }
+  catch (err) {
+    toast.error(t('dictionary.discover.import_failed', { error: (err as Error).message }))
   }
 }
 async function doImport() {
@@ -87,17 +119,16 @@ async function doImport() {
   isImporting.value = true
 
   try {
-    const text = await selectedFile.value.text()
-    const allLines = text.split('\n').filter(l => l.trim().length > 0)
-    const rows = allLines.map(l => l.split('\t').length > 1 ? l.split('\t') : l.split(','))
-
-    await repos.dictionary.importCsv({
-      rows,
-      mapping: mapping.value,
-      deckId: importDeckId.value === 'none' ? null : Number(importDeckId.value),
-      newDeckName: importNewDeckName.value,
+    const newDeckName = importNewDeckName.value.trim() || undefined
+    const request = csvRequest(importRows.value, columns.value, {
+      language: sourceLanguage.value,
+      deckId: newDeckName || importDeckId.value === 'none' ? undefined : Number(importDeckId.value),
+      newDeckName,
       autoFill: importAutoFill.value,
     })
+    await repos.dictionary.importCsv(request)
+    selectedFile.value = null
+    csvRows.value = []
 
     await store.fetchDictionary()
     await store.fetchDecks()
@@ -109,8 +140,6 @@ async function doImport() {
   }
   finally {
     isImporting.value = false
-    selectedFile.value = null
-    previewRows.value = []
   }
 }
 async function loadCatalog() {
@@ -213,7 +242,7 @@ onMounted(() => {
           <input
             ref="fileInputRef"
             type="file"
-            accept=".csv,.txt"
+            accept=".csv,.tsv,.txt"
             hidden
             :disabled="isBusy"
             @change="onFileSelected"
@@ -228,7 +257,7 @@ onMounted(() => {
               variant="text"
               color="error"
               :disabled="isBusy"
-              @click="selectedFile = null; previewRows = []"
+              @click="selectedFile = null; csvRows = []"
             >
               {{ t('dictionary.discover.change') }}
             </KitBtn>
@@ -237,27 +266,25 @@ onMounted(() => {
           <h4>{{ t('dictionary.discover.data_mapping') }}</h4>
           <p>{{ t('dictionary.discover.data_mapping_desc') }}</p>
 
+          <KitCheckbox v-model="skipHeader" :label="t('dictionary.discover.header')" :disabled="isBusy" />
           <div class="preview-table">
             <table>
               <thead>
                 <tr>
-                  <th v-for="(_, i) in previewRows[0] || []" :key="i">
-                    <select v-if="i === mapping.word" v-model="mapping.word" :disabled="isBusy">
-                      <option :value="i">
-                        {{ t('dictionary.discover.col_word') }}
+                  <th v-for="(field, i) in columns" :key="i">
+                    <select
+                      :aria-label="t('dictionary.discover.col_num', { num: i + 1 })"
+                      :value="field"
+                      :disabled="isBusy"
+                      @change="setColumn(i, $event)"
+                    >
+                      <option value="">
+                        —
+                      </option>
+                      <option v-for="name in fields" :key="name" :value="name">
+                        {{ name === 'tags' ? t('dictionary.tags') : t(`dictionary.discover.col_${name}`) }}
                       </option>
                     </select>
-                    <select v-if="i === mapping.translation" v-model="mapping.translation" :disabled="isBusy">
-                      <option :value="i">
-                        {{ t('dictionary.discover.col_translation') }}
-                      </option>
-                    </select>
-                    <select v-if="i === mapping.transcription" v-model="mapping.transcription" :disabled="isBusy">
-                      <option :value="i">
-                        {{ t('dictionary.discover.col_transcription') }}
-                      </option>
-                    </select>
-                    <span v-if="i !== mapping.word && i !== mapping.translation && i !== mapping.transcription">{{ t('dictionary.discover.col_num', { num: i }) }}</span>
                   </th>
                 </tr>
               </thead>
@@ -271,6 +298,8 @@ onMounted(() => {
             </table>
           </div>
 
+          <h4>{{ t('dictionary.discover.source_language') }}</h4>
+          <KitSelect v-model="sourceLanguage" :options="sourceOptions" :disabled="isBusy" />
           <h4>{{ t('dictionary.discover.target_deck') }}</h4>
           <div class="form-row">
             <KitSelect
@@ -295,7 +324,7 @@ onMounted(() => {
           <KitBtn
             color="primary"
             class="submit-btn"
-            :disabled="isBusy"
+            :disabled="isBusy || !importRows.length || !columns.includes('word') || sourceLanguage === settings.appLanguage"
             :loading="isImporting"
             @click="doImport"
           >

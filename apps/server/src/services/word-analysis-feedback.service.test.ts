@@ -18,6 +18,7 @@ beforeAll(async () => {
     CREATE TABLE users (id INTEGER PRIMARY KEY);
     INSERT INTO users VALUES (1), (2);
     CREATE TABLE llm_cache (
+      hasTranslation INTEGER,
       sentenceHash TEXT PRIMARY KEY, language TEXT NOT NULL, sentence TEXT NOT NULL,
       analysis BLOB NOT NULL, targetLanguage TEXT NOT NULL, createdAt TEXT NOT NULL DEFAULT (datetime('now'))
     );

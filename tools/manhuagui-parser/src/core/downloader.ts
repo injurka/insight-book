@@ -5,6 +5,7 @@ export async function downloadImageNode(url: string, savePathWithoutExt: string,
   for (let i = 0; i < retries; i++) {
     try {
       const response = await fetch(url, {
+        signal: AbortSignal.timeout(30000),
         headers: {
           'Referer': referer,
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
@@ -22,6 +23,8 @@ export async function downloadImageNode(url: string, savePathWithoutExt: string,
       // Проверяем реальный формат изображения с помощью sharp
       const metadata = await sharp(buffer).metadata()
       const format = metadata.format?.toLowerCase()
+      if (!format || format === 'pdf' || !metadata.width || !metadata.height || metadata.width < 2 || metadata.height < 2)
+        throw new Error('Неверный формат или размер изображения')
 
       let finalBuffer: Buffer<ArrayBufferLike> = buffer
       let ext = format === 'png' ? '.png' : '.jpg'

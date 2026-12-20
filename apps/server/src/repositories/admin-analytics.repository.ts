@@ -74,8 +74,15 @@ export interface RawUserQuizAgg {
 }
 
 export class AdminAnalyticsRepository {
-  async getAllUsersBase(): Promise<RawUserBaseRow[]> {
-    return db
+  async countUsers() {
+    return db.$count(schema.users)
+  }
+
+  async getAllUsersBase(page?: { limit: number, offset: number, sortBy: 'createdAt' | 'usedTokens', sortDir: 'asc' | 'desc' }): Promise<RawUserBaseRow[]> {
+    const created = sql`julianday(${schema.users.createdAt})`
+    const order = page?.sortDir === 'asc' ? asc : desc
+    const primary = page?.sortBy === 'usedTokens' ? schema.users.usedTokens : created
+    const query = db
       .select({
         id: schema.users.id,
         username: schema.users.username,
@@ -90,10 +97,12 @@ export class AdminAnalyticsRepository {
         avatarUrl: schema.users.avatarUrl,
       })
       .from(schema.users)
-      .orderBy(desc(schema.users.createdAt))
+      .orderBy(order(primary), desc(created), asc(schema.users.id))
+
+    return page ? query.limit(page.limit).offset(page.offset) : query
   }
 
-  async getAllDailyActivity(): Promise<RawDailyActivityRow[]> {
+  async getAllDailyActivity(userIds?: number[]): Promise<RawDailyActivityRow[]> {
     return db
       .select({
         userId: schema.dailyActivity.userId,
@@ -106,19 +115,21 @@ export class AdminAnalyticsRepository {
         srsSeconds: schema.dailyActivity.srsSeconds,
       })
       .from(schema.dailyActivity)
+      .where(userIds ? inArray(schema.dailyActivity.userId, userIds) : undefined)
   }
 
-  async getBooksAggByUser(): Promise<RawUserBooksAgg[]> {
+  async getBooksAggByUser(userIds?: number[]): Promise<RawUserBooksAgg[]> {
     return db
       .select({
         userId: schema.books.userId,
         booksCount: sql<number>`count(*)`.mapWith(Number),
       })
       .from(schema.books)
+      .where(userIds ? inArray(schema.books.userId, userIds) : undefined)
       .groupBy(schema.books.userId)
   }
 
-  async getReadingProgressAggByUser(): Promise<RawUserProgressAgg[]> {
+  async getReadingProgressAggByUser(userIds?: number[]): Promise<RawUserProgressAgg[]> {
     return db
       .select({
         userId: schema.readingProgress.userId,
@@ -127,10 +138,11 @@ export class AdminAnalyticsRepository {
         lastUpdatedAt: sql<string | null>`MAX(${schema.readingProgress.updatedAt})`,
       })
       .from(schema.readingProgress)
+      .where(userIds ? inArray(schema.readingProgress.userId, userIds) : undefined)
       .groupBy(schema.readingProgress.userId)
   }
 
-  async getDictionaryAggByUser(): Promise<RawUserDictionaryAgg[]> {
+  async getDictionaryAggByUser(userIds?: number[]): Promise<RawUserDictionaryAgg[]> {
     return db
       .select({
         userId: schema.userDictionary.userId,
@@ -140,23 +152,26 @@ export class AdminAnalyticsRepository {
         lastUpdatedAt: sql<string | null>`MAX(${schema.userDictionary.updatedAt})`,
       })
       .from(schema.userDictionary)
+      .where(userIds ? inArray(schema.userDictionary.userId, userIds) : undefined)
       .groupBy(schema.userDictionary.userId)
   }
 
-  async getAllTokenUsage(): Promise<RawTokenUsageRow[]> {
-    return db
-      .select({
-        userId: schema.tokenUsage.userId,
-        date: schema.tokenUsage.date,
-        action: schema.tokenUsage.action,
-        model: schema.tokenUsage.model,
-        inputTokens: schema.tokenUsage.inputTokens,
-        outputTokens: schema.tokenUsage.outputTokens,
-      })
-      .from(schema.tokenUsage)
+  async getAllTokenUsage(userIds?: number[]): Promise<RawTokenUsageRow[]> {
+    // The overview only needs daily model totals. Per-action detail is
+    // queried separately for the selected user.
+    const usage = schema.tokenUsage
+
+    return db.select({
+      userId: usage.userId,
+      date: usage.date,
+      action: sql<string>`'all'`,
+      model: usage.model,
+      inputTokens: sql<number>`sum(${usage.inputTokens})`.mapWith(Number),
+      outputTokens: sql<number>`sum(${usage.outputTokens})`.mapWith(Number),
+    }).from(usage).where(userIds ? inArray(usage.userId, userIds) : undefined).groupBy(usage.userId, usage.date, usage.model)
   }
 
-  async getHighlightsAggByUser(): Promise<RawUserHighlightAgg[]> {
+  async getHighlightsAggByUser(userIds?: number[]): Promise<RawUserHighlightAgg[]> {
     return db
       .select({
         userId: schema.highlights.userId,
@@ -164,10 +179,11 @@ export class AdminAnalyticsRepository {
         lastCreatedAt: sql<string | null>`MAX(${schema.highlights.createdAt})`,
       })
       .from(schema.highlights)
+      .where(userIds ? inArray(schema.highlights.userId, userIds) : undefined)
       .groupBy(schema.highlights.userId)
   }
 
-  async getQuizAggByUser(): Promise<RawUserQuizAgg[]> {
+  async getQuizAggByUser(userIds?: number[]): Promise<RawUserQuizAgg[]> {
     return db
       .select({
         userId: schema.userQuizProgress.userId,
@@ -175,27 +191,29 @@ export class AdminAnalyticsRepository {
         lastUpdatedAt: sql<string | null>`MAX(${schema.userQuizProgress.updatedAt})`,
       })
       .from(schema.userQuizProgress)
+      .where(userIds ? inArray(schema.userQuizProgress.userId, userIds) : undefined)
       .groupBy(schema.userQuizProgress.userId)
   }
 
-  async getPluginsAggByUser(): Promise<RawUserCountAgg[]> {
+  async getPluginsAggByUser(userIds?: number[]): Promise<RawUserCountAgg[]> {
     return db
       .select({
         userId: schema.userPlugins.userId,
         count: sql<number>`count(*)`.mapWith(Number),
       })
       .from(schema.userPlugins)
-      .where(eq(schema.userPlugins.isEnabled, true))
+      .where(and(eq(schema.userPlugins.isEnabled, true), userIds ? inArray(schema.userPlugins.userId, userIds) : undefined))
       .groupBy(schema.userPlugins.userId)
   }
 
-  async getPushAggByUser(): Promise<RawUserCountAgg[]> {
+  async getPushAggByUser(userIds?: number[]): Promise<RawUserCountAgg[]> {
     return db
       .select({
         userId: schema.webPushSubscriptions.userId,
         count: sql<number>`count(*)`.mapWith(Number),
       })
       .from(schema.webPushSubscriptions)
+      .where(userIds ? inArray(schema.webPushSubscriptions.userId, userIds) : undefined)
       .groupBy(schema.webPushSubscriptions.userId)
   }
 

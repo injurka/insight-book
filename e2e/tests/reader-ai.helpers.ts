@@ -1,5 +1,6 @@
 import type { APIRequestContext } from '@playwright/test'
 import { deflateRawSync } from 'node:zlib'
+import { getAdminToken } from '../fixtures'
 
 /**
  * Минимальный ZIP-архив (deflate) без внешних зависимостей —
@@ -162,12 +163,7 @@ export async function uploadBookViaApi(
   request: APIRequestContext,
   title: string,
 ): Promise<{ book: UploadedBook, token: string }> {
-  const loginRes = await request.post(`${E2E_SERVER_URL}/api/auth/login`, {
-    data: { login: 'admin', password: 'admin' },
-  })
-  if (!loginRes.ok())
-    throw new Error(`E2E login failed: ${loginRes.status()} ${await loginRes.text()}`)
-  const { token } = await loginRes.json()
+  const token = await getAdminToken(request)
 
   const epub = buildMinimalEpub(title)
   const uploadRes = await request.post(`${E2E_SERVER_URL}/api/books/upload`, {

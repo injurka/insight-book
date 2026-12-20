@@ -1,4 +1,6 @@
 export interface DictionaryPageOptions {
+  beforeId?: number
+  beforeUpdatedAt?: string
   offset: number
   limit: number
   search?: string

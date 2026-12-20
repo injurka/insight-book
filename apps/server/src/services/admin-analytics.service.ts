@@ -153,8 +153,69 @@ export class AdminAnalyticsService {
   private cachedDataset: { data: AnalyticsRawDataset, loadedAt: number } | null = null
   private inFlightDataset: Promise<AnalyticsRawDataset> | null = null
 
+  private readonly summaries = new WeakMap<AnalyticsRawDataset, {
+    day: string
+    rows: ReturnType<typeof buildUserEngagements>
+    sorted?: { key: string, rows: ReturnType<typeof buildUserEngagements> }
+  }>()
+
+  private getSummary(dataset: AnalyticsRawDataset) {
+    const day = toUtcDateStr(new Date())!
+    let summary = this.summaries.get(dataset)
+
+    if (!summary || summary.day !== day) {
+      summary = { day, rows: buildUserEngagements(dataset, day) }
+      this.summaries.set(dataset, summary)
+    }
+
+    return summary
+  }
+
   invalidateCache(): void {
     this.cachedDataset = null
+    this.inFlightDataset = null
+  }
+
+  private async fetchDataset(pageUsers?: RawUserBaseRow[]): Promise<AnalyticsRawDataset> {
+    const ids = pageUsers?.map(user => user.id)
+    const [
+      users,
+      dailyActivity,
+      books,
+      progress,
+      dictionary,
+      tokenUsage,
+      highlights,
+      quizzes,
+      plugins,
+      push,
+    ] = await Promise.all([
+      pageUsers ?? adminAnalyticsRepository.getAllUsersBase(),
+      adminAnalyticsRepository.getAllDailyActivity(ids),
+      adminAnalyticsRepository.getBooksAggByUser(ids),
+      adminAnalyticsRepository.getReadingProgressAggByUser(ids),
+      adminAnalyticsRepository.getDictionaryAggByUser(ids),
+      adminAnalyticsRepository.getAllTokenUsage(ids),
+      adminAnalyticsRepository.getHighlightsAggByUser(ids),
+      adminAnalyticsRepository.getQuizAggByUser(ids),
+      adminAnalyticsRepository.getPluginsAggByUser(ids),
+      adminAnalyticsRepository.getPushAggByUser(ids),
+    ])
+
+    const data: AnalyticsRawDataset = {
+      users,
+      dailyActivity,
+      books,
+      progress,
+      dictionary,
+      tokenUsage,
+      highlights,
+      quizzes,
+      plugins,
+      push,
+    }
+
+    return data
   }
 
   private async loadDataset(): Promise<AnalyticsRawDataset> {
@@ -168,61 +229,27 @@ export class AdminAnalyticsService {
       return this.inFlightDataset
     }
 
-    this.inFlightDataset = (async () => {
-      const [
-        users,
-        dailyActivity,
-        books,
-        progress,
-        dictionary,
-        tokenUsage,
-        highlights,
-        quizzes,
-        plugins,
-        push,
-      ] = await Promise.all([
-        adminAnalyticsRepository.getAllUsersBase(),
-        adminAnalyticsRepository.getAllDailyActivity(),
-        adminAnalyticsRepository.getBooksAggByUser(),
-        adminAnalyticsRepository.getReadingProgressAggByUser(),
-        adminAnalyticsRepository.getDictionaryAggByUser(),
-        adminAnalyticsRepository.getAllTokenUsage(),
-        adminAnalyticsRepository.getHighlightsAggByUser(),
-        adminAnalyticsRepository.getQuizAggByUser(),
-        adminAnalyticsRepository.getPluginsAggByUser(),
-        adminAnalyticsRepository.getPushAggByUser(),
-      ])
-
-      const data: AnalyticsRawDataset = {
-        users,
-        dailyActivity,
-        books,
-        progress,
-        dictionary,
-        tokenUsage,
-        highlights,
-        quizzes,
-        plugins,
-        push,
-      }
-
-      this.cachedDataset = { data, loadedAt: Date.now() }
-
-      return data
-    })()
+    const loading = this.fetchDataset()
+    this.inFlightDataset = loading
 
     try {
-      return await this.inFlightDataset
+      const data = await loading
+
+      if (this.inFlightDataset === loading)
+        this.cachedDataset = { data, loadedAt: Date.now() }
+
+      return data
     }
     finally {
-      this.inFlightDataset = null
+      if (this.inFlightDataset === loading)
+        this.inFlightDataset = null
     }
   }
 
   async getAiReport(userId: number, days: number) {
     await adminService.assertAdmin(userId)
     const dataset = await this.loadDataset()
-    const activity = buildUserEngagements(dataset, toUtcDateStr(new Date())!).map(r => r.activeDates)
+    const activity = this.getSummary(dataset).rows.map(r => r.activeDates)
 
     return aiReport([7, 30, 90].includes(days) ? days : 30, activity)
   }
@@ -235,7 +262,29 @@ export class AdminAnalyticsService {
     const dataset = await this.loadDataset()
     const pricing = getAiConfig().pricing
 
-    return computeAnalyticsOverview(dataset, periodDays, pricing)
+    const summary = this.getSummary(dataset)
+
+    return computeAnalyticsOverview(
+      dataset,
+      periodDays,
+      pricing,
+      summary.day,
+      summary.rows,
+    )
+  }
+
+  private formatPage(rows: ReturnType<typeof buildUserEngagements>) {
+    return rows.map((item): RawUserBaseRow & UserAnalyticsSummaryFields => ({
+      ...item.user,
+      lastActiveAt: item.lastActiveAt,
+      segment: item.segment,
+      totalActiveSeconds: item.totalActiveSeconds,
+      totalReadingSeconds: item.totalReadingSeconds,
+      booksCount: item.booksCount,
+      wordsCount: item.wordsCount,
+      pagesRead: item.pagesRead,
+      activeDays: item.activeDates.size,
+    }))
   }
 
   async listUsersWithAnalytics(adminUserId: number, opts: {
@@ -255,71 +304,80 @@ export class AdminAnalyticsService {
     const sortBy: AdminUserSortBy = opts.sortBy ?? 'createdAt'
     const sortDir: SortDirection = opts.sortDir ?? 'desc'
 
-    const todayDateStr = toUtcDateStr(new Date())!
-    const dataset = await this.loadDataset()
-    const engagements = buildUserEngagements(dataset, todayDateStr)
+    // A cold list ordered by a database field does not need every user's history.
+    // If an overview is already cached, reuse that same version and its summaries.
+    const warm = this.inFlightDataset || (this.cachedDataset && Date.now() - this.cachedDataset.loadedAt < DATASET_CACHE_TTL_MS)
 
-    const filtered = engagements.filter((item) => {
-      if (segmentFilter && item.segment !== segmentFilter)
-        return false
+    if (!warm && !search && !segmentFilter && (sortBy === 'createdAt' || sortBy === 'usedTokens')) {
+      const [users, total] = await Promise.all([
+        adminAnalyticsRepository.getAllUsersBase({ limit, offset: (page - 1) * limit, sortBy, sortDir }),
+        adminAnalyticsRepository.countUsers(),
+      ])
+      const data = users.length ? this.formatPage(this.getSummary(await this.fetchDataset(users)).rows) : []
 
-      if (search) {
-        const usernameMatch = item.user.username.toLowerCase().includes(search)
-        const emailMatch = (item.user.email ?? '').toLowerCase().includes(search)
+      return { data, total, page, limit }
+    }
 
-        if (!usernameMatch && !emailMatch)
+    const summary = this.getSummary(await this.loadDataset())
+    const key = JSON.stringify([search, segmentFilter, sortBy, sortDir])
+
+    if (summary.sorted?.key !== key) {
+      const engagements = summary.rows
+      const filtered = engagements.filter((item) => {
+        if (segmentFilter && item.segment !== segmentFilter)
           return false
-      }
 
-      return true
-    })
+        if (search) {
+          const usernameMatch = item.user.username.toLowerCase().includes(search)
+          const emailMatch = (item.user.email ?? '').toLowerCase().includes(search)
 
-    const directionMultiplier = sortDir === 'asc' ? 1 : -1
-
-    filtered.sort((a, b) => {
-      let diff = 0
-
-      switch (sortBy) {
-        case 'lastActiveAt': {
-          const msA = normalizeTimestamp(a.lastActiveAt)?.ms ?? 0
-          const msB = normalizeTimestamp(b.lastActiveAt)?.ms ?? 0
-          diff = msA - msB
-          break
+          if (!usernameMatch && !emailMatch)
+            return false
         }
-        case 'activeSeconds':
-          diff = a.totalActiveSeconds - b.totalActiveSeconds
-          break
-        case 'pagesRead':
-          diff = a.pagesRead - b.pagesRead
-          break
-        case 'usedTokens':
-          diff = a.user.usedTokens - b.user.usedTokens
-          break
-        case 'createdAt':
-        default: {
-          const msA = normalizeTimestamp(a.user.createdAt)?.ms ?? 0
-          const msB = normalizeTimestamp(b.user.createdAt)?.ms ?? 0
-          diff = msA - msB
-          break
+
+        return true
+      })
+
+      const directionMultiplier = sortDir === 'asc' ? 1 : -1
+
+      filtered.sort((a, b) => {
+        let diff = 0
+
+        switch (sortBy) {
+          case 'lastActiveAt': {
+            const msA = normalizeTimestamp(a.lastActiveAt)?.ms ?? 0
+            const msB = normalizeTimestamp(b.lastActiveAt)?.ms ?? 0
+            diff = msA - msB
+            break
+          }
+          case 'activeSeconds':
+            diff = a.totalActiveSeconds - b.totalActiveSeconds
+            break
+          case 'pagesRead':
+            diff = a.pagesRead - b.pagesRead
+            break
+          case 'usedTokens':
+            diff = a.user.usedTokens - b.user.usedTokens
+            break
+          case 'createdAt':
+          default: {
+            const msA = normalizeTimestamp(a.user.createdAt)?.ms ?? 0
+            const msB = normalizeTimestamp(b.user.createdAt)?.ms ?? 0
+            diff = msA - msB
+            break
+          }
         }
-      }
 
-      return diff * directionMultiplier
-    })
+        return diff * directionMultiplier
+      })
 
+      summary.sorted = { key, rows: filtered }
+    }
+
+    const filtered = summary.sorted.rows
     const total = filtered.length
     const offset = (page - 1) * limit
-    const pageRows = filtered.slice(offset, offset + limit).map((item): RawUserBaseRow & UserAnalyticsSummaryFields => ({
-      ...item.user,
-      lastActiveAt: item.lastActiveAt,
-      segment: item.segment,
-      totalActiveSeconds: item.totalActiveSeconds,
-      totalReadingSeconds: item.totalReadingSeconds,
-      booksCount: item.booksCount,
-      wordsCount: item.wordsCount,
-      pagesRead: item.pagesRead,
-      activeDays: item.activeDates.size,
-    }))
+    const pageRows = this.formatPage(filtered.slice(offset, offset + limit))
 
     return {
       data: pageRows,

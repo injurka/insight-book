@@ -9,7 +9,6 @@ import sys
 import tempfile
 import base64
 import binascii
-import random
 import session
 from html.parser import HTMLParser
 from html import escape
@@ -212,20 +211,18 @@ def queue(settings):
 
 def metadata(settings):
     decks = api(settings, "dictionary/decks", query={"targetLang": settings["targetLang"]})
-    words = api(settings, "dictionary/", query={"targetLang": settings["targetLang"]})
-    if not isinstance(decks, list) or not isinstance(words, list):
+    data = api(settings, "dictionary/metadata", query={"targetLang": settings["targetLang"]})
+    if not isinstance(decks, list) or not isinstance(data, dict):
         raise ValueError("Некорректный ответ словаря.")
-    pool = [w for w in words if w.get("translation")]
-    random.shuffle(pool)
+    pool = data["pool"]
     groups = {}
-    for word in words:
-        if not word.get("difficulty"):
-            continue
-        for deck in ["all"] + [str(d) for d in word.get("deckIds", []) or ["none"]]:
-            groups.setdefault(deck, {}).setdefault(word["language"], set()).add(word["difficulty"])
+    for group in data["groups"]:
+        deck_id = group.get("deckId")
+        for deck in ["all", "none" if deck_id is None else str(deck_id)]:
+            groups.setdefault(deck, {}).setdefault(group["language"], set()).add(group["difficulty"])
     levels = {deck: {lang: sorted(values) for lang, values in languages.items()} for deck, languages in groups.items()}
     return {"decks": [{key: deck.get(key) for key in ("id", "name", "language")} for deck in decks],
-            "languages": sorted({w["language"] for w in words}),
+            "languages": data["languages"],
             "levels": levels,
             "pool": [{key: w.get(key) for key in ("id", "word", "translation", "language")} for w in pool[:300]]}
 

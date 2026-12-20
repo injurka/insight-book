@@ -1,11 +1,9 @@
 import type { ModelMessage } from '../types'
-import type { TokenUsage } from '../utils/llm-api'
 import { WordAnalysisFeedbackReasonSchema } from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
 import { ERROR_CODES } from '../constants/error-codes'
 import { adminService } from '../services/admin.service'
 import { checkTokenLimit } from '../services/limits.service'
-import { trackConfiguredUsage } from '../services/token.service'
 import { userEventService } from '../services/user-event.service'
 import { wordAnalysisFeedbackService } from '../services/word-analysis-feedback.service'
 import { analyzeSentence, regenerateWordAnalysis } from '../services/word-analysis.service'
@@ -73,18 +71,7 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
             AbortSignal.timeout(90000),
             config,
             raw => parseLlmJson<unknown>(raw),
-            (tokenUsage: TokenUsage, rawText: string, messagesUsed: ModelMessage[]) => {
-              trackConfiguredUsage(
-                config,
-                userId,
-                action,
-                model,
-                tokenUsage.promptTokens,
-                tokenUsage.completionTokens,
-                JSON.stringify(messagesUsed, null, 2),
-                rawText,
-              )
-            },
+            { userId, action },
           )
 
           return {
@@ -101,17 +88,7 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
           AbortSignal.timeout(90000),
           config,
           false,
-        )
-
-        trackConfiguredUsage(
-          config,
-          userId,
-          action,
-          model,
-          usage.promptTokens,
-          usage.completionTokens,
-          JSON.stringify(messages, null, 2),
-          text,
+          { userId, action },
         )
 
         return {

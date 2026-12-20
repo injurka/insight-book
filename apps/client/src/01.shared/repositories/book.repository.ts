@@ -9,8 +9,8 @@ import { getAuthContext } from '~/01.shared/lib/auth-context'
 import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
 import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
 import { api } from '~/01.shared/services/api.service'
-import { markRemoval, pendingRemovals } from '~/01.shared/services/offline-book'
-import { missingMangaPages } from '~/01.shared/services/offline-eviction'
+import { markRemoval, pendingRemovals, setCachedBookLanguage } from '~/01.shared/services/offline-book'
+import { missingBookPages, missingMangaPages } from '~/01.shared/services/offline-eviction'
 import { getCacheScope, offlineService } from '~/01.shared/services/offline.service'
 import { outboxService } from '~/01.shared/services/outbox.service'
 import {
@@ -43,7 +43,8 @@ export interface IBookRepository {
   saveLocalBookInfo: (id: number, info: Book) => Promise<void>
 
   getToc: (id: number, signal?: AbortSignal) => Promise<TocItem[]>
-  getPage: (id: number, num: number, isSync?: boolean, options?: ApiRequestOptions) => Promise<PagePayload | null>
+  getPage: (id: number, num: number, isSync?: boolean, options?: ApiRequestOptions & { requireSavedPage?: boolean }) => Promise<PagePayload | null>
+  missingBookPages: (id: number, total: number, pages?: number[]) => Promise<number[]>
   checkMangaCache: (id: number, total: number, requirements: MangaCacheRequirements) => Promise<{ missing: number[], unrecognized: number[] }>
   getMangaOcr: (page: PagePayload, signal: AbortSignal, refresh?: boolean) => Promise<PagePayload>
   confirmMangaRead: (id: number, page: number) => Promise<void>
@@ -238,7 +239,13 @@ export class DefaultBookRepository implements IBookRepository {
     }
 
     try {
-      return await api.books.updateInfo(id, data)
+      const scope = getCacheScope()
+      const result = await api.books.updateInfo(id, data)
+
+      if (scope && data.language && result.success)
+        await setCachedBookLanguage(scope, id, data.language)
+
+      return result
     }
     catch (error) {
       if (progressOnly && canUseOfflineFallback(error)) {
@@ -335,9 +342,10 @@ export class DefaultBookRepository implements IBookRepository {
     id: number,
     num: number,
     isSync?: boolean,
-    options?: ApiRequestOptions,
+    options?: ApiRequestOptions & { requireSavedPage?: boolean },
   ): Promise<PagePayload | null> {
     const isOffline = isEffectivelyOffline()
+    const scope = getCacheScope()
     let networkError: unknown
 
     if (!isOffline || isSync) {
@@ -348,6 +356,10 @@ export class DefaultBookRepository implements IBookRepository {
           isSync,
           options,
         )
+
+        if (scope !== getCacheScope())
+          throw new DOMException('Session changed', 'AbortError')
+
         const data = raw ? applyAcl(PagePayloadSchema, raw, `book.getPage(${id}, ${num})`) : null
 
         options?.signal?.throwIfAborted()
@@ -361,8 +373,12 @@ export class DefaultBookRepository implements IBookRepository {
 
         options?.signal?.throwIfAborted()
 
-        if (data)
-          await offlineService.savePage(id, num, data).catch(() => { })
+        if (data) {
+          const saved = await offlineService.savePage(id, num, data).catch(() => false)
+
+          if (isSync && options?.requireSavedPage && !saved)
+            throw new Error('Page could not be saved to local storage')
+        }
 
         return data
       }
@@ -408,10 +424,28 @@ export class DefaultBookRepository implements IBookRepository {
     )
     const data = raw ? applyAcl(PagePayloadSchema, raw, `book.getPage(${id}, ${num})`) : null
 
-    if (data)
-      await offlineService.savePage(id, num, data).catch(() => { })
+    if (data) {
+      const saved = await offlineService.savePage(id, num, data).catch(() => false)
+
+      if (isSync && options?.requireSavedPage && !saved)
+        throw new Error('Page could not be saved to local storage')
+    }
 
     return data
+  }
+
+  async missingBookPages(id: number, total: number, pages?: number[]) {
+    const scope = getCacheScope()
+
+    if (!scope)
+      throw new Error('Local cache unavailable')
+
+    return missingBookPages(
+      scope,
+      id,
+      total,
+      pages,
+    )
   }
 
   async checkMangaCache(id: number, total: number, requirements: MangaCacheRequirements) {

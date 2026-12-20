@@ -3,6 +3,7 @@ import { offlineService } from '~/01.shared/services/offline.service'
 import { StorageEstimateSchema } from '~/01.shared/types/schemas/storage.schema'
 
 export interface IStorageRepository {
+  availableCacheBytes: () => Promise<number>
   getStorageEstimate: () => Promise<{ usage: number, quota: number } | null>
   requestPersistentStorage: () => Promise<boolean>
   getCacheStats: () => Promise<Awaited<ReturnType<typeof offlineService.getCacheStats>>>
@@ -10,6 +11,10 @@ export interface IStorageRepository {
 }
 
 export class DefaultStorageRepository implements IStorageRepository {
+  availableCacheBytes() {
+    return offlineService.availableCacheBytes()
+  }
+
   async getStorageEstimate() {
     const raw = await offlineService.getStorageEstimate()
 

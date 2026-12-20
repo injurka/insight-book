@@ -68,6 +68,7 @@ export interface BookHighlightsRecord {
 }
 
 export interface AnalysisRecord {
+  version?: number
   scope: string
   srcLang: string
   targetLang: string
@@ -214,7 +215,7 @@ export interface OutboxMutationRecord {
   nextRetryAt: number
   revision?: number
   createStarted?: boolean
-  staleReview?: boolean
+  conflictedChange?: boolean
   createCancelled?: boolean
   lastError?: string
   createdAt: number
@@ -239,6 +240,7 @@ export interface CachedPluginRecord {
 export class InsightBookOfflineDB extends Dexie {
   booksList!: Table<BooksListRecord, string>
   books!: Table<BookInfoRecord, [string, number]>
+  cacheUsage!: Table<{ scope: string, sizeBytes: number }, string>
   bookPages!: Table<BookPageRecord, [string, number, number]>
   bookPageDicts!: Table<BookPageDictRecord, [string, number, number, string]>
   bookTocs!: Table<BookTocRecord, [string, number]>
@@ -277,6 +279,7 @@ export class InsightBookOfflineDB extends Dexie {
     // The old snapshot has no target language. It can only be refreshed from the server.
     this.version(4).stores({ decks: null })
     this.version(5).stores({ decks: '[scope+targetLang], scope' })
+    this.version(6).stores({ cacheUsage: 'scope' })
   }
 }
 

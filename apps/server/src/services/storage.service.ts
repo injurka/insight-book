@@ -12,7 +12,19 @@ export interface StorageStream {
 
 export async function writeStorageStream(filePath: string, stream: StorageStream) {
   await fs.mkdir(path.dirname(filePath), { recursive: true })
-  const writer = Bun.file(filePath).writer()
+  const temporary = `${filePath}.${crypto.randomUUID()}.part`
+
+  try {
+    await writeCompleteFile(temporary, stream)
+    await fs.rename(temporary, filePath)
+  }
+  finally {
+    await fs.rm(temporary, { force: true })
+  }
+}
+
+async function writeCompleteFile(filePath: string, stream: StorageStream) {
+  const writer = Bun.file(filePath).writer({ highWaterMark: 64 * 1024 })
   let written = 0
 
   try {

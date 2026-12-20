@@ -3,6 +3,7 @@ import type { ChapterGroup, ChapterInfo, MangaInfo } from '../types'
 import path from 'node:path'
 import { sleep } from '../utils/sleep'
 import { downloadImageNode } from './downloader'
+import { isNewPageImage } from './volume'
 
 export async function getMangaInfo(page: Page, mangaUrl: string): Promise<MangaInfo> {
   await page.goto(mangaUrl, { waitUntil: 'domcontentloaded', timeout: 60000 })
@@ -88,14 +89,16 @@ export async function downloadChapter(
     throw new Error('Элемент #mangaFile не найден на странице. Возможно, работает защита Cloudflare или блокировка региона (нужен VPN).')
   }
 
+  const seen = new Set<string>()
   let prevSrc = ''
   const DELAY_BETWEEN_PAGES = 1000
   let downloadedCount = 0
 
   for (let p = 1; p <= chapter.pages; p++) {
     await page.evaluate((pageNum) => {
-      if (typeof (window as any).SMH !== 'undefined' && (window as any).SMH.reader) {
-        (window as any).SMH.reader.goto(pageNum)
+      const reader = (window as Window & { SMH?: { reader?: { goto: (p: number) => void } } }).SMH?.reader
+      if (reader) {
+        reader.goto(pageNum)
       }
       else {
         const select = document.querySelector('#pageSelect') as HTMLSelectElement
@@ -123,17 +126,18 @@ export async function downloadChapter(
         }, { timeout: 15000 }, prevSrc)
 
         imgUrl = await page.$eval('#mangaFile', el => (el as HTMLImageElement).src).catch(() => '')
-        if (imgUrl && !imgUrl.includes('loading.gif'))
+        if (isNewPageImage(imgUrl, prevSrc) && !seen.has(imgUrl))
           break
       }
       catch {
         imgUrl = await page.$eval('#mangaFile', el => (el as HTMLImageElement).src).catch(() => '')
-        if (imgUrl && !imgUrl.includes('loading.gif') && imgUrl !== prevSrc)
+        if (isNewPageImage(imgUrl, prevSrc) && !seen.has(imgUrl))
           break
 
         await page.evaluate((pageNum) => {
-          if (typeof (window as any).SMH !== 'undefined' && (window as any).SMH.reader) {
-            (window as any).SMH.reader.goto(pageNum)
+          const reader = (window as Window & { SMH?: { reader?: { goto: (p: number) => void } } }).SMH?.reader
+          if (reader) {
+            reader.goto(pageNum)
           }
           else {
             window.location.hash = `#p=${pageNum}`
@@ -144,12 +148,12 @@ export async function downloadChapter(
       }
     }
 
-    prevSrc = imgUrl
-
-    if (!imgUrl || imgUrl.includes('loading.gif')) {
+    if (!isNewPageImage(imgUrl, prevSrc) || seen.has(imgUrl)) {
       throw new Error(`Не удалось получить ссылку для страницы ${p}`)
     }
 
+    seen.add(imgUrl)
+    prevSrc = imgUrl
     if (imgUrl.startsWith('//')) {
       imgUrl = `https:${imgUrl}`
     }
@@ -157,7 +161,7 @@ export async function downloadChapter(
       imgUrl = `https://www.manhuagui.com${imgUrl}`
     }
 
-    const pageFileName = `page_${p.toString().padStart(3, '0')}`
+    const pageFileName = `page_${p.toString().padStart(Math.max(3, String(chapter.pages).length), '0')}`
     const savePathWithoutExt = path.join(chapterDir, pageFileName)
 
     await downloadImageNode(imgUrl, savePathWithoutExt, page.url())

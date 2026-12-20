@@ -26,7 +26,7 @@ bun run pack
 
 Также можно запустить скрипт напрямую из корня монорепо:
 ```bash
-bun run tools/pack-plugin.ts packages/plugin-scroll-study
+bun run tools/pack-plugin/src/index.ts packages/plugin-grammar-rules
 ```
 ```typescript
 import { federation } from '@module-federation/vite'

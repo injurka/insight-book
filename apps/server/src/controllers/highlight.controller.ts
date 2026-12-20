@@ -22,11 +22,15 @@ export const highlightRouter = new Elysia({ prefix: '/api/highlights' })
     })),
   })
   .post('/', async ({ body, userId, request }) => {
-    const result = await withIdempotency({ userId, request, method: 'POST', path: '/api/highlights' }, database => highlightService.createHighlight(userId, body, database))
+    let created = false
+    const result = await withIdempotency({ userId, request, method: 'POST', path: '/api/highlights' }, async (database) => {
+      created = true
 
-    void userEventService.recordServerEvent(userId, 'highlight_created', {
-      bookId: body.bookId,
+      return highlightService.createHighlight(userId, body, database)
     })
+
+    if (created)
+      void userEventService.recordServerEvent(userId, 'highlight_created', { bookId: body.bookId })
 
     return result
   }, {

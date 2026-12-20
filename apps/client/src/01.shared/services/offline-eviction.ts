@@ -1,7 +1,10 @@
 import type { Book } from '../types/models'
 import type { BookPageRecord, MediaBlobRecord } from './offline-db'
+import type { TrackedStore } from './offline-quota'
+import Dexie from 'dexie'
 import { offlineDb } from './offline-db'
-import { buildMediaCachePath, deleteMediaCachePath, getMediaCache, isCacheLostError, safeCacheMatch } from './offline-media'
+import { buildMediaCachePath, getMediaCache, isCacheLostError, safeCacheMatch } from './offline-media'
+import { adjustUsage, getTrackedScopeBytes, trackedStores } from './offline-quota'
 
 export interface BookCacheStat {
   title: string
@@ -21,11 +24,9 @@ export interface CacheStatsSummary {
 }
 
 interface EvictableCandidate {
-  table: 'analyses' | 'bookPageDicts' | 'bookPages' | 'mediaBlobs'
-  primaryKey: unknown[]
+  table: TrackedStore
+  primaryKey: (string | number)[]
   accessedAt: number
-  sizeBytes: number
-  mediaPath?: string
 }
 
 export function isQuotaError(err: unknown): boolean {
@@ -38,124 +39,80 @@ export function isQuotaError(err: unknown): boolean {
   return names.some(name => name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED')
 }
 
-async function collectEvictableCandidates(scope: string): Promise<EvictableCandidate[]> {
-  const [analyses, pageDicts, pages, media] = await Promise.all([
-    offlineDb.analyses.where('scope').equals(scope).toArray(),
-    offlineDb.bookPageDicts.where('scope').equals(scope).toArray(),
-    offlineDb.bookPages.where('scope').equals(scope).toArray(),
-    offlineDb.mediaBlobs.where('scope').equals(scope).toArray(),
-  ])
-
+// Read keys only, never materialize every page and audio blob to sort by age.
+async function oldestKeys(scope: string) {
   const candidates: EvictableCandidate[] = []
 
-  for (const row of analyses) {
-    candidates.push({
-      table: 'analyses',
-      primaryKey: [row.scope, row.srcLang, row.targetLang, row.normalizedText],
-      accessedAt: row.accessedAt,
-      sizeBytes: row.sizeBytes,
-    })
+  for (const table of trackedStores) {
+    await offlineDb[table].where('[scope+accessedAt]')
+      .between([scope, 0], [scope, Infinity])
+      .limit(32)
+      .eachKey((key, cursor) => {
+        candidates.push({ table, primaryKey: cursor.primaryKey, accessedAt: Number((key as [string, number])[1]) })
+      })
   }
 
-  for (const row of pageDicts) {
-    candidates.push({
-      table: 'bookPageDicts',
-      primaryKey: [row.scope, row.bookId, row.pageNum, row.targetLang],
-      accessedAt: row.accessedAt,
-      sizeBytes: row.sizeBytes,
-    })
-  }
-
-  for (const row of pages) {
-    candidates.push({
-      table: 'bookPages',
-      primaryKey: [row.scope, row.bookId, row.pageNum],
-      accessedAt: row.accessedAt,
-      sizeBytes: row.sizeBytes,
-    })
-  }
-
-  for (const row of media) {
-    candidates.push({
-      table: 'mediaBlobs',
-      primaryKey: [row.scope, row.kind, row.bookId, row.key],
-      accessedAt: row.accessedAt,
-      sizeBytes: row.sizeBytes,
-      mediaPath: row.storedInCacheApi
-        ? buildMediaCachePath(
-            row.scope,
-            row.kind,
-            row.bookId,
-            row.key,
-          )
-        : undefined,
-    })
-  }
-
-  candidates.sort((a, b) => a.accessedAt - b.accessedAt)
-
-  return candidates
+  return candidates.sort((a, b) => a.accessedAt - b.accessedAt).slice(0, 32)
 }
 
-async function deleteEvictedCandidate(candidate: EvictableCandidate): Promise<void> {
-  if (candidate.table === 'analyses')
-    await offlineDb.analyses.delete(candidate.primaryKey as [string, string, string, string])
-  else if (candidate.table === 'bookPageDicts')
-    await offlineDb.bookPageDicts.delete(candidate.primaryKey as [string, number, number, string])
-  else if (candidate.table === 'bookPages')
-    await offlineDb.bookPages.delete(candidate.primaryKey as [string, number, number])
-  else
-    await offlineDb.mediaBlobs.delete(candidate.primaryKey as [string, 'image' | 'cover' | 'tts', number, string])
+async function evictBatch(scope: string, remaining: number) {
+  return offlineDb.transaction('rw', [...trackedStores, 'cacheUsage'], async () => {
+    const candidates = await oldestKeys(scope)
+    let freed = 0
 
-  if (candidate.mediaPath)
-    await deleteMediaCachePath(candidate.mediaPath)
+    for (const { table, primaryKey } of candidates) {
+      const store = offlineDb.table<BookPageRecord | MediaBlobRecord | { sizeBytes: number }, (string | number)[]>(table)
+      const row = await store.get(primaryKey)
+
+      if (!row)
+        continue
+
+      if ('storedInCacheApi' in row && row.storedInCacheApi) {
+        const path = buildMediaCachePath(
+          row.scope,
+          row.kind,
+          row.bookId,
+          row.key,
+        )
+        const cache = await Dexie.waitFor(getMediaCache())
+
+        if (!cache)
+          continue
+
+        // Missing files can be unindexed, but an I/O failure must not free bytes.
+        const removed = await Dexie.waitFor(cache.delete(path).then(() => true, () => false))
+
+        if (!removed)
+          continue
+      }
+
+      await store.delete(primaryKey)
+      freed += row.sizeBytes
+
+      if (freed >= remaining)
+        break
+    }
+
+    await adjustUsage(scope, -freed)
+
+    return freed
+  })
 }
 
-/**
- * Evicts least-recently-used cache entries (`accessedAt` ascending) for `scope`
- * until at least `bytesToFree` bytes are reclaimed.
- */
 export async function evictLruForScope(scope: string, bytesToFree: number): Promise<number> {
-  if (bytesToFree <= 0)
-    return 0
-
-  const candidates = await collectEvictableCandidates(scope)
+  await getTrackedScopeBytes(scope)
   let freed = 0
 
-  for (const candidate of candidates) {
-    if (freed >= bytesToFree)
+  while (freed < bytesToFree) {
+    const bytes = await evictBatch(scope, bytesToFree - freed)
+
+    if (!bytes)
       break
 
-    await deleteEvictedCandidate(candidate).catch(() => {})
-    freed += Math.max(candidate.sizeBytes, 1)
+    freed += bytes
   }
 
   return freed
-}
-
-export async function getTrackedScopeBytes(scope: string): Promise<number> {
-  const [analyses, pageDicts, pages, media] = await Promise.all([
-    offlineDb.analyses.where('scope').equals(scope).toArray(),
-    offlineDb.bookPageDicts.where('scope').equals(scope).toArray(),
-    offlineDb.bookPages.where('scope').equals(scope).toArray(),
-    offlineDb.mediaBlobs.where('scope').equals(scope).toArray(),
-  ])
-
-  let total = 0
-
-  for (const row of analyses)
-    total += row.sizeBytes
-
-  for (const row of pageDicts)
-    total += row.sizeBytes
-
-  for (const row of pages)
-    total += row.sizeBytes
-
-  for (const row of media)
-    total += row.sizeBytes
-
-  return total
 }
 
 function initBookStatsMap(booksList: Book[]): Record<number, BookCacheStat> {
@@ -271,6 +228,18 @@ function availableImages(scope: string, mediaRows: MediaBlobRecord[], requests: 
   return keys
 }
 
+export async function missingBookPages(
+  scope: string,
+  bookId: number,
+  total: number,
+  pages?: number[],
+) {
+  const keys = await offlineDb.bookPages.where('[scope+bookId]').equals([scope, bookId]).primaryKeys()
+  const present = new Set(keys.map(key => key[2]))
+
+  return (pages ?? Array.from({ length: total }, (_, i) => i + 1)).filter(page => !present.has(page))
+}
+
 export interface MangaCacheRequirements {
   pages?: number[]
   images: boolean
@@ -339,8 +308,8 @@ function sumPageAndDictRows(
       if (row.payload.type === 'manga' && (!row.payload.imageUrl || !images.has(`${row.bookId}:${row.pageNum}`)))
         continue
 
-      if (!stat.cachedPages.includes(row.pageNum))
-        stat.cachedPages.push(row.pageNum)
+      // The compound primary key guarantees one row per page.
+      stat.cachedPages.push(row.pageNum)
     }
   }
 

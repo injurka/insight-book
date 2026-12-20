@@ -30,7 +30,13 @@ vi.mock('./api.service', () => ({ api: apiMocks }))
 
 const { offlineDb } = await import('./offline-db')
 const { offlineService } = await import('./offline.service')
-const { configureOutboxService, outboxService, failedOutboxCount, legacyDictionaryCount } = await import('./outbox.service')
+const {
+  configureOutboxService,
+  outboxService,
+  failedOutboxCount,
+  conflictedChangesCount,
+  legacyDictionaryCount,
+} = await import('./outbox.service')
 
 function setNavigatorOnline(online: boolean) {
   Object.defineProperty(navigator, 'onLine', {
@@ -53,6 +59,18 @@ beforeEach(async () => {
 })
 
 describe('outboxService', () => {
+  it('sends an online answer after an older offline answer for the same card', async () => {
+    setActivePinia(createPinia())
+    const { DefaultDictionaryRepository } = await import('../repositories/dictionary.repository')
+    const repo = new DefaultDictionaryRepository()
+    await outboxService.enqueueDictionaryReview(9, 1)
+    await repo.submitReview(9, 3)
+    expect(apiMocks.dictionary.submitReview).not.toHaveBeenCalled()
+    apiMocks.dictionary.submitReview.mockResolvedValue({ success: true })
+    await outboxService.flush()
+    expect(apiMocks.dictionary.submitReview.mock.calls.map(call => call[1])).toEqual([1, 3])
+  })
+
   it('keeps event identities and original grade time across the very first lost response', async () => {
     setActivePinia(createPinia())
     const { DefaultDictionaryRepository } = await import('../repositories/dictionary.repository')
@@ -93,6 +111,17 @@ describe('outboxService', () => {
     expect(apiMocks.dictionary.remove).toHaveBeenCalledTimes(1)
     await outboxService.retryFailed('zh')
     expect(apiMocks.dictionary.remove).toHaveBeenLastCalledWith('coffee', 'en', 'zh')
+  })
+
+  it.each([404, 409])('keeps unavailable reviews for confirmation on %i', async (status) => {
+    await outboxService.enqueueDictionaryReview(41, 1)
+    apiMocks.dictionary.submitReview.mockRejectedValueOnce(Object.assign(new Error('conflict'), { status }))
+    await outboxService.flush()
+    expect(conflictedChangesCount.value).toBe(1)
+    expect(await outboxService.hasQueuedReview(41)).toBe(true)
+    await outboxService.retryFailed(undefined, true)
+    expect(await outboxService.hasQueuedReview(41)).toBe(false)
+    expect(apiMocks.dictionary.submitReview).toHaveBeenCalledTimes(1)
   })
 
   it('surfaces exhausted retries after restart and never lets a later grade jump ahead', async () => {

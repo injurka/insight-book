@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
+import { getAdminToken } from './fixtures'
 
 export interface UploadedBook {
   id: number
@@ -33,20 +34,11 @@ export interface BookFixture {
 
 /**
  * Загружает минимальный EPUB через API (POST /api/books/upload),
- * получая accessToken по HttpOnly refresh-cookie залогиненного пользователя.
+ * Не обновляем cookie параллельно с инициализацией сессии SPA.
  * Возвращает id и title созданной книги.
  */
-export async function uploadEpubViaApi(page: Page, book: BookFixture): Promise<UploadedBook> {
-  const refreshRes = await page.request.post('/api/auth/session/refresh', {
-    data: {},
-  })
-  if (!refreshRes.ok())
-    throw new Error(`Нет активной сессии (${refreshRes.status()}) — сначала выполните loginAsAdmin(page)`)
-
-  const { accessToken } = await refreshRes.json() as { accessToken?: string }
-  if (!accessToken)
-    throw new Error('Сервер не вернул accessToken при refresh')
-
+export async function uploadEpubViaApi(page: Page, book: BookFixture, uniqueTitle = false): Promise<UploadedBook> {
+  const accessToken = await getAdminToken(page.request)
   const buffer = readFileSync(book.fixture)
   const res = await page.request.post('/api/books/upload', {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -63,5 +55,15 @@ export async function uploadEpubViaApi(page: Page, book: BookFixture): Promise<U
     throw new Error(`Upload failed: ${res.status()} ${await res.text()}`)
 
   const body = await res.json() as { success: boolean, book: { id: number, title: string } }
+  if (uniqueTitle) {
+    const title = `${body.book.title} #${body.book.id}`
+    const updated = await page.request.patch(`/api/books/${body.book.id}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      data: { title },
+    })
+    if (!updated.ok())
+      throw new Error(`Test book rename failed (${updated.status()})`)
+    return { id: body.book.id, title }
+  }
   return { id: body.book.id, title: body.book.title }
 }

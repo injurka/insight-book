@@ -92,7 +92,6 @@ describe('AuthService - OAuth Linking & Unlinking', () => {
         avatarUrl: data.avatarUrl || null,
       })),
       getUsedBooksCount: mock(async () => 0),
-      getTotalTokens: mock(async () => 0),
       createEmailConfirmation: mock(async () => {}),
       findEmailConfirmation: mock(async () => null),
       deleteEmailConfirmations: mock(async () => {}),

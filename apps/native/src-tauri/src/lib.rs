@@ -4,11 +4,11 @@ use tauri::Manager;
 
 #[cfg(any(target_os = "android", test))]
 const ALLOWED_GITHUB_APK_PREFIX: &str = "/injurka/insight-book/releases/download/";
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 const MAX_APK_SIZE_BYTES: u64 = 250 * 1024 * 1024; // 250 MiB
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 const FIXED_APK_FILENAME: &str = "update.apk";
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 const FIXED_APK_PART_FILENAME: &str = "update.apk.part";
 
 #[cfg(any(target_os = "android", test))]
@@ -99,7 +99,7 @@ fn has_zip_magic(bytes: &[u8]) -> bool {
     bytes.len() >= 4 && &bytes[..4] == b"PK\x03\x04"
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 fn resolve_fixed_apk_paths(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
     let cache_dir = app
         .path()
@@ -217,7 +217,10 @@ fn stop_sync_progress_notification(
     }
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
+mod apk_download;
+
+#[cfg(any(target_os = "android", test))]
 #[derive(Clone, serde::Serialize)]
 struct DownloadProgressPayload {
     downloaded: u64,
@@ -233,19 +236,20 @@ async fn download_app_update(
     url: String,
     expected_sha256: Option<String>,
 ) -> Result<String, String> {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", test)))]
     {
         let _ = (app, url, expected_sha256);
         Err("In-app APK updates are only supported on Android; use the Desktop updater instead."
             .to_string())
     }
 
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", test))]
     {
-        use futures_util::StreamExt;
-        use sha2::{Digest, Sha256};
-        use std::io::Write;
+        use std::time::Duration;
         use tauri::Emitter;
+
+        static UPDATING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _lock = UPDATING.try_lock().map_err(|_| "Update already in progress")?;
 
         let validated_url = validate_apk_download_url(&url)?;
         let expected_digest = normalize_expected_sha256(expected_sha256)?;
@@ -270,6 +274,8 @@ async fn download_app_update(
         });
 
         let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(20))
+            .read_timeout(Duration::from_secs(45))
             .redirect(redirect_policy)
             .build()
             .map_err(|e| format!("HTTP client error: {e}"))?;
@@ -290,93 +296,30 @@ async fn download_app_update(
             }
         }
 
-        let _ = fs::remove_file(&part_path);
-        let mut file = fs::File::create(&part_path).map_err(|e| e.to_string())?;
-        let mut stream = response.bytes_stream();
-        let mut hasher = Sha256::new();
-        let mut magic_buf = Vec::with_capacity(4);
-        let mut downloaded: u64 = 0;
-
-        let _ = app.emit(
-            "app-update://progress",
-            DownloadProgressPayload {
-                downloaded: 0,
-                total: total_size,
-                percentage: 0.0,
-                done: false,
-                path: None,
+        let downloaded = apk_download::save(
+            response.bytes_stream(),
+            part_path,
+            dest_path.clone(),
+            total_size,
+            expected_digest,
+            |downloaded| {
+                let percentage = match total_size {
+                    Some(total) if total > 0 => (downloaded as f64 / total as f64 * 100.0).min(99.0) as f32,
+                    _ => 0.0,
+                };
+                let _ = app.emit(
+                    "app-update://progress",
+                    DownloadProgressPayload {
+                        downloaded,
+                        total: total_size,
+                        percentage,
+                        done: false,
+                        path: None,
+                    },
+                );
             },
-        );
-
-        while let Some(chunk_result) = stream.next().await {
-            let chunk = match chunk_result {
-                Ok(c) => c,
-                Err(e) => {
-                    let _ = fs::remove_file(&part_path);
-                    return Err(format!("Error downloading chunk: {e}"));
-                }
-            };
-
-            downloaded = downloaded.saturating_add(chunk.len() as u64);
-            if downloaded > MAX_APK_SIZE_BYTES {
-                let _ = fs::remove_file(&part_path);
-                return Err(format!("APK exceeded maximum allowed size ({MAX_APK_SIZE_BYTES} bytes)"));
-            }
-
-            if magic_buf.len() < 4 {
-                let needed = 4 - magic_buf.len();
-                let take = needed.min(chunk.len());
-                magic_buf.extend_from_slice(&chunk[..take]);
-            }
-
-            hasher.update(&chunk);
-            if let Err(e) = file.write_all(&chunk) {
-                let _ = fs::remove_file(&part_path);
-                return Err(e.to_string());
-            }
-
-            let percentage = match total_size {
-                Some(total) if total > 0 => ((downloaded as f64 / total as f64) * 100.0) as f32,
-                _ => 0.0,
-            };
-
-            let _ = app.emit(
-                "app-update://progress",
-                DownloadProgressPayload {
-                    downloaded,
-                    total: total_size,
-                    percentage,
-                    done: false,
-                    path: None,
-                },
-            );
-        }
-
-        if let Err(e) = file.flush() {
-            let _ = fs::remove_file(&part_path);
-            return Err(e.to_string());
-        }
-        drop(file);
-
-        if !has_zip_magic(&magic_buf) {
-            let _ = fs::remove_file(&part_path);
-            return Err("Downloaded file is not a valid APK archive".to_string());
-        }
-
-        let actual_digest = hex::encode(hasher.finalize());
-        if let Some(expected) = expected_digest {
-            if actual_digest != expected {
-                let _ = fs::remove_file(&part_path);
-                return Err(format!(
-                    "APK SHA-256 verification failed (expected {expected}, got {actual_digest})"
-                ));
-            }
-        }
-
-        if let Err(e) = fs::rename(&part_path, &dest_path) {
-            let _ = fs::remove_file(&part_path);
-            return Err(format!("Failed to finalize APK file: {e}"));
-        }
+        )
+        .await?;
 
         let final_path = dest_path.display().to_string();
 

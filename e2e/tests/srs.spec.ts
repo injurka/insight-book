@@ -1,4 +1,4 @@
-import { expect, loginAsAdmin, test } from '../fixtures'
+import { expect, openAsAdmin, test } from '../fixtures'
 import { seedDictionaryWords } from './srs.helpers'
 
 /**
@@ -24,7 +24,7 @@ function makeWords(prefix: string, count: number) {
 }
 
 async function openSrsTraining(page: import('@playwright/test').Page) {
-  await loginAsAdmin(page)
+  await openAsAdmin(page)
   await page.waitForURL(url => new URL(url).pathname === '/')
   await page.goto('/dictionary')
   // Ждём загрузки словаря, иначе пункт меню disabled (store.words.length === 0)
@@ -82,6 +82,28 @@ test.describe('srs-training', () => {
     // Закрытие по кнопке «Завершить»
     await dialog.getByRole('button', { name: 'Завершить сессию' }).click()
     await expect(dialog).not.toBeVisible()
+  })
+
+  test('ошибка не засчитывается, повтор новой карточки идёт как изучение', async ({ page, request }) => {
+    await seedDictionaryWords(request, makeWords('retry', 1))
+    const dialog = await openSrsTraining(page)
+    await dialog.getByRole('button', { name: 'Начать' }).click()
+    const flip = dialog.getByRole('button', { name: 'Показать ответ' })
+    const good = dialog.locator('button.grade-btn.primary', { hasText: 'Хорошо' })
+    await flip.click()
+    await page.route(/\/api\/dictionary\/review(?:\?.*)?$/, route => route.fulfill({ status: 400, json: { message: 'Rejected' } }), { times: 1 })
+    const rejection = page.waitForResponse(res => res.status() === 400 && res.url().includes('/dictionary/review'))
+    await good.click()
+    await rejection
+    await expect(dialog.locator('.stat-new')).toHaveText('1')
+    await dialog.locator('button.grade-btn', { hasText: 'Снова' }).click()
+    await expect(dialog.locator('.stat-review')).toHaveText('1')
+    await flip.click()
+    await good.click()
+    const values = dialog.locator('.finished-state .stat-val')
+    await expect(values.nth(0)).toHaveText('1')
+    await expect(values.nth(1)).toHaveText('1')
+    await expect(values.nth(2)).toHaveText('50%')
   })
 
   test('одна карточка: «Хорошо» сразу завершает сессию', async ({ page, request }) => {

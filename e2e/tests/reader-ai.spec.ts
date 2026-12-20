@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { cleanupEnglishWords, expect, test } from '../fixtures'
 import { E2E_SERVER_URL, uploadBookViaApi } from './reader-ai.helpers'
+
+cleanupEnglishWords('quixotic')
 
 const BOOK_TITLE = 'E2E Reader AI Book'
 
@@ -149,7 +151,7 @@ test.describe('reader-ai: чтение и ИИ-анализ', () => {
       .toBe(true)
   })
 
-  test('выделение фразы → SelectionTooltip → «Разбор предложения» → сайдбар → QuoteModal сохраняет цитату', async ({ page, request }) => {
+  test('выделение фразы → SelectionTooltip → «Разбор» → сайдбар → QuoteModal сохраняет цитату', async ({ page, request }) => {
     // 1. Программно выделяем фразу «ancient book» внутри .js-tooltip-selectable
     //    (drag-выделение мышью по span.word нестабильно; selectionchange — тот же триггер,
     //    что и у реального пользователя)
@@ -164,10 +166,10 @@ test.describe('reader-ai: чтение и ИИ-анализ', () => {
       document.dispatchEvent(new Event('selectionchange'))
     })
 
-    // 2. Появился SelectionTooltip → клик «Разбор предложения»
+    // 2. Появился SelectionTooltip → клик «Разбор»
     const tooltip = page.locator('.selection-tooltip')
     await expect(tooltip).toBeVisible()
-    await tooltip.getByRole('button', { name: 'Разбор предложения' }).click()
+    await tooltip.getByRole('button', { name: 'Разбор', exact: true }).click()
 
     // 3. Сайдбар SentenceAnalysis: перевод и грамматика из мок-ответа
     await expect(page.locator('.translation-text')).toContainText('RU-SENT:')

@@ -353,6 +353,26 @@ describe('dictionary-filters store', () => {
   })
 
   describe('bulkDelete', () => {
+    it('sends a filter and exceptions even for words beyond the loaded page', async () => {
+      const filter = {
+        targetLang: 'ru',
+        language: 'all',
+        search: '',
+        decks: 'all',
+        difficulties: 'all',
+        statuses: 'all',
+      }
+      store.selectAllFiltered(filter, 100000)
+      store.toggleWordSelection(1)
+      expect(store.isSelected(1)).toBe(false)
+      expect(store.isSelected(99999)).toBe(true)
+      expect(store.selectedCount).toBe(99999)
+      await store.bulkDelete()
+      expect(bulkDeleteRepo).toHaveBeenCalledWith({ filter, excludedIds: [1] })
+      expect(dictionaryWords.value.map(word => word.id)).toEqual([1])
+      expect(store.selectedCount).toBe(0)
+    })
+
     it('does nothing when selection is empty', async () => {
       await store.bulkDelete()
       expect(bulkDeleteRepo).not.toHaveBeenCalled()

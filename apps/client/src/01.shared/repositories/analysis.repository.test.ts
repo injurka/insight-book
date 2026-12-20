@@ -127,6 +127,19 @@ describe('analysis repository', () => {
     )
   })
 
+  it('splits an oversized response and stops retrying at a single sentence', async () => {
+    const repo = new DefaultAnalysisRepository()
+    const tooLarge = Object.assign(new Error('Batch too large'), { status: 413 })
+    apiMocks.books.checkCache.mockRejectedValueOnce(tooLarge)
+      .mockResolvedValueOnce({ results: [{ sentence: 'A', analysis: validAnalysis }] })
+      .mockResolvedValueOnce({ results: [{ sentence: 'B', analysis: validAnalysis }] })
+    const items = ['A', 'B'].map(text => ({ text, type: 'sentence' as const }))
+    const { results } = await repo.checkCache(1, items, 'en')
+    expect(results.map(item => item.sentence)).toEqual(['A', 'B'])
+    apiMocks.books.checkCache.mockRejectedValueOnce(tooLarge)
+    await expect(repo.checkCache(1, items.slice(0, 1), 'en')).rejects.toBe(tooLarge)
+  })
+
   it('delegates cache-all, checkCache, analyzeBatch and lookupWord to api.books', async () => {
     const controller = new AbortController()
     const repo = new DefaultAnalysisRepository()
@@ -307,7 +320,7 @@ describe('analysis repository', () => {
 
     const result = await repo.getLocalAnalyses(['Valid.', 'Corrupted.'], 'en')
 
-    expect(offlineMocks.getAnalyses).toHaveBeenCalledWith(['Valid.', 'Corrupted.'], 'en')
+    expect(offlineMocks.getAnalyses).toHaveBeenCalledWith(['Valid.', 'Corrupted.'], 'en', false)
     expect(result.size).toBe(1)
     expect(result.get('Valid.')).toEqual({
       transcription: '',

@@ -112,6 +112,14 @@ export const limitHistory = sqliteTable('limit_history', {
   usedBooks: integer('usedBooks').notNull().default(0),
 })
 
+export const tokenReservations = sqliteTable('token_reservations', {
+  id: text('id').primaryKey(),
+  userId: integer('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  periodStart: text('periodStart').notNull(),
+  amount: integer('amount').notNull(),
+  expiresAt: integer('expiresAt').notNull(),
+}, t => [index('token_reservations_user_idx').on(t.userId, t.periodStart, t.expiresAt)])
+
 export const tokenUsage = sqliteTable('token_usage', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   userId: integer('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -239,6 +247,7 @@ export const nlpCache = sqliteTable('nlp_cache', {
 ])
 
 export const llmCache = sqliteTable('llm_cache', {
+  hasTranslation: integer('hasTranslation', { mode: 'boolean' }),
   sentenceHash: text('sentenceHash').primaryKey(),
   language: text('language').notNull().default('en'),
   sentence: text('sentence').notNull(),
@@ -353,6 +362,12 @@ export const userDictionary = sqliteTable('user_dictionary', {
     t.word,
     t.language,
     t.targetLanguage,
+  ),
+  index('user_dictionary_page_idx').on(
+    t.userId,
+    t.targetLanguage,
+    t.updatedAt,
+    t.id,
   ),
   index('user_dictionary_user_due_idx').on(t.userId, t.due),
   index('user_dictionary_user_state_idx').on(t.userId, t.state),

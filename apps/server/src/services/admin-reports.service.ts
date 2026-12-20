@@ -66,7 +66,7 @@ export async function attention() {
       books: count(books.id),
     })
       .from(users)
-      .leftJoin(books, and(eq(books.userId, users.id), sql`datetime(${books.createdAt})>=datetime(${users.periodStart})`))
+      .leftJoin(books, and(eq(books.userId, users.id), sql`julianday(${books.createdAt})>=julianday(${users.periodStart})`))
       .groupBy(users.id)
       .having(sql`(${users.usedTokens}>0 AND ${users.usedTokens}>=${users.tokenLimit}) OR (count(${books.id})>0 AND count(${books.id})>=${users.bookLimit})`),
     db.select({ value: count() }).from(users).where(gte(users.createdAt, todayUtc())),

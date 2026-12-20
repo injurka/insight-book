@@ -45,7 +45,7 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined
 
 export const failedOutboxCount = ref(0)
 export const legacyDictionaryCount = ref(0)
-export const staleReviewsCount = ref(0)
+export const conflictedChangesCount = ref(0)
 export const pendingOutboxCount = ref(0)
 export const isOutboxSyncing = ref(false)
 
@@ -92,7 +92,7 @@ async function refreshPendingCountForScope(scope: string | null): Promise<number
   if (!scope) {
     failedOutboxCount.value = 0
     legacyDictionaryCount.value = 0
-    staleReviewsCount.value = 0
+    conflictedChangesCount.value = 0
     pendingOutboxCount.value = 0
 
     return 0
@@ -112,7 +112,7 @@ async function refreshPendingCountForScope(scope: string | null): Promise<number
 
     failedOutboxCount.value = failed.length
     legacyDictionaryCount.value = failed.filter(lacksTargetLanguage).length
-    staleReviewsCount.value = failed.filter(row => row.staleReview).length
+    conflictedChangesCount.value = failed.filter(row => row.conflictedChange).length
     pendingOutboxCount.value = count
 
     return count
@@ -409,7 +409,7 @@ async function handleExecutionError(record: OutboxMutationRecord, error: unknown
 
   await matchingRevision(record).modify({
     status: 'failed',
-    staleReview: record.type === 'dictionary.submitReview' && status === 409,
+    conflictedChange: status === 404 || status === 409,
     attempts: nextAttempts,
     lastError: errorMessage,
     updatedAt: Date.now(),
@@ -584,12 +584,12 @@ export const outboxService = {
     clearRetryTimer()
     failedOutboxCount.value = 0
     legacyDictionaryCount.value = 0
-    staleReviewsCount.value = 0
+    conflictedChangesCount.value = 0
     pendingOutboxCount.value = 0
     isOutboxSyncing.value = false
   },
 
-  async retryFailed(legacyTarget?: string, dismissStale = false) {
+  async retryFailed(legacyTarget?: string, dismissConflicts = false) {
     const scope = getCacheScope()
 
     if (!scope || isEffectivelyOffline())
@@ -601,7 +601,7 @@ export const outboxService = {
         .toArray()
 
       for (const row of rows) {
-        if (row.staleReview && dismissStale) {
+        if (row.conflictedChange && dismissConflicts) {
           await offlineDb.outboxMutations.delete(row.id!)
           continue
         }
@@ -716,6 +716,18 @@ export const outboxService = {
     await refreshPendingCountForScope(scope)
   },
 
+  async hasQueuedReview(wordId: number) {
+    const scope = getCacheScope()
+
+    if (!scope)
+      return false
+
+    return !!await offlineDb.outboxMutations.where('[scope+dedupeKey]')
+      .between([scope, `dictionary.review:${wordId}:`], [scope, `dictionary.review:${wordId}:\uFFFF`])
+      .first()
+      .catch(() => undefined) // IndexedDB may be unavailable in an otherwise online browser.
+  },
+
   async enqueueDictionaryReview(wordId: number, grade: number, event = { idempotencyKey: generateIdempotencyKey(), reviewedAt: new Date().toISOString() }): Promise<void> {
     const scope = getCacheScope()
 
@@ -749,16 +761,18 @@ export const outboxService = {
 
     const lang = (item.language || 'en').toLowerCase()
     const wordKey = (item.word || '').trim().toLowerCase()
-    await deletePendingByDedupeKey(scope, `dictionary.remove:${targetLang}:${lang}:${wordKey}`)
+    await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
+      await deletePendingByDedupeKey(scope, `dictionary.remove:${targetLang}:${lang}:${wordKey}`)
 
-    const payload: DictionaryUpsertPayload = { item, targetLang }
-    await upsertCoalescedMutation(
-      scope,
-      'dictionary.upsert',
-      `dictionary.upsert:${targetLang}:${lang}:${wordKey}`,
-      payload,
-      idempotencyKey,
-    )
+      const payload: DictionaryUpsertPayload = { item, targetLang }
+      await upsertCoalescedMutation(
+        scope,
+        'dictionary.upsert',
+        `dictionary.upsert:${targetLang}:${lang}:${wordKey}`,
+        payload,
+        idempotencyKey,
+      )
+    })
   },
 
   async enqueueDictionaryRemove(word: string, language: string, targetLang = getAppLanguage()): Promise<void> {
@@ -769,15 +783,17 @@ export const outboxService = {
 
     const lang = language.toLowerCase()
     const wordKey = word.trim().toLowerCase()
-    await deletePendingByDedupeKey(scope, `dictionary.upsert:${targetLang}:${lang}:${wordKey}`)
+    await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
+      await deletePendingByDedupeKey(scope, `dictionary.upsert:${targetLang}:${lang}:${wordKey}`)
 
-    const payload: DictionaryRemovePayload = { word, language, targetLang }
-    await upsertCoalescedMutation(
-      scope,
-      'dictionary.remove',
-      `dictionary.remove:${targetLang}:${lang}:${wordKey}`,
-      payload,
-    )
+      const payload: DictionaryRemovePayload = { word, language, targetLang }
+      await upsertCoalescedMutation(
+        scope,
+        'dictionary.remove',
+        `dictionary.remove:${targetLang}:${lang}:${wordKey}`,
+        payload,
+      )
+    })
   },
 
   async enqueueHighlightCreate(

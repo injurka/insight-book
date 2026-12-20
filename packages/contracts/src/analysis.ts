@@ -136,7 +136,10 @@ export const AnalyzeBatchRequestSchema = z.object({
   targetLanguage: z.string().max(32).optional(),
 })
 
+export const ANALYSIS_CACHE_VERSION = 1
+
 export const CheckCacheRequestSchema = z.object({
+  version: z.literal(ANALYSIS_CACHE_VERSION).optional(),
   items: z.array(z.object({
     text: z.string().max(600),
     type: z.enum(['sentence', 'word']),

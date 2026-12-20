@@ -1,5 +1,6 @@
 import type { LlmConfig } from '../types'
-import { eq, sql } from 'drizzle-orm'
+import type { TokenReservation } from './token-reservation'
+import { and, eq, sql } from 'drizzle-orm'
 import { db } from '../db'
 import * as schema from '../db/schema'
 import { logger } from '../utils/logger'
@@ -10,25 +11,25 @@ export interface AudioDurationMetadata {
   outputAudioSeconds?: number
 }
 
-async function writeUsageWithRetry(write: () => Promise<unknown>) {
+export async function writeUsageWithRetry<T>(write: () => Promise<T>) {
   const delays = [25, 75, 200, 500]
 
   for (const delay of delays) {
     try {
-      await write()
-
-      return
+      return await write()
     }
     catch (error) {
       // libSQL rolls back a failed batch before releasing the connection.
-      if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'SQLITE_BUSY')
+      const cause = error instanceof Error && error.cause ? error.cause : error
+
+      if (!cause || typeof cause !== 'object' || !('code' in cause) || cause.code !== 'SQLITE_BUSY')
         throw error
 
       await Bun.sleep(delay)
     }
   }
 
-  await write()
+  return write()
 }
 
 export function trackConfiguredUsage(
@@ -41,6 +42,7 @@ export function trackConfiguredUsage(
   inputText?: string,
   outputText?: string,
   audioDuration?: AudioDurationMetadata,
+  reservation?: TokenReservation,
 ) {
   const kind = action === 'tts_generation' ? 'tts' : action.includes('_stt') ? 'stt' : action.startsWith('ocr_') ? 'ocr' : 'llm'
   const provider = config ? providerName(config, kind) : 'unknown'
@@ -55,6 +57,7 @@ export function trackConfiguredUsage(
     outputText,
     audioDuration,
     provider,
+    reservation,
   )
 }
 
@@ -68,9 +71,23 @@ export async function trackTokenUsage(
   outputText?: string,
   audioDuration?: AudioDurationMetadata,
   provider?: string,
+  reservation?: TokenReservation,
 ) {
+  inputTokens = Number.isSafeInteger(inputTokens) && inputTokens > 0 ? inputTokens : 0
+  outputTokens = Number.isSafeInteger(outputTokens) && outputTokens > 0 ? outputTokens : 0
+
   if (!userId || (!inputTokens && !outputTokens && !audioDuration?.inputAudioSeconds && !audioDuration?.outputAudioSeconds))
     return
+
+  if (reservation && (reservation.userId !== userId || reservation.settled))
+    throw new Error('Invalid token reservation')
+
+  const actual = Math.max(0, Math.ceil(inputTokens + outputTokens))
+  // Provider usage is recorded in full even if an external provider ignores the cap.
+  const charged = reservation ? Math.min(reservation.amount, actual) : actual
+
+  if (charged !== actual)
+    logger.warn({ userId, model, charged, actual }, 'Provider exceeded reserved token budget')
 
   const date = new Date().toISOString().split('T')[0]
   const inSec = audioDuration?.inputAudioSeconds ? Math.round(audioDuration.inputAudioSeconds * 100) / 100 : 0
@@ -100,8 +117,16 @@ export async function trackTokenUsage(
         },
       }),
       db.update(schema.users).set({
-        usedTokens: sql`${schema.users.usedTokens} + ${inputTokens + outputTokens}`,
-      }).where(eq(schema.users.id, userId)),
+        usedTokens: sql`${schema.users.usedTokens} + ${charged}`,
+      }).where(and(eq(schema.users.id, userId), reservation ? eq(schema.users.periodStart, reservation.periodStart) : undefined)),
+      ...(reservation
+        ? [
+            db.update(schema.limitHistory).set({
+              usedTokens: sql`${schema.limitHistory.usedTokens} + ${charged}`,
+            }).where(and(eq(schema.limitHistory.userId, userId), eq(schema.limitHistory.periodStart, reservation.periodStart))),
+            db.delete(schema.tokenReservations).where(eq(schema.tokenReservations.id, reservation.id)),
+          ]
+        : []),
       db.insert(schema.llmLogs).values({
         userId,
         action,
@@ -114,8 +139,14 @@ export async function trackTokenUsage(
         audioOutputSeconds: outSec > 0 ? outSec : null,
       }),
     ]))
+
+    if (reservation)
+      reservation.settled = true
   }
   catch (error) {
     logger.error(error, '[Token Tracker Error]')
+
+    if (reservation)
+      throw error
   }
 }

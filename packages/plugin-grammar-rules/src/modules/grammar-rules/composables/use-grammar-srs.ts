@@ -12,6 +12,25 @@ const INTERVALS_DAYS: Record<GrammarMasteryLevel, number> = {
   mastered: 21,
 }
 
+function importLegacy(scope: string, key: string, current: Record<string, GrammarSrsItem>) {
+  const marker = `${SRS_STORAGE_KEY}:migrated`
+
+  if (localStorage.getItem('insight_legacy_plugin_owner') !== scope || localStorage.getItem(marker))
+    return current
+
+  const raw = localStorage.getItem(SRS_STORAGE_KEY)
+
+  if (!raw)
+    return current
+
+  const legacy: Record<string, GrammarSrsItem> = JSON.parse(raw)
+  const merged = { ...legacy, ...current }
+  localStorage.setItem(key, JSON.stringify(merged))
+  localStorage.setItem(marker, scope)
+
+  return merged
+}
+
 export function useGrammarSrs(rules: Ref<Rule[]>, lang: Ref<string>, scope = getPluginApi('grammar-rules')?.user.getStorageScope?.()) {
   const storageKey = scope ? `${SRS_STORAGE_KEY}:${scope}` : null
   const now = ref(Date.now())
@@ -41,6 +60,15 @@ export function useGrammarSrs(rules: Ref<Rule[]>, lang: Ref<string>, scope = get
   }
 
   loadFromStorage()
+
+  if (scope && storageKey) {
+    try {
+      srsMap.value = importLegacy(scope, storageKey, srsMap.value)
+    }
+    catch (error) {
+      console.warn('Failed to import legacy SRS state', error)
+    }
+  }
 
   const getRuleSrs = (ruleId: string): GrammarSrsItem => {
     const key = `${lang.value}:${ruleId}`

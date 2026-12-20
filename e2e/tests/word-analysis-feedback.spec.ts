@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { ADMIN_CREDENTIALS, expect, test } from '../fixtures'
+import { expect, getAdminToken, test } from '../fixtures'
 import { buildMinimalEpub, E2E_SERVER_URL } from './reader-ai.helpers'
 
 const credentials = { login: 'feedback-reader', password: 'feedback-test-password' }
@@ -13,9 +13,7 @@ const feedbackPath = '/api/llm/word-analysis/feedback'
 const adminPath = '/api/admin/word-analysis-feedback'
 
 test('оценка разбора в узкой карточке меняется, запоминается и снимается', async ({ page, request }) => {
-  const adminLogin = await request.post(`${E2E_SERVER_URL}/api/auth/login`, { data: ADMIN_CREDENTIALS })
-  expect(adminLogin.ok()).toBe(true)
-  const adminHeaders = { Authorization: `Bearer ${(await adminLogin.json()).token}` }
+  const adminHeaders = { Authorization: `Bearer ${await getAdminToken(request)}` }
   const created = await request.post(`${E2E_SERVER_URL}/api/admin/users`, {
     headers: adminHeaders,
     data: { username: credentials.login, password: credentials.password, role: 'user' },

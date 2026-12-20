@@ -1,3 +1,4 @@
+import type { FilteredWords } from '@injurka/insight-book-contracts'
 import type { UserDictItem } from '~/01.shared/types/models'
 import { computed, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
@@ -17,6 +18,19 @@ export const useDictionaryFiltersStore = defineStore('dictionary-filters', () =>
   const selectedDifficulty = ref<(string | 'all' | 'none')[]>(['all'])
   const selectedStatus = ref<('all' | '0' | '1' | '2' | '3')[]>(['all'])
   const selectedWordIds = ref<Set<number>>(new Set())
+
+  const allMatching = ref<{ filter: FilteredWords['filter'], total: number } | null>(null)
+  const selectedCount = computed(() => allMatching.value
+    ? Math.max(0, allMatching.value.total - selectedWordIds.value.size)
+    : selectedWordIds.value.size)
+  function isSelected(id: number) {
+    return selectedWordIds.value.has(id) !== !!allMatching.value
+  }
+  function selection() {
+    const ids = [...selectedWordIds.value]
+
+    return allMatching.value ? { filter: allMatching.value.filter, excludedIds: ids } : ids
+  }
 
   const availableLanguages = computed<string[]>(() => {
     const langs = new Set<string>(dictionaryWords.value.map(wordItem => wordItem.language))
@@ -46,29 +60,39 @@ export const useDictionaryFiltersStore = defineStore('dictionary-filters', () =>
   }
 
   function clearSelection() {
+    allMatching.value = null
+
     if (selectedWordIds.value.size === 0)
       return
 
     selectedWordIds.value = new Set()
   }
 
-  function selectAllFiltered() {
+  function selectAllFiltered(filter?: FilteredWords['filter'], total = 0) {
+    clearSelection()
+
+    if (filter) {
+      allMatching.value = { filter, total }
+
+      return
+    }
+
     selectedWordIds.value = new Set(filteredWords.value.map(wordItem => wordItem.id))
   }
 
   async function bulkDelete() {
-    const ids = Array.from(selectedWordIds.value)
+    const count = selectedCount.value
 
-    if (!ids.length)
+    if (!count)
       return
 
     try {
-      await repos.dictionary.bulkDelete(ids)
-      dictionaryWords.value = dictionaryWords.value.filter(wordItem => !ids.includes(wordItem.id))
+      await repos.dictionary.bulkDelete(selection())
+      dictionaryWords.value = dictionaryWords.value.filter(wordItem => !isSelected(wordItem.id))
       clearSelection()
-      toast.success(`Удалено ${ids.length} слов`)
+      toast.success(`Удалено ${count} слов`)
 
-      trackEvent('bulk_words_deleted', { count: ids.length })
+      trackEvent('bulk_words_deleted', { count })
     }
     catch {
       toast.error('Ошибка удаления')
@@ -76,21 +100,21 @@ export const useDictionaryFiltersStore = defineStore('dictionary-filters', () =>
   }
 
   async function bulkMoveToDecks(deckIds: number[]) {
-    const ids = Array.from(selectedWordIds.value)
+    const count = selectedCount.value
 
-    if (!ids.length)
+    if (!count)
       return
 
     try {
-      await repos.dictionary.bulkMove(ids, deckIds)
+      await repos.dictionary.bulkMove(selection(), deckIds)
       dictionaryWords.value.forEach((wordItem) => {
-        if (ids.includes(wordItem.id))
+        if (isSelected(wordItem.id))
           wordItem.deckIds = [...deckIds]
       })
       clearSelection()
-      toast.success(`Перемещено ${ids.length} слов`)
+      toast.success(`Перемещено ${count} слов`)
 
-      trackEvent('bulk_words_moved', { count: ids.length })
+      trackEvent('bulk_words_moved', { count })
     }
     catch {
       toast.error('Ошибка перемещения')
@@ -104,6 +128,9 @@ export const useDictionaryFiltersStore = defineStore('dictionary-filters', () =>
     selectedDifficulty,
     selectedStatus,
     selectedWordIds,
+    selectedCount,
+    isSelected,
+    allMatching,
     availableLanguages,
     filteredWords,
     toggleWordSelection,

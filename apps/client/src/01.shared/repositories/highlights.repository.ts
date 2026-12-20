@@ -54,6 +54,7 @@ export class DefaultHighlightsRepository implements IHighlightsRepository {
   }
 
   async create(data: Parameters<IHighlightsRepository['create']>[0]): Promise<Highlight> {
+    const account = getAuthContext().userId
     const idempotencyKey = generateIdempotencyKey()
     const online = !isEffectivelyOffline()
     const queueOfflineCreate = async (): Promise<Highlight> => {
@@ -92,7 +93,7 @@ export class DefaultHighlightsRepository implements IHighlightsRepository {
       return applyAcl(HighlightSchema, raw, 'highlights.create()')
     }
     catch (error) {
-      if (canUseOfflineFallback(error))
+      if (account === getAuthContext().userId && canUseOfflineFallback(error))
         return queueOfflineCreate()
 
       throw error

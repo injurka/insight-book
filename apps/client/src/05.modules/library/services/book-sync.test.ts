@@ -13,6 +13,7 @@ const hoisted = vi.hoisted(() => {
     fetchImageBlob: vi.fn(),
     saveLocalCover: vi.fn(),
     getPage: vi.fn(),
+    missingBookPages: vi.fn(),
     checkMangaCache: vi.fn(),
     getMangaOcr: vi.fn(),
     getLocalImage: vi.fn(),
@@ -21,10 +22,10 @@ const hoisted = vi.hoisted(() => {
   }
   const analysisRepo = {
     getAllCacheAll: vi.fn(),
-    getLocalAnalysis: vi.fn(),
+    getLocalAnalyses: vi.fn(),
     checkCache: vi.fn(),
     analyzeBatch: vi.fn(),
-    saveLocalAnalysis: vi.fn(),
+    saveLocalAnalyses: vi.fn(),
     getLocalTts: vi.fn(),
     generateTts: vi.fn(),
     saveLocalTts: vi.fn(),
@@ -143,12 +144,13 @@ describe('startWholeBookSync', () => {
     hoisted.bookRepo.getLocalImage.mockResolvedValue(null)
     hoisted.bookRepo.saveLocalImage.mockResolvedValue(undefined)
     hoisted.bookRepo.getPageDict.mockResolvedValue({})
+    hoisted.bookRepo.missingBookPages.mockResolvedValue([])
 
     hoisted.analysisRepo.getAllCacheAll.mockResolvedValue({ results: [] })
-    hoisted.analysisRepo.getLocalAnalysis.mockResolvedValue(null)
+    hoisted.analysisRepo.getLocalAnalyses.mockResolvedValue(new Map())
     hoisted.analysisRepo.checkCache.mockResolvedValue({ results: [] })
     hoisted.analysisRepo.analyzeBatch.mockResolvedValue({ results: [] })
-    hoisted.analysisRepo.saveLocalAnalysis.mockResolvedValue(true)
+    hoisted.analysisRepo.saveLocalAnalyses.mockResolvedValue(true)
     hoisted.analysisRepo.getLocalTts.mockResolvedValue(null)
     hoisted.analysisRepo.generateTts.mockResolvedValue({ audioBase64: 'QUJD' })
     hoisted.analysisRepo.saveLocalTts.mockResolvedValue(true)
@@ -215,7 +217,7 @@ describe('startWholeBookSync', () => {
   it('reports failed local writes without counting them as cached', async () => {
     hoisted.bookRepo.getPage.mockResolvedValueOnce(makeTextPage(1, ['First.']))
     hoisted.analysisRepo.checkCache.mockResolvedValueOnce({ results: [{ sentence: 'First.', analysis: {} }] })
-    hoisted.analysisRepo.saveLocalAnalysis.mockResolvedValueOnce(false)
+    hoisted.analysisRepo.saveLocalAnalyses.mockResolvedValueOnce(false)
     hoisted.analysisRepo.saveLocalTts.mockResolvedValueOnce(false)
     await runBookSync(makeBook({ totalPages: 1 }), { ...baseOptions, analyzeSentences: true, ttsSentences: true })
     expect(syncProgress.value).toMatchObject({
@@ -257,7 +259,7 @@ describe('startWholeBookSync', () => {
         1,
         i,
         true,
-        { signal: expect.any(AbortSignal) },
+        { signal: expect.any(AbortSignal), requireSavedPage: true },
       )
     }
 
@@ -447,13 +449,13 @@ describe('startWholeBookSync', () => {
       expect.any(AbortSignal),
     )
     // Server-cached sentence is stored locally without LLM analysis
-    expect(hoisted.analysisRepo.saveLocalAnalysis).toHaveBeenCalledWith('Cached on server.', serverAnalysis, 'en')
+    expect(hoisted.analysisRepo.saveLocalAnalyses).toHaveBeenCalledWith([{ sentence: 'Cached on server.', analysis: serverAnalysis }], 'en', 'ru')
     // Only the missing sentence goes to analyzeBatch
     expect(hoisted.analysisRepo.analyzeBatch).toHaveBeenCalledTimes(1)
     const batchItems = hoisted.analysisRepo.analyzeBatch.mock.calls[0][1]
     expect(batchItems).toHaveLength(1)
     expect(batchItems[0].sentence).toBe('Needs analysis.')
-    expect(hoisted.analysisRepo.saveLocalAnalysis).toHaveBeenCalledWith('Needs analysis.', { meanings: ['llm'] }, 'en')
+    expect(hoisted.analysisRepo.saveLocalAnalyses).toHaveBeenCalledWith([{ sentence: 'Needs analysis.', analysis: { meanings: ['llm'] } }], 'en', 'ru')
 
     expect(syncProgress.value.sentencesTotal).toBe(2)
     expect(syncProgress.value.sentencesDone).toBe(2)
@@ -461,28 +463,43 @@ describe('startWholeBookSync', () => {
     expect(syncState.value).toBe('finished')
   })
 
-  it('hydrates server cache in bulk via getAllCacheAll when analysis is requested', async () => {
+  it('reports evicted EPUB pages at completion after the download initially succeeded', async () => {
+    hoisted.libraryState.books = [makeBook({ totalPages: 3 })]
+    hoisted.bookRepo.missingBookPages.mockResolvedValueOnce([1, 2])
+    await startWholeBookSync(1, baseOptions)
+    expect(syncErrorCode.value).toBe('PARTIAL_SYNC')
+    expect(syncProgress.value).toMatchObject({ missing: [1, 2], pagesTotal: 3, pagesDone: 1 })
+  })
+
+  it('loads missing analyses in bounded batches without fetching the entire book', async () => {
     hoisted.libraryState.books = [makeBook({ totalPages: 1 })]
-    hoisted.bookRepo.getPage.mockImplementation(async () => makeTextPage(1, ['Hello world']))
-    const bulkAnalysis = { meanings: ['bulk'] }
-    hoisted.analysisRepo.getAllCacheAll.mockResolvedValue({
-      results: [{ sentence: 'Hello world', analysis: bulkAnalysis }],
-    })
-    // After getAllCacheAll hydrates local storage, getLocalAnalysis will return the cached data
-    hoisted.analysisRepo.getLocalAnalysis.mockResolvedValue(bulkAnalysis)
-
+    const lines = Array.from({ length: 68 }, (_, n) => `Sentence ${n}.`)
+    hoisted.bookRepo.getPage.mockResolvedValueOnce(makeTextPage(1, lines))
+    hoisted.analysisRepo.checkCache.mockImplementation(async (_id: number, items: { text: string }[]) => ({
+      results: items.map(item => ({ sentence: item.text, analysis: { meanings: [] } })),
+    }))
     await startWholeBookSync(1, { ...baseOptions, analyzeSentences: true })
+    expect(hoisted.analysisRepo.getAllCacheAll).not.toHaveBeenCalled()
+    expect(hoisted.analysisRepo.getLocalAnalyses).toHaveBeenCalledTimes(1)
+    expect(hoisted.analysisRepo.saveLocalAnalyses.mock.calls.map(args => args[0].length)).toEqual([32, 32, 4])
+    expect(hoisted.analysisRepo.analyzeBatch).not.toHaveBeenCalled()
+    expect(syncProgress.value.totalPreloadedCache).toBe(68)
+    expect(syncState.value).toBe('finished')
 
-    expect(hoisted.analysisRepo.getAllCacheAll).toHaveBeenCalledWith(1, 'ru')
-    expect(hoisted.analysisRepo.saveLocalAnalysis).toHaveBeenCalledWith('Hello world', bulkAnalysis, 'en')
-    expect(syncProgress.value.totalPreloadedCache).toBe(1)
+    hoisted.bookRepo.getPage.mockResolvedValueOnce(makeTextPage(1, lines))
+    hoisted.analysisRepo.getLocalAnalyses.mockResolvedValueOnce(new Map(lines.map(text => [text, { meanings: [] }])))
+    await startWholeBookSync(1, { ...baseOptions, analyzeSentences: true })
+    expect(hoisted.analysisRepo.checkCache).toHaveBeenCalledTimes(3)
+    expect(hoisted.analysisRepo.saveLocalAnalyses).toHaveBeenCalledTimes(3)
+    expect(hoisted.analysisRepo.analyzeBatch).not.toHaveBeenCalled()
+    expect(syncProgress.value.sentencesFromCache).toBe(68)
     expect(syncState.value).toBe('finished')
   })
 
   it('skips analysis for sentences already in local cache', async () => {
     hoisted.libraryState.books = [makeBook({ totalPages: 1 })]
     hoisted.bookRepo.getPage.mockImplementation(async () => makeTextPage(1, ['Already known.']))
-    hoisted.analysisRepo.getLocalAnalysis.mockResolvedValue({ meanings: ['cached'] })
+    hoisted.analysisRepo.getLocalAnalyses.mockResolvedValue(new Map([['Already known.', { meanings: ['cached'] }]]))
 
     await startWholeBookSync(1, { ...baseOptions, analyzeSentences: true })
 
@@ -596,7 +613,7 @@ describe('startWholeBookSync', () => {
   it('stops sync immediately and sets error state when token limit is exceeded during analysis', async () => {
     hoisted.libraryState.books = [makeBook({ totalPages: 5 })]
     hoisted.bookRepo.getPage.mockImplementation(async (_id: number, num: number) => makeTextPage(num, [`Sentence on page ${num}`]))
-    hoisted.analysisRepo.getLocalAnalysis.mockResolvedValue(null)
+    hoisted.analysisRepo.getLocalAnalyses.mockResolvedValue(new Map())
     hoisted.analysisRepo.checkCache.mockResolvedValue({ results: [] })
 
     const tokenLimitError = Object.assign(new Error('AI token limit exceeded'), {

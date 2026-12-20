@@ -1,7 +1,8 @@
-import type { DictionaryPage, DictionaryPageOptions } from '~/01.shared/types/schemas/dictionary.schema'
+import type { FilteredWords } from '@injurka/insight-book-contracts'
+import type { DictionaryPage } from '~/01.shared/types/schemas/dictionary.schema'
 import { useQuery } from '@pinia/colada'
 import { refDebounced } from '@vueuse/core'
-import { computed, ref, watch } from 'vue'
+import { computed, shallowReactive, shallowRef, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
 import { useAuthStore } from '~/01.shared/store/auth.store'
@@ -15,22 +16,25 @@ export function usePagedDictionary() {
   const settings = useGlobalSettingsStore()
   const filters = useDictionaryFiltersStore()
   const search = refDebounced(computed(() => filters.searchTerm), 300)
-  const offset = ref(0)
-  const metadata = ref<DictionaryPage | null>(null)
-  const options = computed<DictionaryPageOptions>(() => ({
-    limit: 50,
+  const position = shallowRef<{ offset: number, beforeUpdatedAt?: string, beforeId?: number }>({ offset: 0 })
+  const index = new Map<number, number>()
+  const metadata = shallowRef<DictionaryPage | null>(null)
+  const filter = computed<FilteredWords['filter']>(() => ({
+    targetLang: settings.appLanguage,
     search: search.value,
     language: filters.selectedLanguage,
     decks: filters.selectedDeckId.join(',') || 'all',
     difficulties: filters.selectedDifficulty.join(',') || 'all',
     statuses: filters.selectedStatus.join(',') || 'all',
   }))
+  const options = computed(() => ({ ...filter.value, limit: 50 }))
   const scope = computed(() => JSON.stringify(scopedQueryKey(queryKeys.dictionary.page(options.value, settings.appLanguage))))
-  const key = computed(() => scopedQueryKey(queryKeys.dictionary.page({ ...options.value, offset: offset.value }, settings.appLanguage)))
+  const key = computed(() => scopedQueryKey(queryKeys.dictionary.page({ ...options.value, ...position.value }, settings.appLanguage)))
 
   watch(scope, () => {
-    offset.value = 0
-    dictionaryWords.value = []
+    position.value = { offset: 0 }
+    index.clear()
+    dictionaryWords.value = shallowReactive([])
     metadata.value = null
     filters.clearSelection()
   }, { immediate: true, flush: 'sync' })
@@ -47,40 +51,65 @@ export function usePagedDictionary() {
     refetchOnWindowFocus: false,
     query: async ({ signal }) => {
       const requestScope = scope.value
-      const requestOffset = offset.value
-      const page = await repos.dictionary.page({ ...options.value, offset: requestOffset }, { signal })
+      const requestOffset = position.value.offset
+      const page = await repos.dictionary.page({ ...options.value, ...position.value }, { signal })
 
       return { page, scope: requestScope, offset: requestOffset }
     },
   })
 
   watch(data, (result) => {
-    if (!result || result.scope !== scope.value || result.offset !== offset.value)
+    if (!result || result.scope !== scope.value || result.offset !== position.value.offset)
       return
 
-    metadata.value = result.page
-    const previous = result.offset === 0 ? [] : dictionaryWords.value
-    const merged = new Map(previous.map(word => [word.id, word]))
+    const page = result.page
 
-    for (const word of result.page.items)
-      merged.set(word.id, word)
+    if (result.offset === 0 || !metadata.value) {
+      dictionaryWords.value = shallowReactive([])
+      index.clear()
+      metadata.value = page
+    }
+    else {
+      metadata.value = { ...metadata.value, items: page.items, nextOffset: page.nextOffset, total: page.total }
+    }
 
-    dictionaryWords.value = [...merged.values()]
+    const words = dictionaryWords.value
+
+    if (words.length !== index.size) {
+      index.clear()
+      words.forEach((word, i) => index.set(word.id, i))
+    }
+
+    for (const word of page.items) {
+      const current = index.get(word.id)
+
+      if (current === undefined) {
+        index.set(word.id, words.length)
+        words.push(word)
+      }
+      else {
+        words[current] = word
+      }
+    }
   }, { immediate: true, flush: 'sync' })
 
   async function loadMore() {
     if (error.value || (!isLoading.value && metadata.value?.nextOffset == null))
       return
 
-    if (!isLoading.value && metadata.value?.nextOffset != null)
-      offset.value = metadata.value.nextOffset
+    if (!isLoading.value && metadata.value?.nextOffset != null) {
+      const last = metadata.value.items.at(-1)
+      position.value = { offset: metadata.value.nextOffset, beforeId: last?.id, beforeUpdatedAt: last?.updatedAt }
+    }
 
     await refresh()
   }
 
   async function reload(force = true) {
     if (force) {
-      offset.value = 0
+      if (position.value.offset)
+        position.value = { offset: 0 }
+
       filters.clearSelection()
     }
 
@@ -106,6 +135,7 @@ export function usePagedDictionary() {
 
   return {
     metadata,
+    filter,
     isLoading,
     error,
     loadMore,

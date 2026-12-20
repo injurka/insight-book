@@ -17,6 +17,10 @@ export function isDumpFile(key: string): boolean {
 
 const dumpManifestSchema = z.object({
   version: z.literal(1),
+  databases: z.object({
+    main: z.enum(['snapshot', 'external']),
+    catalog: z.enum(['snapshot', 'external']),
+  }).optional(),
   files: z.array(z.string().refine(isDumpFile)).min(1).refine(files => new Set(files).size === files.length),
 })
 
@@ -33,7 +37,19 @@ export async function readDumpManifest(storage: IStorageService, prefix: string)
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(file.buffer))
 
-    return dumpManifestSchema.safeParse(parsed).data?.files ?? null
+    const manifest = dumpManifestSchema.safeParse(parsed).data
+
+    if (!manifest)
+      return null
+
+    const { databases, files } = manifest
+
+    if (databases && ((databases.main === 'snapshot') !== files.includes(mainDumpDatabase)
+      || (databases.catalog === 'snapshot') !== files.includes(catalogDumpDatabase))) {
+      return null
+    }
+
+    return files
   }
   catch {
     return null

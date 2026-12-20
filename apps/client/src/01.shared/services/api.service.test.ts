@@ -308,7 +308,7 @@ describe('api service', () => {
     await api.dictionary.autoFillWord('gift', 'en')
     await api.dictionary.generateDeepDive('gift', 'en', 'collocations')
     await api.dictionary.checkPronunciation('gift', 'en', blob)
-    await api.dictionary.importCsv([])
+    await api.dictionary.importCsv({ rows: [{ a: 'word' }], mapping: { word: 'a' }, language: 'en' })
     await api.dictionary.catalog()
     await api.dictionary.catalogWords(1)
     await api.dictionary.cloneCatalog(1)

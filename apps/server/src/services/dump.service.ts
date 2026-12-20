@@ -55,6 +55,9 @@ async function copyPrefixToDump(
   const files = keys.filter(key => !key.endsWith('/'))
   // Bound memory by active streams, independent of file size. Never publish a partial batch.
   const concurrency = 3
+  const maxBytes = 16 * 1024 * 1024
+  const transfers = new Set<Promise<void>>()
+  let activeBytes = 0
 
   for (let i = 0; i < files.length; i += concurrency) {
     const results = await Promise.allSettled(files.slice(i, i + concurrency).map(async (key) => {
@@ -66,7 +69,22 @@ async function copyPrefixToDump(
       if (!stream)
         throw new Error(`Could not read ${key} while creating dump`)
 
-      await targetDumpStorage.uploadStream(`${dumpPrefix}/uploads/${key}`, stream)
+      // Files larger than the combined budget run alone and still stream.
+      while (transfers.size && activeBytes + stream.size > maxBytes)
+        await Promise.race(transfers)
+
+      const gate = Promise.withResolvers<void>()
+      transfers.add(gate.promise)
+      activeBytes += stream.size
+
+      try {
+        await targetDumpStorage.uploadStream(`${dumpPrefix}/uploads/${key}`, stream)
+      }
+      finally {
+        activeBytes -= stream.size
+        transfers.delete(gate.promise)
+        gate.resolve()
+      }
     }))
     const failure = results.find(result => result.status === 'rejected')
 

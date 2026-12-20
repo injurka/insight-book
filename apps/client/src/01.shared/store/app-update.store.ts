@@ -302,7 +302,7 @@ export const useAppUpdateStore = defineStore('appUpdate', {
     },
 
     async downloadUpdateInApp() {
-      if (!isAndroidApp || !this.apkUrl)
+      if (!isAndroidApp || !this.apkUrl || this.isDownloading)
         return
 
       const toastStore = useToastStore()
@@ -323,7 +323,7 @@ export const useAppUpdateStore = defineStore('appUpdate', {
           const payload = event.payload
           this.downloadedBytes = payload.downloaded
           this.totalBytes = payload.total
-          this.downloadProgress = Math.round(payload.percentage)
+          this.downloadProgress = payload.done ? 100 : Math.min(99, Math.round(payload.percentage))
 
           if (payload.done && payload.path) {
             this.downloadedFilePath = payload.path

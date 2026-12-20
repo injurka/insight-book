@@ -1,13 +1,13 @@
-import type { Page } from '@playwright/test'
+import type { APIRequestContext, Page } from '@playwright/test'
 import { test as base } from '@playwright/test'
 
 export const ADMIN_CREDENTIALS = { login: 'admin', password: 'admin' }
 
-let adminToken: string | undefined
+let adminToken = process.env.INSIGHT_E2E_ADMIN_TOKEN
 
-export async function openAsAdmin(page: Page) {
+export async function getAdminToken(request: APIRequestContext) {
   if (!adminToken) {
-    const login = await page.request.post('/api/auth/login', { data: ADMIN_CREDENTIALS })
+    const login = await request.post('/api/auth/login', { data: ADMIN_CREDENTIALS })
     if (!login.ok())
       throw new Error(`E2E admin login failed (${login.status()})`)
 
@@ -15,6 +15,22 @@ export async function openAsAdmin(page: Page) {
     adminToken = response.token
   }
 
+  return adminToken
+}
+
+export function cleanupEnglishWords(...words: string[]) {
+  test.afterEach(async ({ request }) => {
+    const headers = { Authorization: `Bearer ${await getAdminToken(request)}` }
+    for (const word of words) {
+      const response = await request.delete(`/api/dictionary/${encodeURIComponent(word)}?language=en&targetLang=ru`, { headers })
+      if (!response.ok())
+        throw new Error(`Failed to clean up test word (${response.status()})`)
+    }
+  })
+}
+
+export async function openAsAdmin(page: Page) {
+  const adminToken = await getAdminToken(page.request)
   const session = await page.request.post('/api/auth/session/upgrade', {
     headers: { Authorization: `Bearer ${adminToken}` },
   })
@@ -27,7 +43,9 @@ export async function openAsAdmin(page: Page) {
       sessionStorage.setItem('insight_e2e_session_initialized', '1')
     }
   })
+  const ready = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/me' && response.ok())
   await page.goto('/')
+  await ready
 }
 
 /**

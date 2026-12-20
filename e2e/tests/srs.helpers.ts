@@ -1,5 +1,5 @@
 import type { APIRequestContext } from '@playwright/test'
-import { ADMIN_CREDENTIALS } from '../fixtures'
+import { getAdminToken } from '../fixtures'
 
 export interface SeedWord {
   word: string
@@ -15,12 +15,7 @@ export interface SeedWord {
  * на e2e backend, поэтому относительные пути работают.
  */
 export async function seedDictionaryWords(request: APIRequestContext, words: SeedWord[]) {
-  const loginRes = await request.post('/api/auth/login', {
-    data: { login: ADMIN_CREDENTIALS.login, password: ADMIN_CREDENTIALS.password },
-  })
-  if (!loginRes.ok())
-    throw new Error(`API login failed: ${loginRes.status()} ${await loginRes.text()}`)
-  const { token } = await loginRes.json()
+  const token = await getAdminToken(request)
 
   const headers = { Authorization: `Bearer ${token}` }
   for (const w of words) {

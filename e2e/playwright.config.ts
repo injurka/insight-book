@@ -25,6 +25,7 @@ const SERVER_URL = `http://127.0.0.1:${SERVER_PORT}`
 const CLIENT_URL = `http://localhost:${CLIENT_PORT}`
 
 export default defineConfig({
+  globalSetup: './global-setup.ts',
   testDir: './tests',
   outputDir: './test-results',
   fullyParallel: false,

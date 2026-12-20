@@ -24,7 +24,7 @@ export const useDictionaryStore = defineStore('dictionary', () => {
   onScopeDispose(registerSessionCleanup(() => {
     words.value = []
     decksStore.decks = []
-    filtersStore.selectedWordIds.clear()
+    filtersStore.clearSelection()
     isManualLoading.value = false
   }))
 
@@ -124,14 +124,12 @@ export const useDictionaryStore = defineStore('dictionary', () => {
   }
   const toggleWordSelection = (id: number) => filtersStore.toggleWordSelection(id)
   const clearSelection = () => filtersStore.clearSelection()
-  const selectAllFiltered = async () => {
-    try {
+  const selectAllFiltered = () => filtersStore.selectAllFiltered(pagination.filter.value, filteredCount.value)
+  async function selectedWordsForExport() {
+    if (filtersStore.allMatching)
       await pagination.loadAll()
-      filtersStore.selectAllFiltered()
-    }
-    catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Не удалось загрузить слова')
-    }
+
+    return words.value.filter(word => filtersStore.isSelected(word.id))
   }
   const bulkDelete = async () => {
     await filtersStore.bulkDelete()
@@ -169,6 +167,9 @@ export const useDictionaryStore = defineStore('dictionary', () => {
     retryLoad: pagination.retry,
     getWord: (word: string, language?: string) => repos.dictionary.get(word, language),
     selectedWordIds,
+    selectedCount: computed(() => filtersStore.selectedCount),
+    isSelected: filtersStore.isSelected,
+    selectedWordsForExport,
 
     fetchDictionary,
     fetchDecks,

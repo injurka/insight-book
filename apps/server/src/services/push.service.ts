@@ -12,7 +12,6 @@ import { callLlmJsonWithRetry } from '../utils/llm-api'
 import { logger } from '../utils/logger'
 import { assertSafeOutboundUrl, createPinnedHttpsAgent, resolveSafeOutboundUrl } from '../utils/outbound-url'
 import { checkTokenLimit } from './limits.service'
-import { trackConfiguredUsage } from './token.service'
 
 const MAX_PUSH_COUNT = 10
 const HH_MM_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/
@@ -211,18 +210,7 @@ export async function sendDailyMotivations(customMessage?: string) {
               AbortSignal.timeout(15000),
               config,
               raw => parseLlmJson<{ message: string }>(raw),
-              (usage, rawText, messagesUsed) => {
-                trackConfiguredUsage(
-                  config,
-                  userId,
-                  'push_word',
-                  config.model,
-                  usage.promptTokens,
-                  usage.completionTokens,
-                  JSON.stringify(messagesUsed, null, 2),
-                  rawText,
-                )
-              },
+              { userId, action: 'push_word' },
             )
 
             if (parsed && parsed.message) {
@@ -247,18 +235,7 @@ export async function sendDailyMotivations(customMessage?: string) {
               AbortSignal.timeout(10000),
               config,
               raw => parseLlmJson<{ message: string }>(raw),
-              (usage, rawText, messagesUsed) => {
-                trackConfiguredUsage(
-                  config,
-                  userId,
-                  'push_general',
-                  config.model,
-                  usage.promptTokens,
-                  usage.completionTokens,
-                  JSON.stringify(messagesUsed, null, 2),
-                  rawText,
-                )
-              },
+              { userId, action: 'push_general' },
             )
 
             if (parsed && parsed.message) {

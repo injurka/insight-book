@@ -1,5 +1,7 @@
-import { expect, openAsAdmin, test } from '../fixtures'
+import { cleanupEnglishWords, expect, openAsAdmin, test } from '../fixtures'
 import { seedDictionaryWords } from './srs.helpers'
+
+cleanupEnglishWords('contextual')
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 

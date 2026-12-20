@@ -48,6 +48,72 @@ beforeEach(async () => {
   vi.stubGlobal('caches', { open: async () => cache, delete: vi.fn().mockResolvedValue(true) })
 })
 
+it('tracks 200 pages, overwrites and purges without scanning pages after initialization', async () => {
+  const { getTrackedScopeBytes } = await import('./offline-quota')
+  expect(await getTrackedScopeBytes('u1')).toBe(0)
+  const where = vi.spyOn(offlineDb.bookPages, 'where')
+  const save = (pageNum: number, length = 500) => offlineService.savePage(1, pageNum, {
+    pageNum,
+    bookId: 1,
+    totalPages: 200,
+    content: 'a'.repeat(length),
+  })
+
+  for (let i = 1; i <= 200; i++)
+    await save(i)
+
+  await Promise.all([save(1, 200), save(1, 100), save(2, 300)])
+  expect(where).not.toHaveBeenCalledWith('scope')
+  where.mockRestore()
+  const records = await offlineDb.bookPages.toArray()
+  expect(records).toHaveLength(200)
+  const total = records.reduce((sum, record) => sum + record.sizeBytes, 0)
+  expect(await getTrackedScopeBytes('u1')).toBe(total)
+  await offlineDb.cacheUsage.delete('u1')
+  expect(await getTrackedScopeBytes('u1')).toBe(total)
+  await offlineService.clearBookCache(1)
+  expect(await getTrackedScopeBytes('u1')).toBe(0)
+}, 15000)
+
+it('does not credit a failed Cache API eviction to the available space', async () => {
+  const { evictLruForScope } = await import('./offline-eviction')
+  await offlineService.saveImage(7, 1, new Blob(['image']))
+  const deletion = vi.spyOn(cache, 'delete').mockRejectedValueOnce(new Error('I/O failure'))
+
+  try {
+    expect(await evictLruForScope('u1', 1)).toBe(0)
+    expect(await offlineDb.cacheUsage.get('u1')).toMatchObject({ sizeBytes: 5 })
+    expect(await offlineDb.mediaBlobs.count()).toBe(1)
+    expect(await evictLruForScope('u1', 1)).toBe(5)
+    expect(await offlineDb.cacheUsage.get('u1')).toMatchObject({ sizeBytes: 0 })
+  }
+  finally {
+    deletion.mockRestore()
+  }
+})
+
+it('invalidates offline pages after changing book language', async () => {
+  const info = { id: 7, title: 'Book', language: 'en' } as Book
+  await offlineService.saveBookInfo(7, info)
+  await offlineService.saveBooksList([info])
+  const page = {
+    bookId: 7,
+    pageNum: 1,
+    totalPages: 1,
+    content: 'old',
+    nlpVersion: 1,
+    nlpLanguage: 'en',
+  }
+  await offlineService.savePage(7, 1, page)
+  expect(await offlineService.getPage(7, 1)).toEqual(page)
+  await offlineService.saveBooksList([{ ...info, language: 'zh' }])
+  expect(await offlineService.getPage(7, 1)).toBeNull()
+  expect(await offlineDb.cacheUsage.get('u1')).toMatchObject({ sizeBytes: 0 })
+  expect(await offlineService.savePage(7, 1, page)).toBe(false)
+  expect(await offlineDb.bookPages.count()).toBe(0)
+  expect(await offlineService.getPage(7, 1)).toBeNull()
+})
+
 it('keeps deck snapshots separate by translation language', async () => {
   const decks = [{ id: 1, name: 'Ru', language: 'en' }] as DictDeck[]
   await offlineService.saveDecks(decks, 'ru')

@@ -144,7 +144,11 @@ export const OcrBlockSchema = z.object({
   h: z.number().default(0),
 })
 
+export const EPUB_NLP_VERSION = 1
+
 export const PagePayloadSchema = z.object({
+  nlpLanguage: z.string().optional(),
+  nlpVersion: z.number().optional(),
   bookId: z.number(),
   pageNum: z.number(),
   totalPages: z.number(),

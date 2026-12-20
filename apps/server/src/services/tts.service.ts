@@ -15,7 +15,7 @@ import * as schema from '../db/schema'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
 import { measureProvider, recordCache } from './ai-metrics'
-import { checkTokenLimit } from './limits.service'
+import { reserveTokens } from './token-reservation'
 import { trackConfiguredUsage } from './token.service'
 
 const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-tts'
@@ -50,7 +50,7 @@ async function generateAndCacheTts(
   const fallbackModel = config.fallbackTtsModel!
 
   const estimatedTokens = Math.max(TOKEN_WEIGHTS.MIN_TTS_TOKENS, normalizedText.length * TOKEN_WEIGHTS.TTS_CHAR_MULTIPLIER)
-  await checkTokenLimit(userId, estimatedTokens)
+  await using reservation = await reserveTokens(userId, estimatedTokens)
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -163,7 +163,7 @@ async function generateAndCacheTts(
   const durationSeconds = await getAudioDurationSeconds(audioBuffer)
   const billableTokens = Math.max(TOKEN_WEIGHTS.MIN_TTS_TOKENS, normalizedText.length * TOKEN_WEIGHTS.TTS_CHAR_MULTIPLIER)
 
-  trackConfiguredUsage(
+  await trackConfiguredUsage(
     config,
     userId,
     'tts_generation',
@@ -173,7 +173,7 @@ async function generateAndCacheTts(
     normalizedText,
     `[AUDIO BASE64, duration: ${durationSeconds}s]`,
     { outputAudioSeconds: durationSeconds },
-
+    reservation,
   )
 
   return toTtsResult(cacheEntry)
@@ -320,7 +320,7 @@ export async function checkPronunciationAudio(
   const inputDurationSeconds = await getAudioDurationSeconds(audioBuffer)
   const billableSttTokens = Math.max(TOKEN_WEIGHTS.MIN_STT_TOKENS, Math.round(inputDurationSeconds * TOKEN_WEIGHTS.STT_SECOND_MULTIPLIER))
 
-  await checkTokenLimit(userId, billableSttTokens)
+  await using reservation = await reserveTokens(userId, billableSttTokens, Math.ceil(inputDurationSeconds * 32) + 32)
 
   let apiUrl = config.sttUrl || config.url
 
@@ -395,7 +395,7 @@ export async function checkPronunciationAudio(
     let mistakeAnalysis = ''
 
     const sttCompletionTokens = data.usage?.completion_tokens || heardText.length
-    trackConfiguredUsage(
+    await trackConfiguredUsage(
       config,
       userId,
       'check_pronunciation_stt',
@@ -405,7 +405,7 @@ export async function checkPronunciationAudio(
       `[AUDIO ${Math.round(audioFile.size / 1024)}KB, duration: ${inputDurationSeconds}s]`,
       heardText,
       { inputAudioSeconds: inputDurationSeconds },
-
+      reservation,
     )
 
     if (heardText && textSimilarity < 100) {
@@ -434,18 +434,7 @@ Output STRICT JSON ONLY. Never use backticks for strings.
           AbortSignal.timeout(15000),
           config,
           raw => parseLlmJson<{ score?: number, heard_phonetic?: string, mistake_analysis?: string }>(raw),
-          (usage, rawText, messagesUsed) => {
-            trackConfiguredUsage(
-              config,
-              userId,
-              'check_pronunciation_llm',
-              llmModel,
-              usage.promptTokens,
-              usage.completionTokens,
-              JSON.stringify(messagesUsed, null, 2),
-              rawText,
-            )
-          },
+          { userId, action: 'check_pronunciation_llm' },
         )
 
         if (parsed.score !== undefined)
@@ -498,7 +487,7 @@ export async function transcribeAudio(
   const inputDurationSeconds = await getAudioDurationSeconds(audioBuffer)
   const billableSttTokens = Math.max(TOKEN_WEIGHTS.MIN_STT_TOKENS, Math.round(inputDurationSeconds * TOKEN_WEIGHTS.STT_SECOND_MULTIPLIER))
 
-  await checkTokenLimit(userId, billableSttTokens)
+  await using reservation = await reserveTokens(userId, billableSttTokens, Math.ceil(inputDurationSeconds * 32) + 32)
 
   let apiUrl = config.sttUrl || config.url
 
@@ -567,7 +556,7 @@ export async function transcribeAudio(
     const heardText = data.text?.trim() || ''
     const sttCompletionTokens = data.usage?.completion_tokens || heardText.length
 
-    trackConfiguredUsage(
+    await trackConfiguredUsage(
       config,
       userId,
       'dialogue_stt_transcribe',
@@ -577,7 +566,7 @@ export async function transcribeAudio(
       `[AUDIO ${Math.round(audioFile.size / 1024)}KB, duration: ${inputDurationSeconds}s]`,
       heardText,
       { inputAudioSeconds: inputDurationSeconds },
-
+      reservation,
     )
 
     return { text: heardText }

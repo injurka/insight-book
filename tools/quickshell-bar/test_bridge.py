@@ -64,6 +64,8 @@ class BridgeTest(unittest.TestCase):
                     self.reply(case.words[:50], 503 if case.fail_refresh else 200)
                 elif path == "/api/dictionary/":
                     self.reply(case.words)
+                elif path == "/api/dictionary/metadata":
+                    self.reply({"languages": ["en"], "groups": [{"deckId": 1, "language": "en", "difficulty": "A1"}], "pool": case.words[:300]})
                 elif path == "/api/dictionary/decks":
                     self.reply([{"id": 1, "name": "English", "language": "en"}])
                 else:

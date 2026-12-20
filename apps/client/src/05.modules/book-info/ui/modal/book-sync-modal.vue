@@ -3,6 +3,7 @@ import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useRepos } from '~/00.plugins/di'
 import { useAppWakeLock } from '~/01.shared/composables/use-app-wake-lock'
 import { useToast } from '~/01.shared/composables/use-toast'
 import {
@@ -29,6 +30,7 @@ interface Props {
 const props = defineProps<Props>()
 const visible = defineModel<boolean>('visible', { required: true })
 
+const { storage } = useRepos()
 const libraryStore = useLibraryStore()
 const networkStore = useNetworkStore()
 const authStore = useAuthStore()
@@ -37,6 +39,7 @@ const toast = useToast()
 const { t, locale } = useI18n()
 const { createNotificationOptions } = useBookSyncNotification()
 
+const availableBytes = ref(Infinity)
 const options = ref({
   cachePages: true,
   cacheOcr: false,
@@ -153,6 +156,11 @@ const setupOptions = computed(() => {
 
 watch(visible, (val) => {
   if (val && syncState.value !== 'running') {
+    void storage.availableCacheBytes().then((bytes) => {
+      availableBytes.value = bytes
+    }).catch(() => {
+      availableBytes.value = Infinity
+    })
     const resume = syncState.value === 'error' && syncProgress.value.bookId === props.bookId
     const saved = resume && syncProgress.value.selectedPages ? new Set(syncProgress.value.selectedPages) : null
     selected.value = new Set(chapters.value.filter(ch => !saved || saved.has(ch.first)).map(ch => ch.first))
@@ -423,6 +431,9 @@ useAppWakeLock(isRunning)
               <strong>{{ estimate.tokens.toLocaleString(locale) }}</strong>
             </div>
           </div>
+          <p v-if="estimate.bytes > availableBytes" class="space-warning" role="alert">
+            {{ t('bookInfo.spaceWarning', { size: formatSyncSize(availableBytes, locale) }) }}
+          </p>
           <div class="estimate-note">
             <span :class="{ hidden: !estimate.pages }">{{ t('bookInfo.estimateHint') }}</span>
             <span v-if="!estimate.pages">{{ t('bookInfo.pickChapter') }}</span>
@@ -468,6 +479,11 @@ useAppWakeLock(isRunning)
   display: grid;
   width: 100%;
   gap: 12px;
+}
+
+.space-warning {
+  color: var(--color-warning, #c47418);
+  margin: 0;
 }
 
 .sync-estimate {
