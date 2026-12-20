@@ -148,10 +148,10 @@ describe('startWholeBookSync', () => {
     hoisted.analysisRepo.getLocalAnalysis.mockResolvedValue(null)
     hoisted.analysisRepo.checkCache.mockResolvedValue({ results: [] })
     hoisted.analysisRepo.analyzeBatch.mockResolvedValue({ results: [] })
-    hoisted.analysisRepo.saveLocalAnalysis.mockResolvedValue(undefined)
+    hoisted.analysisRepo.saveLocalAnalysis.mockResolvedValue(true)
     hoisted.analysisRepo.getLocalTts.mockResolvedValue(null)
     hoisted.analysisRepo.generateTts.mockResolvedValue({ audioBase64: 'QUJD' })
-    hoisted.analysisRepo.saveLocalTts.mockResolvedValue(undefined)
+    hoisted.analysisRepo.saveLocalTts.mockResolvedValue(true)
   })
 
   it('isolates cancelled requests from a new download and keeps its controller active', async () => {

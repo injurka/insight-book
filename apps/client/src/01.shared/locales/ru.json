@@ -159,6 +159,7 @@
   "bookInfo": {
     "analysisFailed": "Нет разбора на стр. {pages}",
     "audioFailed": "Нет озвучки на стр. {pages}",
+    "chapterRange": "{title} · стр. {pages}",
     "allChapters": "Все главы",
     "beforeChapters": "До первой главы",
     "pickChapter": "Выберите хотя бы одну главу",

@@ -330,6 +330,25 @@ describe('books, media, analysis, cache stats, and LRU eviction', () => {
     }
   })
 
+  it('reports failed offline writes and keeps failed analysis out of the memory cache', async () => {
+    const quota = new DOMException('Storage full', 'QuotaExceededError')
+    const analyses = vi.spyOn(offlineDb.analyses, 'put').mockRejectedValue(quota)
+    const audio = vi.spyOn(offlineDb.mediaBlobs, 'put').mockRejectedValue(quota)
+    vi.stubGlobal('caches', { open: async () => null })
+
+    try {
+      const result = { transcription: '', translation: 'Привет', grammarRules: [], vocabulary: [] }
+      expect(await offlineService.saveAnalysis('Hello', result, 'en')).toBe(false)
+      expect(await offlineService.getAnalysis('Hello', 'en')).toBeNull()
+      expect(await offlineService.saveTts('mp3_v1_1_Kore_hello.', 'QUJD', metadata)).toBe(false)
+      expect(await offlineService.getTtsBlob('mp3_v1_1_Kore_hello.')).toBeNull()
+    }
+    finally {
+      analyses.mockRestore()
+      audio.mockRestore()
+    }
+  })
+
   it('uses L1 RAM cache and L2 Dexie for LLM analysis and clears L1 on clearMemoryCache()', async () => {
     localStorage.clear()
     localStorage.setItem('insight_auth_mode', 'single')

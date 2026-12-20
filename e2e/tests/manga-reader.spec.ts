@@ -552,6 +552,11 @@ test('keeps retry in view after a failed turn halfway down a long strip', async 
   const retry = page.locator('.manga-error button')
   await expect(retry).toBeInViewport({ ratio: 1 })
   expect(await scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(5000)
+  const savedPosition = await page.evaluate(id => {
+    const key = Object.keys(localStorage).find(key => key.startsWith('insight_scroll_') && key.endsWith(`_${id}_1`))
+    return key ? Number(localStorage.getItem(key)) : 0
+  }, id)
+  expect(savedPosition).toBeCloseTo(0.56, 1)
   await retry.click()
   await decoded(page, 800)
   await expect(retry).toHaveCount(0)
@@ -673,4 +678,39 @@ test('previews chapter size and tokens and keeps a retry within the chosen chapt
   await decoded(page, 801)
   await page.keyboard.press('ArrowRight')
   await decoded(page, 802)
+})
+
+test('keeps the second sync cancellable while an old table of contents request settles', async ({ page }) => {
+  const id = await manga(page, ['regular'])
+  await page.goto(`/book/${id}`)
+  await page.locator('.desktop-secondary-actions button').first().click()
+  const start = page.getByRole('button', { name: 'Начать', exact: true })
+  const stop = page.getByRole('button', { name: 'Остановить', exact: true })
+  const holds = [gate(), gate()]
+  const settled = gate()
+  let requests = 0
+  await page.route(`**/books/${id}/toc*`, async (route) => {
+    const index = requests++
+    await holds[index]?.wait
+    await route.continue()
+    if (index === 0)
+      settled.release()
+  })
+  try {
+    await start.click()
+    await expect.poll(() => requests).toBe(1)
+    await stop.click()
+    await start.click()
+    await expect.poll(() => requests).toBe(2)
+    holds[0].release()
+    await settled.wait
+    await expect(stop).toBeVisible()
+    await stop.click()
+    await expect(start).toBeVisible()
+  }
+  finally {
+    holds.forEach(hold => hold.release())
+  }
+  await start.click()
+  await expect(page.locator('.sync-progress-view')).toContainText('Успешно завершено')
 })

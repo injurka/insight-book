@@ -159,6 +159,7 @@
   "bookInfo": {
     "analysisFailed": "第 {pages} 页缺少分析",
     "audioFailed": "第 {pages} 页缺少语音",
+    "chapterRange": "{title} · 第 {pages} 页",
     "allChapters": "全部章节",
     "beforeChapters": "第一章之前",
     "pickChapter": "请至少选择一章",

@@ -11,6 +11,13 @@ const props = defineProps<Props>()
 const selected = defineModel<Set<number>>({ required: true })
 const { t } = useI18n()
 
+function chapterLabel(chapter: SyncChapter) {
+  const title = chapter.title || t('bookInfo.beforeChapters')
+  const pages = chapter.first === chapter.last ? String(chapter.first) : `${chapter.first}–${chapter.last}`
+
+  return t('bookInfo.chapterRange', { title, pages })
+}
+
 function toggle(first: number) {
   const next = new Set(selected.value)
 
@@ -38,7 +45,7 @@ function toggleAll() {
       <KitCheckbox
         v-for="chapter in chapters"
         :key="chapter.first"
-        :label="`${chapter.title || t('bookInfo.beforeChapters')} · ${chapter.first === chapter.last ? chapter.first : `${chapter.first}–${chapter.last}`}`"
+        :label="chapterLabel(chapter)"
         :model-value="selected.has(chapter.first)"
         @update:model-value="toggle(chapter.first)"
       />
@@ -49,7 +56,7 @@ function toggleAll() {
 <style scoped>
 .sync-chapters {
   padding: 8px;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--border-secondary-color);
   border-radius: 12px;
 }
 

@@ -159,6 +159,7 @@
   "bookInfo": {
     "analysisFailed": "Missing analysis on pages {pages}",
     "audioFailed": "Missing audio on pages {pages}",
+    "chapterRange": "{title} · p. {pages}",
     "allChapters": "All chapters",
     "beforeChapters": "Before the first chapter",
     "pickChapter": "Select at least one chapter",

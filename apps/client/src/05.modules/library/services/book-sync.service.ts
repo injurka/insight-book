@@ -281,7 +281,7 @@ async function filterServerCachedTexts(
         const saved = await repos.analysis.saveLocalAnalysis(text, serverCached, ctx.language)
         missingTexts.splice(j, 1)
 
-        if (saved !== false) {
+        if (saved) {
           ctx.progress[doneKey]++
           ctx.progress[cacheKey]++
         }
@@ -358,7 +358,7 @@ async function analyzeMissingTexts(
           ctx.signal.throwIfAborted()
           const analysis = byId.get(item.id)
 
-          if (analysis && await repos.analysis.saveLocalAnalysis(item.sentence, analysis, ctx.language) !== false)
+          if (analysis && await repos.analysis.saveLocalAnalysis(item.sentence, analysis, ctx.language))
             ctx.progress[doneKey]++
         }
       }
@@ -415,7 +415,7 @@ async function generateTtsForTexts(texts: string[], ctx: AnalysisContext, pageNu
           )
           ctx.signal.throwIfAborted()
 
-          if (!res.audioBase64 || await repos.analysis.saveLocalTts(cacheKey, res.audioBase64, res.cache) === false)
+          if (!res.audioBase64 || !await repos.analysis.saveLocalTts(cacheKey, res.audioBase64, res.cache))
             return
         }
         else {
@@ -551,7 +551,7 @@ async function processPage(
   if (ctx.signal.aborted)
     throw new Error('Aborted')
 
-  Object.assign(ctx.activity, { phase: 'pages', currentPage: pageNum })
+  ctx.activity.phase = 'pages'
   ctx.progress.currentTask = i18n.global.t('bookInfo.syncTask.loadingContent', {
     page: pageNum,
     total: book.totalPages,
@@ -582,7 +582,7 @@ async function processPage(
 async function processPageLearning(
   book: SyncBook,
   pageNum: number,
-  page: NonNullable<Awaited<ReturnType<typeof downloadPage>>>,
+  page: PagePayload,
   options: typeof syncOptions.value,
   ctx: AnalysisContext,
 ) {
@@ -630,7 +630,8 @@ function needsOcr(options: typeof syncOptions.value) {
 async function processBookPages(book: SyncBook, options: typeof syncOptions.value, ctx: AnalysisContext): Promise<void> {
   const pages = ctx.retryPages ?? ctx.progress.selectedPages ?? Array.from({ length: book.totalPages }, (_, i) => i + 1)
 
-  for (const pageNum of pages) {
+  for (const [index, pageNum] of pages.entries()) {
+    ctx.activity.currentPage = index + 1
     await processPage(
       book,
       pageNum,

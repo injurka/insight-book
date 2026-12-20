@@ -88,13 +88,14 @@ export function useScrollRestoration(
   let restoreInterval: ReturnType<typeof setInterval> | null = null
   let listenerAttachTimer: ReturnType<typeof setTimeout> | null = null
   let activeCleanup: (() => void) | null = null
+  let pending: { bookId: number, pageNum: number, percent: number } | null = null
 
   function stopActiveRestoration() {
     activeCleanup?.()
     activeCleanup = null
   }
 
-  const saveScrollPosition = useDebounceFn(() => {
+  function persistScrollPosition() {
     if (isRestoringScroll.value || !scrollContainerRef.value || getIsLoading())
       return
 
@@ -112,7 +113,9 @@ export function useScrollRestoration(
 
     const scrollPercent = Math.max(0, Math.min(1, el.scrollTop / maxScroll))
     writeScrollPercent(bookId, pageNum, scrollPercent.toString())
-  }, 300)
+  }
+
+  const saveScrollPosition = useDebounceFn(persistScrollPosition, 300)
 
   function restoreScrollPosition() {
     stopActiveRestoration()
@@ -122,6 +125,12 @@ export function useScrollRestoration(
 
     if (!scrollContainerRef.value || !bookId || !pageNum)
       return
+
+    // Commit the new position only when its content has actually mounted.
+    if (pending?.bookId === bookId && pending.pageNum === pageNum) {
+      writeScrollPercent(bookId, pageNum, String(pending.percent))
+      pending = null
+    }
 
     const percent = readScrollPercent(bookId, pageNum)
     isRestoringScroll.value = true
@@ -183,6 +192,14 @@ export function useScrollRestoration(
     }
 
     apply()
+
+    // The top does not move while content loads. A later write would undo a fast scroll.
+    if (percent === 0) {
+      stopRestoration()
+
+      return
+    }
+
     restoreInterval = setInterval(() => {
       attempts++
       apply()
@@ -190,8 +207,9 @@ export function useScrollRestoration(
   }
 
   function setScrollIntent(bookId: number, pageNum: number, position: 'top' | 'bottom') {
-    const percent = position === 'top' ? '0' : '1'
-    writeScrollPercent(bookId, pageNum, percent)
+    stopActiveRestoration()
+    persistScrollPosition()
+    pending = { bookId, pageNum, percent: position === 'top' ? 0 : 1 }
   }
 
   onUnmounted(stopActiveRestoration)

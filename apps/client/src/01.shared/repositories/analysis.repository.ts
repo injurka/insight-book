@@ -47,10 +47,10 @@ export interface IAnalysisRepository {
   // Local Cache Methods
   getLocalAnalysis: (text: string, language?: string) => Promise<LlmAnalysis | null | undefined>
   getLocalAnalyses: (texts: string[], language?: string) => Promise<Map<string, LlmAnalysis>>
-  saveLocalAnalysis: (text: string, analysis: LlmAnalysis, language?: string) => Promise<boolean | void>
+  saveLocalAnalysis: (text: string, analysis: LlmAnalysis, language?: string) => Promise<boolean>
   getLocalTts: (cacheKey: string) => Promise<Blob | null | undefined>
   getLocalTtsMetadata: (cacheKey: string) => Promise<TtsCacheMetadata | null>
-  saveLocalTts: (cacheKey: string, audioBase64: string, metadata?: TtsCacheMetadata) => Promise<boolean | void>
+  saveLocalTts: (cacheKey: string, audioBase64: string, metadata?: TtsCacheMetadata) => Promise<boolean>
 }
 
 export class DefaultAnalysisRepository implements IAnalysisRepository {
