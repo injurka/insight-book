@@ -4,15 +4,25 @@ import { storeToRefs } from 'pinia'
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useNetworkStore } from '~/01.shared/store/network.store'
+import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 
 const networkStore = useNetworkStore()
 const { t } = useI18n()
+const settings = useGlobalSettingsStore()
 
 const { isForcedOffline, effectiveOffline } = storeToRefs(networkStore)
 const isDialogOpen = ref(false)
 
+async function retryChanges() {
+  const language = settings.appLanguage
+  // eslint-disable-next-line no-alert -- Confirm assignment before replaying legacy changes.
+  const assign = networkStore.unassignedChanges && window.confirm(t('network.assignLanguage', { count: networkStore.unassignedChanges, language }))
+  // eslint-disable-next-line no-alert -- Confirm deletion of stale reviews.
+  const discard = networkStore.staleReviews > 0 && window.confirm(t('network.staleReviews', { count: networkStore.staleReviews }))
+  await networkStore.retryChanges(assign ? language : undefined, discard)
+}
 function handleBadgeClick() {
   if (isForcedOffline.value) {
     isDialogOpen.value = true
@@ -45,12 +55,12 @@ function handleReconnect() {
       </component>
     </Transition>
 
-    <div v-if="networkStore.unsyncedProgress && !effectiveOffline" class="offline-badge sync-error" role="status">
-      <span>{{ t('network.progressFailed') }}</span>
+    <div v-if="networkStore.failedChanges && !effectiveOffline" class="offline-badge sync-error" role="status">
+      <span>{{ t('network.progressFailed', { count: networkStore.failedChanges }) }}</span>
       <KitBtn
         size="sm"
         :loading="networkStore.isSyncing"
-        @click="networkStore.retryProgress()"
+        @click="retryChanges"
       >
         {{ t('network.retryBtn') }}
       </KitBtn>

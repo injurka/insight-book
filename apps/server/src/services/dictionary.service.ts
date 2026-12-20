@@ -335,6 +335,7 @@ export class DictionaryService {
     userId: number,
     grade: number,
     database?: DatabaseExecutor,
+    reviewedAt?: string,
   ) {
     const word = await this.dictRepo.getWordById(wordId, userId, database)
 
@@ -353,7 +354,17 @@ export class DictionaryService {
     card.last_review = word.lastReview ? new Date(word.lastReview) : undefined
     card.learning_steps = word.learningSteps ?? 0
 
-    const now = new Date()
+    const received = Date.now()
+    const answered = reviewedAt ? Date.parse(reviewedAt) : received
+
+    if (!Number.isFinite(answered) || answered > received + 300_000)
+      throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'Invalid review time')
+
+    const now = new Date(Math.min(answered, received))
+
+    if (reviewedAt && card.last_review && now <= card.last_review)
+      throw new AppError(409, ERROR_CODES.DICTIONARY.STALE_REVIEW, 'A newer review was already recorded')
+
     const schedulingCards = fsrs.repeat(card, now)
     let recordLog
 
@@ -391,6 +402,7 @@ export class DictionaryService {
       'wordsReviewed',
       1,
       database,
+      now,
     )
   }
 

@@ -208,7 +208,7 @@ describe('dictionary repository offline links', () => {
 
     apiMocks.decks.mockResolvedValueOnce([deck])
     await expect(repo.getDecks()).resolves.toEqual([deck])
-    expect(offlineMocks.saveDecks).toHaveBeenCalledWith([deck])
+    expect(offlineMocks.saveDecks).toHaveBeenCalledWith([deck], 'ru')
 
     apiMocks.decks.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     offlineMocks.getDecks.mockResolvedValueOnce([deck])

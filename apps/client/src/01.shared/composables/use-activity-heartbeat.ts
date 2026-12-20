@@ -1,10 +1,9 @@
 import type { ActivitySection } from '~/01.shared/types/schemas/activity.schema'
-import { onMounted, onUnmounted, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
 import { AppRouteNames } from '~/01.shared/constants/routes'
 import { useAuthStore } from '~/01.shared/store/auth.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
 
 const TICK_INTERVAL_MS = 5_000
 const FLUSH_THRESHOLD_SECONDS = 30
@@ -15,12 +14,18 @@ const MAX_SINGLE_TICK_MS = 10_000
 
 const INTERACTION_EVENTS = ['pointerdown', 'keydown', 'scroll', 'touchstart', 'wheel'] as const
 
+const trainingActive = ref(false)
+
+export function setTrainingActive(active: boolean) {
+  trainingActive.value = active
+}
+
 export function resolveActivitySection(routeName: unknown): ActivitySection {
+  if (trainingActive.value)
+    return 'srs'
+
   if (routeName === AppRouteNames.Reader)
     return 'reader'
-
-  if (routeName === AppRouteNames.Dictionary || routeName === AppRouteNames.BookDeck)
-    return 'srs'
 
   if (routeName === AppRouteNames.Home || routeName === AppRouteNames.BookInfo)
     return 'library'
@@ -31,11 +36,10 @@ export function resolveActivitySection(routeName: unknown): ActivitySection {
 export function useActivityHeartbeat() {
   const { activity } = useRepos()
   const authStore = useAuthStore()
-  const networkStore = useNetworkStore()
   const route = useRoute()
 
   let currentSection: ActivitySection = resolveActivitySection(route.name)
-  let pendingMs = 0
+  const pending = new Map<ActivitySection, number>()
   let lastTickAt = Date.now()
   let lastInteractionAt = Date.now()
   let timerId: ReturnType<typeof setInterval> | null = null
@@ -45,7 +49,7 @@ export function useActivityHeartbeat() {
   }
 
   function isTrackingAllowed(): boolean {
-    return Boolean(authStore.user) && !networkStore.effectiveOffline && isVisible()
+    return Boolean(authStore.user) && isVisible()
   }
 
   function getIdleTimeoutMs(): number {
@@ -62,22 +66,26 @@ export function useActivityHeartbeat() {
     if (now - lastInteractionAt > getIdleTimeoutMs())
       return
 
-    pendingMs += Math.min(delta, MAX_SINGLE_TICK_MS)
+    pending.set(currentSection, (pending.get(currentSection) ?? 0) + Math.min(delta, MAX_SINGLE_TICK_MS))
   }
 
   function flush(options?: { force?: boolean, keepalive?: boolean, sectionOverride?: ActivitySection }): void {
     accumulateElapsed()
 
-    const seconds = Math.floor(pendingMs / 1000)
+    const account = authStore.user?.id
+    const section = options?.sectionOverride ?? currentSection
+    const pendingMs = pending.get(section) ?? 0
+    const seconds = Math.min(300, Math.floor(pendingMs / 1000))
     const minRequired = options?.force ? MIN_FLUSH_SECONDS : FLUSH_THRESHOLD_SECONDS
 
-    if (seconds < minRequired || !authStore.user || networkStore.effectiveOffline)
+    if (seconds < minRequired || !account)
       return
 
-    pendingMs -= seconds * 1000
-    const section = options?.sectionOverride ?? currentSection
-
-    void activity.sendHeartbeat(seconds, section, { keepalive: options?.keepalive }).catch(() => {})
+    pending.set(section, pendingMs - seconds * 1000)
+    void activity.sendHeartbeat(seconds, section, { keepalive: options?.keepalive }).catch(() => {
+      if (account === authStore.user?.id)
+        pending.set(section, (pending.get(section) ?? 0) + seconds * 1000)
+    })
   }
 
   function onInteraction(): void {
@@ -100,9 +108,7 @@ export function useActivityHeartbeat() {
     flush({ force: true, keepalive: true })
   }
 
-  watch(() => route.name, (newRouteName) => {
-    const nextSection = resolveActivitySection(newRouteName)
-
+  watch(() => resolveActivitySection(route.name), (nextSection) => {
     if (nextSection !== currentSection) {
       const previousSection = currentSection
       flush({ force: true, sectionOverride: previousSection })
@@ -112,17 +118,12 @@ export function useActivityHeartbeat() {
     }
   })
 
-  watch(() => authStore.user, (user) => {
-    if (!user) {
-      pendingMs = 0
-
-      return
-    }
-
+  watch(() => authStore.user?.id, () => {
+    pending.clear()
     const now = Date.now()
     lastTickAt = now
     lastInteractionAt = now
-  })
+  }, { flush: 'sync' })
 
   onMounted(() => {
     const now = Date.now()

@@ -1,4 +1,5 @@
 import type { Book, Highlight } from '~/01.shared/types/models'
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerAuthContext, resetAuthContext } from '~/01.shared/lib/auth-context'
 import { registerForcedOfflineReader, resetForcedOfflineReader } from '~/01.shared/lib/network-state'
@@ -6,6 +7,7 @@ import { acceptAuthSession, clearAuthSession } from './auth-session.service'
 import 'fake-indexeddb/auto'
 
 const apiMocks = vi.hoisted(() => ({
+  activity: { sendHeartbeat: vi.fn() },
   books: {
     updateInfo: vi.fn(),
     delete: vi.fn(),
@@ -28,7 +30,7 @@ vi.mock('./api.service', () => ({ api: apiMocks }))
 
 const { offlineDb } = await import('./offline-db')
 const { offlineService } = await import('./offline.service')
-const { configureOutboxService, outboxService } = await import('./outbox.service')
+const { configureOutboxService, outboxService, failedOutboxCount, legacyDictionaryCount } = await import('./outbox.service')
 
 function setNavigatorOnline(online: boolean) {
   Object.defineProperty(navigator, 'onLine', {
@@ -51,6 +53,81 @@ beforeEach(async () => {
 })
 
 describe('outboxService', () => {
+  it('keeps event identities and original grade time across the very first lost response', async () => {
+    setActivePinia(createPinia())
+    const { DefaultDictionaryRepository } = await import('../repositories/dictionary.repository')
+    const { DefaultHighlightsRepository } = await import('../repositories/highlights.repository')
+    const lost = new TypeError('Failed to fetch')
+    const data = { bookId: 1, pageNum: 3, text: 'Hello', color: 'yellow' }
+    apiMocks.dictionary.submitReview.mockRejectedValueOnce(lost).mockResolvedValueOnce({ success: true })
+    apiMocks.highlights.create.mockRejectedValueOnce(lost).mockResolvedValueOnce({ ...data, id: 8, userId: 1, createdAt: new Date().toISOString() })
+
+    try {
+      await new DefaultDictionaryRepository().submitReview(3, 2)
+      await new DefaultHighlightsRepository().create(data)
+      expect((await outboxService.flush()).synced).toBe(2)
+      const calls = apiMocks.dictionary.submitReview.mock.calls
+      expect(calls[0][2]).toEqual({ idempotencyKey: expect.any(String), reviewedAt: expect.any(String) })
+      expect(calls[1][2]).toEqual(calls[0][2])
+      const created = apiMocks.highlights.create.mock.calls
+      expect(created[0][1].idempotencyKey).toBeTruthy()
+      expect(created[0][1]).toEqual(created[1][1])
+    }
+    finally {
+      setActivePinia(undefined)
+    }
+  })
+
+  it('separates language pairs and asks before replaying a legacy mutation', async () => {
+    await outboxService.enqueueDictionaryUpsert({ word: 'tea', language: 'en', translation: 'чай' }, 'ru')
+    await outboxService.enqueueDictionaryUpsert({ word: 'tea', language: 'en', translation: '茶' }, 'zh')
+    await outboxService.enqueueDictionaryRemove('tea', 'en', 'ru')
+    await outboxService.flush()
+    expect(apiMocks.dictionary.upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ translation: '茶' }), expect.objectContaining({ targetLang: 'zh' }))
+    expect(apiMocks.dictionary.remove).toHaveBeenCalledWith('tea', 'en', 'ru')
+    await outboxService.enqueueDictionaryRemove('coffee', 'en', 'ru')
+    await offlineDb.outboxMutations.toCollection().modify({ payload: { word: 'coffee', language: 'en' } })
+    await outboxService.flush()
+    expect(legacyDictionaryCount.value).toBe(1)
+    await outboxService.retryFailed()
+    expect(apiMocks.dictionary.remove).toHaveBeenCalledTimes(1)
+    await outboxService.retryFailed('zh')
+    expect(apiMocks.dictionary.remove).toHaveBeenLastCalledWith('coffee', 'en', 'zh')
+  })
+
+  it('surfaces exhausted retries after restart and never lets a later grade jump ahead', async () => {
+    await outboxService.enqueueDictionaryReview(41, 1)
+    await outboxService.enqueueDictionaryReview(41, 3)
+
+    for (let i = 0; i < 5; i++) {
+      apiMocks.dictionary.submitReview.mockRejectedValueOnce(Object.assign(new Error('down'), { status: 503 }))
+      await offlineDb.outboxMutations.toCollection().modify({ nextRetryAt: 0 })
+      await outboxService.flush()
+    }
+
+    expect(apiMocks.dictionary.submitReview).toHaveBeenCalledTimes(5)
+    outboxService.resetRuntimeState()
+    await outboxService.refreshPendingCount()
+    expect(failedOutboxCount.value).toBe(2)
+    apiMocks.dictionary.submitReview.mockResolvedValue({ success: true })
+    await outboxService.retryFailed()
+    expect(apiMocks.dictionary.submitReview.mock.calls.slice(-2).map(args => args[1])).toEqual([1, 3])
+    expect(failedOutboxCount.value).toBe(0)
+  })
+
+  it('retains offline training intervals with their original date until acknowledged', async () => {
+    const { activityRepository } = await import('../repositories/activity.repository')
+    setNavigatorOnline(false)
+    await activityRepository.sendHeartbeat(14, 'srs')
+    const [row] = await offlineDb.outboxMutations.toArray()
+    expect(row.payload).toMatchObject({ seconds: 14, section: 'srs', occurredAt: expect.any(String) })
+    expect(apiMocks.activity.sendHeartbeat).not.toHaveBeenCalled()
+    setNavigatorOnline(true)
+    await outboxService.flush()
+    expect(apiMocks.activity.sendHeartbeat).toHaveBeenCalledWith(row.payload, { idempotencyKey: row.idempotencyKey })
+    expect(await offlineDb.outboxMutations.count()).toBe(0)
+  })
+
   it('keeps unsent progress visible across a restart and allows a manual retry', async () => {
     const book = { id: 52, currentPage: 1, title: 'Novel', createdAt: '2026-01-01' } as Book
     const { DefaultBookRepository } = await import('../repositories/book.repository')
@@ -69,7 +146,7 @@ describe('outboxService', () => {
     apiMocks.books.getInfo.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(book)
     expect((await repo.getInfo(52))?.currentPage).toBe(37)
     expect((await repo.getInfo(52))?.currentPage).toBe(37)
-    await outboxService.retryFailedProgress()
+    await outboxService.retryFailed()
     expect(apiMocks.books.updateInfo).toHaveBeenCalledTimes(6)
     expect(await offlineDb.outboxMutations.count()).toBe(0)
     expect((await offlineService.getBooksList())?.[0]?.currentPage).toBe(37)
@@ -268,16 +345,16 @@ describe('outboxService', () => {
       1,
       101,
       3,
-      { idempotencyKey: expect.any(String) },
+      { idempotencyKey: expect.any(String), reviewedAt: expect.any(String) },
     )
     expect(apiMocks.dictionary.submitReview).toHaveBeenNthCalledWith(
       2,
       102,
       4,
-      { idempotencyKey: expect.any(String) },
+      { idempotencyKey: expect.any(String), reviewedAt: expect.any(String) },
     )
     expect(apiMocks.dictionary.submitReview.mock.calls[0][2].idempotencyKey).not.toBe(apiMocks.dictionary.submitReview.mock.calls[1][2].idempotencyKey)
-    expect(apiMocks.dictionary.remove).toHaveBeenCalledExactlyOnceWith('gift', 'en')
+    expect(apiMocks.dictionary.remove).toHaveBeenCalledExactlyOnceWith('gift', 'en', 'ru')
   })
 
   it('merges highlight updates into pending temp create, drops cancelled temp highlights, and reconciles created ID', async () => {

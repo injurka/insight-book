@@ -59,6 +59,7 @@ export function useSrsSession() {
 
     sessionState.value = 'active'
     currentIndex.value = 0
+    endTime.value = 0
     startTime.value = Date.now()
     stats.value = {
       newStudied: 0,

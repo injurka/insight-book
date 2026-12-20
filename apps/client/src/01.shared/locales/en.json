@@ -130,7 +130,9 @@
     "installOpenFailedToast": "The APK has been downloaded, but Android could not open the installer. Tap 'Install' to try again."
   },
   "network": {
-    "progressFailed": "Reading position not synced",
+    "progressFailed": "{count} unsynced changes",
+    "assignLanguage": "Older dictionary changes ({count}) have no target language. Apply them to {language}? Cancel to keep them queued.",
+    "staleReviews": "Newer reviews exist. Discard outdated reviews from the queue ({count})?",
     "timeoutTitle": "Slow Internet Connection",
     "timeoutDesc": "Loading is taking longer than 5 seconds. You can switch to offline mode using local data or retry connecting.",
     "workOfflineBtn": "Work Offline",

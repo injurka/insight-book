@@ -26,6 +26,7 @@ const { t } = useI18n()
 
 const coverInputRef = ref<HTMLInputElement | null>(null)
 
+const coverSrc = computed(() => libraryStore.currentBookInfo?.localCoverUrl || libraryStore.currentBookInfo?.coverUrl)
 const canEditCover = computed(() => !!authStore.user && libraryStore.currentBookInfo?.userId === authStore.user.id)
 const isDraft = computed(() => libraryStore.currentBookInfo?.type === 'manga' && libraryStore.currentBookInfo.totalPages === 0)
 const guest = computed(() => !authStore.user && !authStore.isSingleMode)
@@ -84,33 +85,41 @@ async function startReading() {
 
 <template>
   <div class="cover-col">
-    <div
-      class="cover-wrapper group"
-      :class="{ 'is-editable': canEditCover }"
-      :role="canEditCover ? 'button' : undefined"
-      :aria-label="canEditCover ? t('bookInfo.changeCover') : undefined"
-      :tabindex="canEditCover ? 0 : undefined"
-      @keydown.enter.prevent="triggerCoverInput"
-      @keydown.space.prevent="triggerCoverInput"
-      @click="triggerCoverInput"
-    >
+    <div class="cover-stage">
       <KitImage
-        :src="libraryStore.currentBookInfo?.localCoverUrl || libraryStore.currentBookInfo?.coverUrl"
-        fallback-icon="mdi:book-open-blank-variant"
+        v-if="coverSrc"
+        class="cover-glow"
+        :src="coverSrc"
+        aria-hidden="true"
       />
-
-      <div v-if="canEditCover" class="cover-overlay">
-        <Icon icon="mdi:image-edit" /> {{ t('bookInfo.changeCover') }}
-      </div>
-      <input
-        v-if="canEditCover"
-        ref="coverInputRef"
-        type="file"
-        accept="image/*"
-        hidden
-        @click.stop
-        @change="onCoverChange"
+      <div
+        class="cover-wrapper group"
+        :class="{ 'is-editable': canEditCover }"
+        :role="canEditCover ? 'button' : undefined"
+        :aria-label="canEditCover ? t('bookInfo.changeCover') : undefined"
+        :tabindex="canEditCover ? 0 : undefined"
+        @keydown.enter.prevent="triggerCoverInput"
+        @keydown.space.prevent="triggerCoverInput"
+        @click="triggerCoverInput"
       >
+        <KitImage
+          :src="coverSrc"
+          fallback-icon="mdi:book-open-blank-variant"
+        />
+
+        <div v-if="canEditCover" class="cover-overlay">
+          <Icon icon="mdi:image-edit" /> {{ t('bookInfo.changeCover') }}
+        </div>
+        <input
+          v-if="canEditCover"
+          ref="coverInputRef"
+          type="file"
+          accept="image/*"
+          hidden
+          @click.stop
+          @change="onCoverChange"
+        >
+      </div>
     </div>
 
     <div v-if="isDraft" class="action-buttons">
@@ -197,18 +206,50 @@ async function startReading() {
   min-width: 0;
 }
 
+.cover-stage {
+  position: relative;
+  margin-bottom: 24px;
+
+  @include media-down(md) {
+    margin-bottom: 16px;
+  }
+}
+
+.cover-stage .cover-glow {
+  display: none;
+
+  @include media-down(md) {
+    display: block;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    mask-image:
+      linear-gradient(to right, transparent, black 25% 75%, transparent),
+      linear-gradient(to bottom, transparent, black 30% 70%, transparent);
+    mask-composite: intersect;
+    opacity: 0.6;
+
+    :deep(.real-image) {
+      filter: blur(26px) saturate(1.35);
+      transform: scale(1.2);
+    }
+
+    &:not(:has(.is-loaded)) {
+      visibility: hidden;
+    }
+  }
+}
+
 .cover-wrapper {
   position: relative;
   width: 100%;
   aspect-ratio: 2 / 3;
   border-radius: 12px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.15);
-  margin-bottom: 24px;
 
   @include media-down(md) {
-    align-self: center;
+    margin-inline: auto;
     width: min(64%, 25dvh, 220px);
-    margin-bottom: 16px;
   }
 
   :deep(.fallback-icon) {

@@ -6,7 +6,7 @@ import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
 import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
 import { api } from '~/01.shared/services/api.service'
 import { offlineService } from '~/01.shared/services/offline.service'
-import { outboxService } from '~/01.shared/services/outbox.service'
+import { generateIdempotencyKey, outboxService } from '~/01.shared/services/outbox.service'
 import { HighlightSchema } from '~/01.shared/types/schemas/highlight.schema'
 
 export interface IHighlightsRepository {
@@ -54,11 +54,18 @@ export class DefaultHighlightsRepository implements IHighlightsRepository {
   }
 
   async create(data: Parameters<IHighlightsRepository['create']>[0]): Promise<Highlight> {
+    const idempotencyKey = generateIdempotencyKey()
+    const online = !isEffectivelyOffline()
     const queueOfflineCreate = async (): Promise<Highlight> => {
       const [high, low] = crypto.getRandomValues(new Uint32Array(2))
       const tempId = -(high * 0x100000 + (low >>> 12) + 1)
       const auth = getAuthContext()
-      await outboxService.enqueueHighlightCreate(tempId, data)
+      await outboxService.enqueueHighlightCreate(
+        tempId,
+        data,
+        idempotencyKey,
+        online,
+      )
 
       return applyAcl(HighlightSchema, {
         id: tempId,
@@ -76,11 +83,11 @@ export class DefaultHighlightsRepository implements IHighlightsRepository {
       }, 'highlights.create() [offline]')
     }
 
-    if (isEffectivelyOffline())
+    if (!online)
       return queueOfflineCreate()
 
     try {
-      const raw = await api.highlights.create(data)
+      const raw = await api.highlights.create(data, { idempotencyKey })
 
       return applyAcl(HighlightSchema, raw, 'highlights.create()')
     }

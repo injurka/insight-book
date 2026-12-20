@@ -1,8 +1,8 @@
-import type { IStorageService } from '../services/storage.service'
+import type { IStorageService, StorageStream } from '../services/storage.service'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { Database } from 'bun:sqlite'
-import { CATALOG_DB_PATH, DATABASE_URL, DB_PATH } from '../config'
+import { CATALOG_DATABASE_URL, CATALOG_DB_PATH, DATABASE_URL, DB_PATH } from '../config'
 import {
   catalogDumpDatabase,
   dumpManifestName,
@@ -11,7 +11,7 @@ import {
   mainDumpDatabase,
   readDumpManifest,
 } from '../services/dump-manifest'
-import { dumpStorageService, storageService } from '../services/storage.service'
+import { dumpStorageService, storageService, writeStorageStream } from '../services/storage.service'
 import { logger } from '../utils/logger'
 
 export interface RestoreDumpOptions {
@@ -27,6 +27,7 @@ export interface RestoreDumpResult {
   dumpPrefix: string
   restored: number
   failed: number
+  databases: string[]
 }
 
 interface StagedDatabase {
@@ -34,12 +35,12 @@ interface StagedDatabase {
   targetPath: string
 }
 
-async function stageDatabase(targetPath: string, buffer: Uint8Array): Promise<StagedDatabase> {
+async function stageDatabase(targetPath: string, stream: StorageStream): Promise<StagedDatabase> {
   await mkdir(path.dirname(targetPath), { recursive: true })
   const temporaryPath = `${targetPath}.restore-${crypto.randomUUID()}.tmp`
 
   try {
-    await Bun.write(temporaryPath, buffer)
+    await writeStorageStream(temporaryPath, stream)
     const database = new Database(temporaryPath, { readonly: true })
 
     try {
@@ -65,7 +66,12 @@ interface DumpContents {
   files: string[]
 }
 
-async function selectDump(source: IStorageService, specificDump?: string, silent?: boolean): Promise<DumpContents> {
+async function selectDump(
+  source: IStorageService,
+  required: string[],
+  specificDump?: string,
+  silent?: boolean,
+): Promise<DumpContents> {
   const candidates = specificDump ? [specificDump] : (await source.listDumpFolders('dumps')).sort().reverse()
 
   for (const candidate of candidates) {
@@ -79,6 +85,15 @@ async function selectDump(source: IStorageService, specificDump?: string, silent
       .filter(key => key.startsWith(prefix))
       .map(key => key.slice(prefix.length)))
 
+    const missing = required.filter(file => !listed.has(file) || (manifest && !manifest.includes(file)))
+
+    if (missing.length) {
+      if (specificDump)
+        throw new Error(`Dump is incomplete: missing ${missing.join(', ')}`)
+
+      continue
+    }
+
     if (manifest && manifest.every(file => listed.has(file)))
       return { prefix, files: manifest }
 
@@ -86,7 +101,7 @@ async function selectDump(source: IStorageService, specificDump?: string, silent
     if (!manifest && specificDump && !listed.has(dumpManifestName)) {
       const files = [...listed].filter(isDumpFile)
 
-      if (files.length === 0 || (DATABASE_URL.startsWith('file:') && !listed.has(mainDumpDatabase)))
+      if (files.length === 0)
         continue
 
       if (!silent)
@@ -104,15 +119,24 @@ async function selectDump(source: IStorageService, specificDump?: string, silent
 export async function restoreDump(options: RestoreDumpOptions = {}): Promise<RestoreDumpResult> {
   const source = options.sourceDumpStorage ?? dumpStorageService
   const target = options.targetStorage ?? storageService
-  const { prefix, files } = await selectDump(source, options.specificDump, options.silent)
-  const databases = new Map([
-    [mainDumpDatabase, options.dbPath ?? DB_PATH],
-    [catalogDumpDatabase, options.catalogDbPath ?? CATALOG_DB_PATH],
-  ])
+  const databases = new Map<string, string>()
+
+  if (options.dbPath || DATABASE_URL.startsWith('file:'))
+    databases.set(mainDumpDatabase, options.dbPath ?? DB_PATH)
+
+  if (options.catalogDbPath || CATALOG_DATABASE_URL.startsWith('file:'))
+    databases.set(catalogDumpDatabase, options.catalogDbPath ?? CATALOG_DB_PATH)
+
+  const { prefix, files } = await selectDump(
+    source,
+    [...databases.keys()],
+    options.specificDump,
+    options.silent,
+  )
   const staged: StagedDatabase[] = []
 
   async function readFile(file: string) {
-    const data = await source.getFile(`${prefix}${file}`)
+    const data = await source.openStream(`${prefix}${file}`)
 
     if (!data)
       throw new Error(`Could not read ${file} from dump ${prefix}`)
@@ -123,13 +147,12 @@ export async function restoreDump(options: RestoreDumpOptions = {}): Promise<Res
   try {
     for (const [file, targetPath] of databases) {
       if (files.includes(file))
-        staged.push(await stageDatabase(targetPath, (await readFile(file)).buffer))
+        staged.push(await stageDatabase(targetPath, await readFile(file)))
     }
 
     for (const file of files) {
       if (file.startsWith('uploads/')) {
-        const { buffer, contentType } = await readFile(file)
-        await target.uploadFile(file.slice('uploads/'.length), buffer, contentType)
+        await target.uploadStream(file.slice('uploads/'.length), await readFile(file))
       }
     }
 
@@ -144,13 +167,16 @@ export async function restoreDump(options: RestoreDumpOptions = {}): Promise<Res
     await Promise.all(staged.map(database => rm(database.temporaryPath, { force: true })))
   }
 
-  return { dumpPrefix: prefix, restored: files.length, failed: 0 }
+  return { dumpPrefix: prefix, restored: staged.length + files.filter(file => file.startsWith('uploads/')).length, failed: 0, databases: [...databases.keys()] }
 }
 
 async function main() {
   logger.info('⚠️  Stop the API before restoring. This command overwrites existing databases and uploads.')
   const specificDump = process.argv[2]
   const result = await restoreDump({ specificDump })
+
+  for (const file of result.databases)
+    logger.info(`Restored database: ${file}`)
 
   logger.info(`🎉 Restored ${result.restored} file(s) from ${result.dumpPrefix}. You can now start the API.`)
 }

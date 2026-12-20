@@ -288,7 +288,7 @@ export function useDetectiveGame() {
     }
   }
 
-  function gradeForCurrentWord(wordId: number): number {
+  function gradeForCurrentWord(wordId: number): 1 | 2 | 3 | 4 {
     const mistakes = state.progress.mistakesByWord[wordId] ?? 0
     const productionScore = state.progress.productionScoreByWord[wordId] ?? 0
 

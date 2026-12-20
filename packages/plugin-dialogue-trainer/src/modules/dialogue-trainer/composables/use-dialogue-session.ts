@@ -81,6 +81,7 @@ export function useDialogueSession() {
   const storage = useDialogueStorage()
   const tts = useDialogueTts()
 
+  let selection = 0
   const currentSession = ref<DialogueSession | null>(null)
   const isGenerating = ref(false)
   const isAiStarting = ref(false)
@@ -98,6 +99,7 @@ export function useDialogueSession() {
   }
 
   function createNewSession(settings: Partial<DialogueSettings> = {}): DialogueSession {
+    selection++
     tts.stopAudio()
     const newSession: DialogueSession = {
       id: `dialogue_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
@@ -117,43 +119,29 @@ export function useDialogueSession() {
     return newSession
   }
 
-  function selectSession(session: DialogueSession) {
+  async function selectSession({ id }: { id: string }) {
+    const version = ++selection
     tts.stopAudio()
+    const session = await storage.openSession(id)
+
+    if (!session || selection !== version)
+      return
+
+    if (!['en', 'ru', 'zh'].includes(session.settings.targetLanguage))
+      session.settings.targetLanguage = 'en'
+
     currentSession.value = session
-    storage.activeSessionId.value = session.id
   }
 
   async function initSession(): Promise<void> {
     await storage.loadAllSessions()
-    const activeId = storage.activeSessionId.value
+    const id = storage.activeSessionId.value
 
-    if (activeId) {
-      const existing = storage.sessions.value.find(s => s.id === activeId)
+    if (id)
+      await selectSession({ id })
 
-      if (existing) {
-        if (!['en', 'ru', 'zh'].includes(existing.settings.targetLanguage)) {
-          existing.settings.targetLanguage = 'en'
-        }
-
-        currentSession.value = existing
-
-        return
-      }
-    }
-
-    if (storage.sessions.value.length > 0) {
-      const first = storage.sessions.value[0]
-
-      if (!['en', 'ru', 'zh'].includes(first.settings.targetLanguage)) {
-        first.settings.targetLanguage = 'en'
-      }
-
-      currentSession.value = first
-      storage.activeSessionId.value = first.id
-    }
-    else {
+    if (!currentSession.value)
       createNewSession()
-    }
   }
 
   async function playAssistantVoice(message: DialogueMessage, session: DialogueSession, onEnded?: () => void): Promise<void> {
@@ -409,8 +397,7 @@ export function useDialogueSession() {
     await storage.removeSession(id)
 
     if (storage.sessions.value.length > 0) {
-      currentSession.value = storage.sessions.value[0]
-      storage.activeSessionId.value = storage.sessions.value[0].id
+      await selectSession(storage.sessions.value[0])
     }
     else {
       createNewSession()
@@ -454,6 +441,6 @@ export function useDialogueSession() {
     updateUserMessage,
     deleteCurrentSession,
     updateSettings,
-    removeSession: storage.removeSession,
+    removeSession: (id: string) => currentSession.value?.id === id ? deleteCurrentSession() : storage.removeSession(id),
   }
 }

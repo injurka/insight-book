@@ -413,7 +413,7 @@ export async function collectScopeCacheStats(scope: string): Promise<CacheStatsS
     offlineDb.dictionarySnapshots.where('scope').equals(scope).toArray(),
     offlineDb.dictionaryWords.where('scope').equals(scope).toArray(),
     offlineDb.dictionaryPages.where('scope').equals(scope).toArray(),
-    offlineDb.decks.get(scope),
+    offlineDb.decks.where('scope').equals(scope).toArray(),
     offlineDb.mediaBlobs.where('scope').equals(scope).toArray(),
   ])
 
@@ -425,7 +425,7 @@ export async function collectScopeCacheStats(scope: string): Promise<CacheStatsS
   const extraRowsBytes = [...analyses, ...dictSnapshots, ...dictWords, ...dictPages].reduce((sum, row) => sum + row.sizeBytes, 0)
 
   const totalSize = (booksListRow?.sizeBytes || 0)
-    + (decksRow?.sizeBytes || 0)
+    + decksRow.reduce((sum, row) => sum + row.sizeBytes, 0)
     + sumBookSizedRows([...books, ...tocs, ...highlights], bookStats)
     + sumPageAndDictRows(
       images,

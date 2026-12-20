@@ -1,6 +1,7 @@
 import type { Ref } from 'vue'
 import type { GrammarMasteryLevel, GrammarSrsItem, Rule } from '../../../shared/types'
-import { computed, ref } from 'vue'
+import { getPluginApi } from '@injurka/insight-book-plugin-api'
+import { computed, onScopeDispose, ref, watchEffect } from 'vue'
 
 const SRS_STORAGE_KEY = 'plugin_grammar_rules_srs_v1'
 
@@ -11,12 +12,14 @@ const INTERVALS_DAYS: Record<GrammarMasteryLevel, number> = {
   mastered: 21,
 }
 
-export function useGrammarSrs(rules: Ref<Rule[]>, lang: Ref<string>) {
+export function useGrammarSrs(rules: Ref<Rule[]>, lang: Ref<string>, scope = getPluginApi('grammar-rules')?.user.getStorageScope?.()) {
+  const storageKey = scope ? `${SRS_STORAGE_KEY}:${scope}` : null
+  const now = ref(Date.now())
   const srsMap = ref<Record<string, GrammarSrsItem>>({})
 
   const loadFromStorage = () => {
     try {
-      const raw = localStorage.getItem(SRS_STORAGE_KEY)
+      const raw = storageKey && localStorage.getItem(storageKey)
 
       if (raw) {
         srsMap.value = JSON.parse(raw)
@@ -29,7 +32,8 @@ export function useGrammarSrs(rules: Ref<Rule[]>, lang: Ref<string>) {
 
   const saveToStorage = () => {
     try {
-      localStorage.setItem(SRS_STORAGE_KEY, JSON.stringify(srsMap.value))
+      if (storageKey)
+        localStorage.setItem(storageKey, JSON.stringify(srsMap.value))
     }
     catch (e) {
       console.warn('Failed to save SRS state', e)
@@ -92,9 +96,28 @@ export function useGrammarSrs(rules: Ref<Rule[]>, lang: Ref<string>) {
     saveToStorage()
   }
 
-  const rulesDueForReview = computed(() => {
-    const now = Date.now()
+  const updateClock = () => {
+    now.value = Date.now()
+  }
+  document.addEventListener('visibilitychange', updateClock)
+  onScopeDispose(() => document.removeEventListener('visibilitychange', updateClock))
+  watchEffect((onCleanup) => {
+    let next = Infinity
 
+    for (const item of Object.values(srsMap.value)) {
+      const due = Date.parse(item.nextReviewAt ?? '')
+
+      if (due > now.value && due < next)
+        next = due
+    }
+
+    if (Number.isFinite(next)) {
+      const timer = setTimeout(updateClock, Math.min(2_147_483_647, Math.max(0, next - Date.now())))
+      onCleanup(() => clearTimeout(timer))
+    }
+  }, { flush: 'sync' })
+
+  const rulesDueForReview = computed(() => {
     return rules.value.filter((r) => {
       const item = getRuleSrs(r.id)
 
@@ -104,7 +127,7 @@ export function useGrammarSrs(rules: Ref<Rule[]>, lang: Ref<string>) {
       if (!item.nextReviewAt)
         return true
 
-      return new Date(item.nextReviewAt).getTime() <= now
+      return new Date(item.nextReviewAt).getTime() <= now.value
     })
   })
 

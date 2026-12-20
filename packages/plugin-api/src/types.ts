@@ -67,6 +67,8 @@ export interface PluginLlmGenerateResult<T = unknown> {
   usage?: unknown
 }
 
+export type ReviewGrade = 1 | 2 | 3 | 4
+
 export interface InsightBookPluginApiFacade {
   /** Универсальный метод выполнения HTTP-запросов к API бэкенда через клиент приложения */
   request: <T = unknown>(endpoint: string, options?: PluginHttpRequestOptions) => Promise<T>
@@ -81,8 +83,8 @@ export interface InsightBookPluginApiFacade {
     getWords: () => Promise<unknown[]>
     /** Получить карточки, которые SRS назначил к повторению для языка. */
     getDueWords: (language: string) => Promise<unknown[]>
-    updateWordStats: (id: number, score: number) => Promise<void>
-    submitGrade: (wordId: number, grade: number) => Promise<void>
+    updateWordStats: (id: number, score: ReviewGrade) => Promise<void>
+    submitGrade: (wordId: number, grade: ReviewGrade) => Promise<void>
   }
 
   /** Методы читалки */
@@ -92,6 +94,8 @@ export interface InsightBookPluginApiFacade {
 
   /** Методы пользователя */
   user: {
+    /** Stable server and account identity. No persistent user data without a scope. */
+    getStorageScope?: () => string | null
     getProfile: () => Promise<unknown | null> | (unknown | null)
   }
 

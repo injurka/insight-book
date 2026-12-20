@@ -19,6 +19,7 @@ import { defineAsyncComponent, defineComponent, h, markRaw, reactive } from 'vue
 import { z } from 'zod'
 import { defaultRepositories } from '~/00.plugins/di'
 import { i18n } from '~/00.plugins/i18n'
+import { currentAccountId, scopedQueryKey } from '~/01.shared/lib/query-keys'
 import { api, BASE_API_URL, request } from '~/01.shared/services/api.service'
 import { getCachedPlugin, removeCachedPlugin, saveCachedPlugin } from './plugin-storage'
 
@@ -196,6 +197,7 @@ export function usePluginManager(): PluginManager {
       name: `PluginRouteBoundary_${pluginName.replace(/\W+/g, '_')}`,
       setup(_, { attrs, slots }) {
         return () => h(KitErrorBoundary, {
+          key: String(scopedQueryKey([])[0]),
           label: pluginName,
           fallbackMessage: 'Plugin page encountered an unexpected error',
         }, {
@@ -249,6 +251,16 @@ export function usePluginManager(): PluginManager {
       },
     },
     user: {
+      getStorageScope: () => {
+        const account = currentAccountId()
+
+        if (!account)
+          return null
+
+        const url = new URL(BASE_API_URL || '/', window.location.origin)
+
+        return JSON.stringify([url.origin, url.pathname.replace(/\/+$/, ''), account])
+      },
       getProfile: async () => {
         try {
           const { useAuthStore } = await import('~/01.shared/store/auth.store')

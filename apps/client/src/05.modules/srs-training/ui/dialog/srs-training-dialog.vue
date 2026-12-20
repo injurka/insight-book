@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { useFullscreen } from '@vueuse/core'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
+import { setTrainingActive } from '~/01.shared/composables/use-activity-heartbeat'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
-import { Flashcard } from '~/03.domain/entities/flashcard.entity.ts'
+import { CardState, Flashcard } from '~/03.domain/entities/flashcard.entity.ts'
 import { useSrsSession } from '../../composables/use-srs-session'
 import { useTrainingStore } from '../../store/training.store'
 import SrsCardView from './srs-training-views/srs-card-view.vue'
@@ -70,6 +71,7 @@ const activeView = computed(() => {
   return SrsCardView
 })
 
+watch(() => visible.value && sessionState.value === 'active', setTrainingActive, { flush: 'sync' })
 watch(visible, (val) => {
   if (val)
     resetSession()
@@ -123,16 +125,25 @@ async function startSession(options: {
     toast.error(t('dictionary.loadCardsError'))
   }
 }
+function isCurrentReview(card: typeof currentCard.value) {
+  return visible.value && card === currentCard.value
+}
+
+function isPracticeMode() {
+  return ['deep_dive', 'cram', 'match'].includes(trainingStore.trainingMode)
+}
+
 async function handleGrade(grade: number) {
   if (isSubmittingGrade.value || !currentCard.value)
     return
 
   const isNew = new Flashcard(currentCard.value).isNew()
-  recordAnswer(isNew, grade)
 
-  if (trainingStore.trainingMode === 'deep_dive' || trainingStore.trainingMode === 'cram' || trainingStore.trainingMode === 'match') {
+  if (isPracticeMode()) {
+    recordAnswer(isNew, grade)
+
     if (grade === 1 && trainingStore.trainingMode === 'cram')
-      trainingStore.reviewQueue.push(currentCard.value)
+      trainingStore.reviewQueue.push({ ...currentCard.value, state: CardState.Learning })
 
     currentIndex.value++
 
@@ -145,11 +156,19 @@ async function handleGrade(grade: number) {
     const cardRef = currentCard.value
     await repos.dictionary.submitReview(cardRef.id, grade)
 
-    if (grade === 1) { // 1 = Rating.Again in FSRS
-      trainingStore.reviewQueue.push(cardRef)
+    if (!isCurrentReview(cardRef))
+      return
+
+    recordAnswer(isNew, grade)
+
+    if (grade === 1) {
+      trainingStore.reviewQueue.push({ ...cardRef, state: isNew ? CardState.Learning : CardState.Relearning })
     }
 
     currentIndex.value++
+  }
+  catch {
+    toast.error(t('dictionary.saveWordError'))
   }
   finally {
     isSubmittingGrade.value = false
@@ -158,6 +177,8 @@ async function handleGrade(grade: number) {
 function handleClose() {
   visible.value = false
 }
+
+onScopeDispose(() => setTrainingActive(false))
 </script>
 
 <template>

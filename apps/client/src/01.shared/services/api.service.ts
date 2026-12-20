@@ -404,7 +404,7 @@ export const api = {
       request<DictionaryPage>('/api/dictionary/page', { query: options, signal: requestOptions?.signal }),
     list: async () => request<UserDictItem[]>('/api/dictionary'),
 
-    decks: async () => request<DictDeck[]>('/api/dictionary/decks'),
+    decks: async (targetLang?: string) => request<DictDeck[]>('/api/dictionary/decks', { query: targetLang ? { targetLang } : {} }),
     createDeck: async (data: { name: string, language: string }) =>
       request<DictDeck>('/api/dictionary/decks', {
         method: 'POST',
@@ -421,17 +421,18 @@ export const api = {
       request<{ success: boolean }>(`/api/dictionary/decks/${id}?mode=${mode}`, { method: 'DELETE' }),
 
     get: async (word: string, language?: string) => request<UserDictItem>(`/api/dictionary/${encodeURIComponent(word)}`, { query: { language }, silentErrors: true }),
-    upsert: async (item: DictionaryWordSave, options?: { idempotencyKey?: string }) =>
+    upsert: async (item: DictionaryWordSave, options?: { idempotencyKey?: string, targetLang?: string }) =>
       request<{ success: boolean }>('/api/dictionary', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
         },
+        query: options?.targetLang ? { targetLang: options.targetLang } : {},
         body: JSON.stringify(item),
       }),
-    remove: async (word: string, language: string) =>
-      request<{ success: boolean }>(`/api/dictionary/${encodeURIComponent(word)}`, { method: 'DELETE', query: { language } }),
+    remove: async (word: string, language: string, targetLang?: string) =>
+      request<{ success: boolean }>(`/api/dictionary/${encodeURIComponent(word)}`, { method: 'DELETE', query: targetLang ? { language, targetLang } : { language } }),
 
     getReviewQueue: async (opts: { lang: string, mode: 'srs' | 'random' | 'deep_dive' | 'cram' | 'match', deckId?: (number | 'none' | 'all')[] | number | 'none' | 'all', difficulty?: string }) => {
       const queryParams = new URLSearchParams()
@@ -454,14 +455,14 @@ export const api = {
       return request<UserDictItem[]>(`/api/dictionary/review?${queryParams.toString()}`)
     },
 
-    submitReview: async (wordId: number, grade: number, options?: { idempotencyKey?: string }) =>
+    submitReview: async (wordId: number, grade: number, options?: { idempotencyKey?: string, reviewedAt?: string }) =>
       request<{ success: boolean }>('/api/dictionary/review', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
         },
-        body: JSON.stringify({ wordId, grade }),
+        body: JSON.stringify({ wordId, grade, reviewedAt: options?.reviewedAt }),
       }),
 
     bulkDelete: async (wordIds: number[]) => request<{ success: boolean }>('/api/dictionary/bulk/delete', { method: 'POST', body: JSON.stringify({ wordIds }) }),
@@ -536,10 +537,13 @@ export const api = {
       }[]
       totalCost: number | null
     }>(`/api/activity/tokens${period ? `?period=${period}` : ''}`),
-    sendHeartbeat: async (payload: { seconds: number, section: 'reader' | 'srs' | 'library' | 'other' }, options?: { keepalive?: boolean }) => request<{ ok: boolean }>('/api/activity/heartbeat', {
+    sendHeartbeat: async (payload: { seconds: number, section: 'reader' | 'srs' | 'library' | 'other', occurredAt?: string }, options?: { keepalive?: boolean, idempotencyKey?: string }) => request<{ ok: boolean }>('/api/activity/heartbeat', {
       method: 'POST',
       body: JSON.stringify(payload),
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+      },
       silentErrors: true,
       keepalive: options?.keepalive,
     }),

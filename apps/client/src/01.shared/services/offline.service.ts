@@ -57,7 +57,7 @@ export function getCacheScope(): string | null {
   return null
 }
 
-function getAppLanguage(): string {
+export function getAppLanguage(): string {
   if (getActivePinia())
     return useGlobalSettingsStore().appLanguage
 
@@ -845,7 +845,7 @@ export const offlineService = {
     return row?.words ?? null
   },
 
-  async saveDecks(decks: DictDeck[]) {
+  async saveDecks(decks: DictDeck[], targetLang = getAppLanguage()) {
     const scope = getCacheScope()
 
     if (!scope)
@@ -855,16 +855,22 @@ export const offlineService = {
     const sizeBytes = estimateValueBytes(cloned)
     const now = Date.now()
 
-    await runWithQuotaRecovery(scope, sizeBytes, () => offlineDb.decks.put({ scope, decks: cloned, sizeBytes, updatedAt: now }))
+    await runWithQuotaRecovery(scope, sizeBytes, () => offlineDb.decks.put({
+      scope,
+      targetLang,
+      decks: cloned,
+      sizeBytes,
+      updatedAt: now,
+    }))
   },
 
-  async getDecks(): Promise<DictDeck[] | null> {
+  async getDecks(targetLang = getAppLanguage()): Promise<DictDeck[] | null> {
     const scope = getCacheScope()
 
     if (!scope)
       return null
 
-    const row = await safeRead(() => offlineDb.decks.get(scope), () => offlineDb.decks.delete(scope))
+    const row = await safeRead(() => offlineDb.decks.get([scope, targetLang]), () => offlineDb.decks.delete([scope, targetLang]))
 
     return row?.decks ?? null
   },

@@ -19,16 +19,24 @@ export function useTokenStats() {
   const isTokensLoading = ref(true)
   const selectedPeriod = ref<'today' | 'week' | 'all'>('all')
 
+  let revision = 0
   async function fetchTokensInfo() {
+    const current = ++revision
+
     try {
       isTokensLoading.value = true
-      tokensData.value = await repos.activity.getTokens(selectedPeriod.value)
+      tokensData.value = null
+      const result = await repos.activity.getTokens(selectedPeriod.value)
+
+      if (current === revision)
+        tokensData.value = result
     }
     catch (e) {
       console.error('Failed to load token usage:', e)
     }
     finally {
-      isTokensLoading.value = false
+      if (current === revision)
+        isTokensLoading.value = false
     }
   }
 

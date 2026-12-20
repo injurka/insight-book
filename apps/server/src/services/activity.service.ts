@@ -127,20 +127,34 @@ export class ActivityService {
     field: 'wordsAdded' | 'wordsReviewed' | 'pagesRead',
     increment: number = 1,
     database?: DatabaseExecutor,
+    occurredAt?: Date,
   ) {
     await this.activityRepo.incrementActivity(
       userId,
       field,
       increment,
       database,
+      occurredAt,
     )
   }
 
-  async recordHeartbeat(userId: number, seconds: number, section: ActivitySection = 'other') {
+  async recordHeartbeat(
+    userId: number,
+    seconds: number,
+    section: ActivitySection = 'other',
+    database?: DatabaseExecutor,
+    occurredAt?: Date,
+  ) {
     if (!Number.isFinite(seconds) || seconds < 1)
       return { ok: true }
 
-    await this.activityRepo.recordHeartbeat(userId, seconds, section)
+    await this.activityRepo.recordHeartbeat(
+      userId,
+      seconds,
+      section,
+      database,
+      occurredAt,
+    )
 
     return { ok: true }
   }

@@ -1,6 +1,8 @@
 import type { ActivitySection, ActivityStatsDomain, ActivityTokensDomain, QueuedProductEvent } from '~/01.shared/types/schemas/activity.schema'
 import { applyAcl } from '~/01.shared/lib/acl'
+import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
 import { api } from '~/01.shared/services/api.service'
+import { generateIdempotencyKey, outboxService } from '~/01.shared/services/outbox.service'
 import { ActivityStatsSchema, ActivityTokensSchema } from '~/01.shared/types/schemas/activity.schema'
 
 export interface IActivityRepository {
@@ -24,7 +26,17 @@ export class DefaultActivityRepository implements IActivityRepository {
   }
 
   async sendHeartbeat(seconds: number, section: ActivitySection, options?: { keepalive?: boolean }): Promise<void> {
-    await api.activity.sendHeartbeat({ seconds, section }, options)
+    const payload = { seconds, section, occurredAt: new Date().toISOString() }
+    const idempotencyKey = generateIdempotencyKey()
+    // Persist before the request so closing the WebView does not discard the interval.
+    await outboxService.enqueueHeartbeat(payload, idempotencyKey)
+
+    if (!isEffectivelyOffline()) {
+      if (options?.keepalive)
+        void api.activity.sendHeartbeat(payload, { keepalive: true, idempotencyKey }).catch(() => {})
+      else
+        void outboxService.flush().catch(() => {})
+    }
   }
 
   async sendEvents(events: QueuedProductEvent[], options?: { keepalive?: boolean }): Promise<void> {

@@ -5,7 +5,7 @@ import { and, eq, inArray, notInArray, or, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { userDictionary as words, wordToDeck } from '../db/schema'
 
-export function dictionaryPageFilters(userId: number, targetLang: string, options: DictionaryPageOptions): SQL[] {
+export function dictionaryPageFilters(userId: number, targetLang: string, options: Partial<DictionaryPageOptions>): SQL[] {
   const filters: SQL[] = [eq(words.userId, userId), eq(words.targetLanguage, targetLang)]
 
   if (options.language && options.language !== 'all')
@@ -32,7 +32,7 @@ export function dictionaryPageFilters(userId: number, targetLang: string, option
   if (difficulties.length && !difficulties.includes('all')) {
     const conditions = difficulties.map((value) => {
       if (value === 'none')
-        return sql`${words.difficulty} IS NULL OR ${words.difficulty} = ''`
+        return sql`(${words.difficulty} IS NULL OR ${words.difficulty} = '')`
 
       if (!value.startsWith('level_'))
         return eq(words.difficulty, value)

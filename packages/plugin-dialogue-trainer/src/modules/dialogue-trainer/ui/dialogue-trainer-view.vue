@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DialogueMessage, DialogueSession, DialogueSettings } from '../../../shared/types/dialogue'
+import type { DialogueMessage, DialogueSettings } from '../../../shared/types/dialogue'
 import { Icon } from '@iconify/vue'
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -164,8 +164,8 @@ function handleToggleAutoExpandTranscriptions() {
     autoExpandTranscriptions: !currentSettings.value.autoExpandTranscriptions,
   })
 }
-function handleSelectSession(session: DialogueSession) {
-  selectSession(session)
+async function handleSelectSession(session: { id: string }) {
+  await selectSession(session)
 }
 async function handleDeleteSessionFromHistory(id: string) {
   await removeSession(id)

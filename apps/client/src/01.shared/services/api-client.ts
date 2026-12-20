@@ -119,7 +119,7 @@ export const request = ofetch.create({
     const appLanguage = providers.getAppLanguage()
 
     if (appLanguage)
-      options.query = { ...options.query, targetLang: appLanguage }
+      options.query = { targetLang: appLanguage, ...options.query }
 
     const customLlm = options.withLlm ? providers.getCustomLlm() : null
 

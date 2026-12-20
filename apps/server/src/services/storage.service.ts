@@ -4,7 +4,35 @@ import path from 'node:path'
 import { DUMP_STORAGE, DUMPS_PATH, UPLOAD_STORAGE, UPLOADS_PATH } from '../config'
 import { S3Service, s3Service } from './s3.service'
 
+export interface StorageStream {
+  body: AsyncIterable<Uint8Array>
+  size: number
+  contentType: string
+}
+
+export async function writeStorageStream(filePath: string, stream: StorageStream) {
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
+  const writer = Bun.file(filePath).writer()
+  let written = 0
+
+  try {
+    for await (const chunk of stream.body) {
+      writer.write(chunk)
+      await writer.flush()
+      written += chunk.byteLength
+    }
+
+    if (written !== stream.size)
+      throw new Error(`Incomplete file: expected ${stream.size} bytes, got ${written}`)
+  }
+  finally {
+    await writer.end()
+  }
+}
+
 export interface IStorageService {
+  openStream: (key: string) => Promise<StorageStream | null>
+  uploadStream: (key: string, stream: StorageStream) => Promise<void>
   sizeBytes: (prefix?: string) => Promise<number>
   uploadFile: (key: string, buffer: Uint8Array | Buffer | ArrayBuffer, contentType?: string) => Promise<string>
   deleteFile: (key: string) => Promise<void>
@@ -46,6 +74,19 @@ export class LocalStorageService implements IStorageService {
 
   constructor(rootPath: string) {
     this.rootPath = path.resolve(rootPath)
+  }
+
+  async openStream(key: string) {
+    const file = Bun.file(resolveSafeStoragePath(this.rootPath, key))
+
+    if (!await file.exists())
+      return null
+
+    return { body: file.stream(), size: file.size, contentType: file.type || 'application/octet-stream' }
+  }
+
+  async uploadStream(key: string, stream: StorageStream) {
+    await writeStorageStream(resolveSafeStoragePath(this.rootPath, key), stream)
   }
 
   async sizeBytes(prefix = '') {
@@ -248,6 +289,14 @@ class S3StorageAdapter implements IStorageService {
 
   constructor(s3: S3Service) {
     this.s3 = s3
+  }
+
+  openStream(key: string) {
+    return this.s3.openStream(key)
+  }
+
+  uploadStream(key: string, stream: StorageStream) {
+    return this.s3.uploadStream(key, stream)
   }
 
   async uploadFile(key: string, buffer: Uint8Array | Buffer | ArrayBuffer, contentType?: string): Promise<string> {

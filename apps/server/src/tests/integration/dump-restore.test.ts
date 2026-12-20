@@ -47,6 +47,11 @@ describe('dump and restore of illustrated books', () => {
 
       const imageBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50])
       await sourceStorage.uploadFile('books/42/illustration.webp', imageBytes, 'image/webp')
+      const pluginFiles = ['manifest.json', 'remoteEntry.js', 'assets/index.css', 'plugin.zip'].map(file => `plugins/reader/1.0.0/${file}`)
+
+      for (const key of pluginFiles)
+        await sourceStorage.uploadFile(key, new TextEncoder().encode(key))
+
       const listFiles = sourceStorage.listFilesInFolder.bind(sourceStorage)
       const listFilesSpy = spyOn(sourceStorage, 'listFilesInFolder').mockImplementation(async (prefix, options) => [
         'books/42/',
@@ -94,7 +99,19 @@ describe('dump and restore of illustrated books', () => {
       await expect(restoreDump({ ...restoreOptions, specificDump: partialDump })).rejects.toThrow('incomplete')
       expect(await Bun.file(restoredDbPath).exists()).toBe(false)
 
+      const mediaOnly = 'dumps/9998-media-only'
+      await dumpStorage.uploadFile(`${mediaOnly}/uploads/books/test.webp`, imageBytes)
+      await dumpStorage.uploadFile(`${mediaOnly}/manifest.json`, new TextEncoder().encode(JSON.stringify({
+        version: 1,
+        files: ['uploads/books/test.webp'],
+      })))
+      await expect(restoreDump({ ...restoreOptions, specificDump: mediaOnly })).rejects.toThrow('db/insight-book.sqlite')
+      expect(await restoredStorage.getFile('books/test.webp')).toBeNull()
       const result = await restoreDump(restoreOptions)
+      expect(result.databases).toHaveLength(2)
+
+      for (const key of pluginFiles)
+        expect(new TextDecoder().decode((await restoredStorage.getFile(key))?.buffer)).toBe(key)
 
       expect(result.dumpPrefix).toBe(`${dumpPrefix}/`)
       expect(result.failed).toBe(0)

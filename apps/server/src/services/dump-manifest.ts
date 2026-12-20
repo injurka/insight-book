@@ -9,7 +9,7 @@ export function isDumpFile(key: string): boolean {
   if (key === mainDumpDatabase || key === catalogDumpDatabase)
     return true
 
-  return /^uploads\/(?:books|covers|avatars)\/.+/.test(key)
+  return /^uploads\/(?:books|covers|avatars|plugins)\/.+/.test(key)
     && !key.includes('\\')
     && !key.includes('\0')
     && key.split('/').every(part => part && part !== '.' && part !== '..')

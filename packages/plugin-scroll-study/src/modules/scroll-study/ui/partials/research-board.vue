@@ -167,7 +167,10 @@ onUnmounted(() => resizeObserver?.disconnect())
               {{ scrollStore.activeTargetChar?.etymology }}
             </p>
           </div>
-          <button class="next-btn" @click="scrollStore.loadRandomDictionaryScroll()">
+          <button v-if="scrollStore.gradeStatus === 'failed'" class="next-btn" @click="scrollStore.saveGrade()">
+            Оценка не сохранена. Повторить
+          </button>
+          <button class="next-btn" :disabled="scrollStore.gradeStatus === 'saving'" @click="scrollStore.loadRandomDictionaryScroll()">
             Следующий свиток
             <Icon icon="mdi:arrow-right" class="btn-icon" />
           </button>

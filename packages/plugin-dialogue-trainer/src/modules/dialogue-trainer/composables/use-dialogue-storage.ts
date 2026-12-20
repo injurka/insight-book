@@ -1,85 +1,141 @@
 import type { DialogueSession } from '../../../shared/types/dialogue'
+import { getPluginApi } from '@injurka/insight-book-plugin-api'
 import localforage from 'localforage'
 import { ref } from 'vue'
 
-const SESSIONS_STORE_KEY = 'insight_dialogue_trainer_sessions'
-const ACTIVE_SESSION_ID_KEY = 'insight_dialogue_trainer_active_id'
+export interface DialogueSummary {
+  id: string
+  title: string
+  updatedAt: number
+  messageCount: number
+  targetLanguage: string
+}
 
 const storage = localforage.createInstance({
   name: 'insight_dialogue_trainer',
   storeName: 'sessions',
 })
 
-export function useDialogueStorage() {
-  const sessions = ref<DialogueSession[]>([])
+// Bind the instance once. A pending reply must never be written under a new login.
+// Old unscoped records have no owner and are deliberately left untouched.
+export function useDialogueStorage(scope = getPluginApi('dialogue-trainer')?.user.getStorageScope?.()) {
+  const prefix = `v2:${encodeURIComponent(scope ?? '')}:`
+  const summaries = `${prefix}summary:`
+  const sessions = ref<DialogueSummary[]>([])
   const activeSessionId = ref<string | null>(null)
   const isLoaded = ref(false)
+  const removed = new Set<string>()
+  const transient = new Map<string, DialogueSession>()
+  let writes = Promise.resolve()
 
-  async function loadAllSessions(): Promise<DialogueSession[]> {
+  function enqueue(operation: () => Promise<void>) {
+    writes = writes.then(operation).catch((err) => {
+      console.warn('[DialogueTrainer] Failed to update IndexedDB:', err)
+    })
+
+    return writes
+  }
+
+  async function loadAllSessions() {
     try {
-      const data = await storage.getItem<DialogueSession[]>(SESSIONS_STORE_KEY)
-      sessions.value = Array.isArray(data) ? data : []
-      const activeId = await storage.getItem<string>(ACTIVE_SESSION_ID_KEY)
-      activeSessionId.value = activeId || (sessions.value[0]?.id ?? null)
+      if (!scope)
+        return
+
+      await writes
+      const keys = (await storage.keys()).filter(key => key.startsWith(summaries))
+      const results = await Promise.all(keys.map(key => storage.getItem<DialogueSummary>(key)))
+      sessions.value = results.filter((item): item is DialogueSummary => !!item).sort((a, b) => b.updatedAt - a.updatedAt)
+      const activeId = await storage.getItem<string>(`${prefix}active`)
+      activeSessionId.value = sessions.value.find(s => s.id === activeId)?.id ?? sessions.value[0]?.id ?? null
     }
     catch (err) {
       console.warn('[DialogueTrainer] Failed to load sessions from IndexedDB:', err)
-      sessions.value = []
     }
     finally {
       isLoaded.value = true
     }
-
-    return sessions.value
   }
 
-  async function saveSessions(): Promise<void> {
-    try {
-      await storage.setItem(SESSIONS_STORE_KEY, JSON.parse(JSON.stringify(sessions.value)))
+  async function openSession(id: string) {
+    await writes
+    const session = transient.get(id) ?? (scope && await storage.getItem<DialogueSession>(`${prefix}session:${id}`))
 
-      if (activeSessionId.value) {
-        await storage.setItem(ACTIVE_SESSION_ID_KEY, activeSessionId.value)
-      }
-    }
-    catch (err) {
-      console.warn('[DialogueTrainer] Failed to save sessions to IndexedDB:', err)
-    }
+    if (!session || removed.has(id))
+      return null
+
+    activeSessionId.value = id
+
+    if (scope)
+      await enqueue(async () => { await storage.setItem(`${prefix}active`, id) })
+
+    return session
   }
 
-  async function saveSession(session: DialogueSession): Promise<void> {
-    const index = sessions.value.findIndex(s => s.id === session.id)
+  async function saveSession(session: DialogueSession) {
+    const {
+      id,
+      title,
+      updatedAt,
+      settings,
+      messages,
+    } = session
 
-    if (index >= 0) {
-      sessions.value[index] = session
-    }
-    else {
-      sessions.value.unshift(session)
-    }
+    if (removed.has(id))
+      return
 
-    activeSessionId.value = session.id
-    await saveSessions()
+    const summary = {
+      id,
+      title,
+      updatedAt,
+      targetLanguage: settings.targetLanguage,
+      messageCount: messages.length,
+    }
+    const index = sessions.value.findIndex(s => s.id === id)
+
+    if (index >= 0)
+      sessions.value[index] = summary
+    else
+      sessions.value.unshift(summary)
+
+    activeSessionId.value = id
+    transient.set(id, session)
+
+    if (!scope)
+      return
+
+    const snapshot: DialogueSession = JSON.parse(JSON.stringify(session))
+    await enqueue(async () => {
+      await storage.setItem(`${prefix}session:${id}`, snapshot)
+      await storage.setItem(summaries + id, summary)
+      await storage.setItem(`${prefix}active`, id)
+
+      if (transient.get(id) === session)
+        transient.delete(id)
+    })
   }
 
-  async function removeSession(sessionId: string): Promise<void> {
-    sessions.value = sessions.value.filter(s => s.id !== sessionId)
+  async function removeSession(id: string) {
+    removed.add(id)
+    transient.delete(id)
+    sessions.value = sessions.value.filter(s => s.id !== id)
 
-    if (activeSessionId.value === sessionId) {
+    if (activeSessionId.value === id)
       activeSessionId.value = sessions.value[0]?.id ?? null
-    }
 
-    await saveSessions()
+    if (scope) {
+      await enqueue(async () => {
+        await storage.removeItem(summaries + id)
+        await storage.removeItem(`${prefix}session:${id}`)
+
+        if (await storage.getItem(`${prefix}active`) === id)
+          await storage.removeItem(`${prefix}active`)
+      })
+    }
   }
 
-  async function clearAllSessions(): Promise<void> {
-    sessions.value = []
-    activeSessionId.value = null
-
-    try {
-      await storage.clear()
-    }
-    catch (err) {
-      console.warn('[DialogueTrainer] Failed to clear IndexedDB:', err)
-    }
+  async function clearAllSessions() {
+    for (const { id } of sessions.value)
+      await removeSession(id)
   }
 
   return {
@@ -87,6 +143,7 @@ export function useDialogueStorage() {
     activeSessionId,
     isLoaded,
     loadAllSessions,
+    openSession,
     saveSession,
     removeSession,
     clearAllSessions,

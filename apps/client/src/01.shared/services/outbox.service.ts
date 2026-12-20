@@ -3,6 +3,7 @@ import type {
   DictionaryRemovePayload,
   DictionaryReviewPayload,
   DictionaryUpsertPayload,
+  HeartbeatPayload,
   HighlightCreatePayload,
   HighlightDeletePayload,
   HighlightUpdatePayload,
@@ -19,13 +20,13 @@ import { HighlightSchema } from '~/01.shared/types/schemas/highlight.schema'
 import { api } from './api.service'
 import { cacheBookPosition, pendingRemovals } from './offline-book'
 import { cloneForStorage, offlineDb } from './offline-db'
-import { getCacheScope, offlineService } from './offline.service'
+import { getAppLanguage, getCacheScope, offlineService } from './offline.service'
 
 const MAX_OUTBOX_ATTEMPTS = 5
 const BASE_RETRY_DELAY_MS = 2000
 const MAX_RETRY_DELAY_MS = 5 * 60 * 1000
 
-export type OutboxSyncedDomain = 'books' | 'dictionary' | 'highlights'
+export type OutboxSyncedDomain = 'activity' | 'books' | 'dictionary' | 'highlights'
 
 export interface OutboxFlushResult {
   synced: number
@@ -42,7 +43,9 @@ let outboxHandlers: OutboxHandlers = {}
 let activeFlushPromise: Promise<OutboxFlushResult> | null = null
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 
-export const failedProgressCount = ref(0)
+export const failedOutboxCount = ref(0)
+export const legacyDictionaryCount = ref(0)
+export const staleReviewsCount = ref(0)
 export const pendingOutboxCount = ref(0)
 export const isOutboxSyncing = ref(false)
 
@@ -61,6 +64,9 @@ function getHttpStatus(error: unknown): number | null {
 }
 
 function domainForMutation(type: OutboxMutationType): OutboxSyncedDomain {
+  if (type === 'activity.heartbeat')
+    return 'activity'
+
   if (type === 'book.progress')
     return 'books'
 
@@ -70,9 +76,23 @@ function domainForMutation(type: OutboxMutationType): OutboxSyncedDomain {
   return 'dictionary'
 }
 
+function lacksTargetLanguage(record: OutboxMutationRecord) {
+  return (record.type === 'dictionary.upsert' || record.type === 'dictionary.remove')
+    && !(record.payload as DictionaryUpsertPayload | DictionaryRemovePayload).targetLang
+}
+
+function mutationSubject(record: OutboxMutationRecord): string {
+  if (record.type === 'dictionary.submitReview')
+    return `review:${(record.payload as DictionaryReviewPayload).wordId}`
+
+  return record.dedupeKey.replace(/^dictionary\.(?:upsert|remove):/, 'word:').replace(/^highlights\.(?:update|delete):/, 'highlight:')
+}
+
 async function refreshPendingCountForScope(scope: string | null): Promise<number> {
   if (!scope) {
-    failedProgressCount.value = 0
+    failedOutboxCount.value = 0
+    legacyDictionaryCount.value = 0
+    staleReviewsCount.value = 0
     pendingOutboxCount.value = 0
 
     return 0
@@ -85,13 +105,14 @@ async function refreshPendingCountForScope(scope: string | null): Promise<number
       .count()
     const failed = await offlineDb.outboxMutations.where('[scope+status]')
       .equals([scope, 'failed'])
-      .filter(row => row.type === 'book.progress')
-      .count()
+      .toArray()
 
     if (scope !== getCacheScope())
       return pendingOutboxCount.value
 
-    failedProgressCount.value = failed
+    failedOutboxCount.value = failed.length
+    legacyDictionaryCount.value = failed.filter(lacksTargetLanguage).length
+    staleReviewsCount.value = failed.filter(row => row.staleReview).length
     pendingOutboxCount.value = count
 
     return count
@@ -101,7 +122,7 @@ async function refreshPendingCountForScope(scope: string | null): Promise<number
   }
 }
 
-function generateIdempotencyKey(): string {
+export function generateIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
     return crypto.randomUUID()
 
@@ -120,6 +141,8 @@ async function upsertCoalescedMutation(
   type: OutboxMutationType,
   dedupeKey: string,
   payload: OutboxMutationPayload,
+  idempotencyKey = generateIdempotencyKey(),
+  createStarted = false,
 ): Promise<void> {
   const now = Date.now()
   const existing = await offlineDb.outboxMutations
@@ -131,7 +154,7 @@ async function upsertCoalescedMutation(
   if (existing?.id !== undefined) {
     await offlineDb.outboxMutations.update(existing.id, {
       payload: cloneForStorage(payload),
-      idempotencyKey: type === 'highlights.create' ? resolveIdempotencyKey(existing) : generateIdempotencyKey(),
+      idempotencyKey: type === 'highlights.create' ? resolveIdempotencyKey(existing) : idempotencyKey,
       updatedAt: now,
       nextRetryAt: 0,
       attempts: 0,
@@ -143,7 +166,8 @@ async function upsertCoalescedMutation(
       scope,
       type,
       dedupeKey,
-      idempotencyKey: generateIdempotencyKey(),
+      idempotencyKey,
+      createStarted,
       payload: cloneForStorage(payload),
       status: 'pending',
       attempts: 0,
@@ -263,50 +287,56 @@ async function completeHighlightCreation(record: OutboxMutationRecord, payload: 
   }
 }
 
+async function replayBookProgress(record: OutboxMutationRecord): Promise<void> {
+  const payload = record.payload as BookProgressPayload
+
+  if (pendingRemovals(record.scope).includes(payload.bookId)) {
+    await matchingRevision(record).delete()
+
+    return
+  }
+
+  await api.books.updateInfo(payload.bookId, payload.data)
+  // A newer page, or a deletion, may have won while the HTTP call was in flight.
+  await offlineDb.transaction('rw', [offlineDb.outboxMutations, offlineDb.booksList, offlineDb.books], async () => {
+    if (await matchingRevision(record).count()) {
+      await cacheBookPosition(
+        record.scope,
+        payload.bookId,
+        payload.data,
+        true,
+      )
+      await matchingRevision(record).delete()
+    }
+  })
+}
+
 async function executeOutboxRecord(record: OutboxMutationRecord): Promise<void> {
   switch (record.type) {
-    case 'book.progress': {
-      const payload = record.payload as BookProgressPayload
-
-      if (pendingRemovals(record.scope).includes(payload.bookId)) {
-        await matchingRevision(record).delete()
-
-        return
-      }
-
-      await api.books.updateInfo(payload.bookId, payload.data)
-      // A newer page, or a deletion, may have won while the HTTP call was in flight.
-      await offlineDb.transaction('rw', [offlineDb.outboxMutations, offlineDb.booksList, offlineDb.books], async () => {
-        if (await matchingRevision(record).count()) {
-          await cacheBookPosition(
-            record.scope,
-            payload.bookId,
-            payload.data,
-            true,
-          )
-          await matchingRevision(record).delete()
-        }
-      })
+    case 'activity.heartbeat': {
+      await api.activity.sendHeartbeat(record.payload as HeartbeatPayload, { idempotencyKey: resolveIdempotencyKey(record) })
 
       return
     }
+    case 'book.progress':
+      return replayBookProgress(record)
     case 'dictionary.submitReview': {
       const payload = record.payload as DictionaryReviewPayload
-      await api.dictionary.submitReview(payload.wordId, payload.grade, { idempotencyKey: resolveIdempotencyKey(record) })
+      await api.dictionary.submitReview(payload.wordId, payload.grade, { idempotencyKey: resolveIdempotencyKey(record), reviewedAt: payload.reviewedAt ?? new Date(record.createdAt).toISOString() })
       await offlineService.invalidateDictionaryCache().catch(() => {})
 
       return
     }
     case 'dictionary.upsert': {
       const payload = record.payload as DictionaryUpsertPayload
-      await api.dictionary.upsert(payload.item, { idempotencyKey: resolveIdempotencyKey(record) })
+      await api.dictionary.upsert(payload.item, { idempotencyKey: resolveIdempotencyKey(record), targetLang: payload.targetLang })
       await offlineService.invalidateDictionaryCache().catch(() => {})
 
       return
     }
     case 'dictionary.remove': {
       const payload = record.payload as DictionaryRemovePayload
-      await api.dictionary.remove(payload.word, payload.language)
+      await api.dictionary.remove(payload.word, payload.language, payload.targetLang)
       await offlineService.invalidateDictionaryCache().catch(() => {})
 
       return
@@ -379,6 +409,7 @@ async function handleExecutionError(record: OutboxMutationRecord, error: unknown
 
   await matchingRevision(record).modify({
     status: 'failed',
+    staleReview: record.type === 'dictionary.submitReview' && status === 409,
     attempts: nextAttempts,
     lastError: errorMessage,
     updatedAt: Date.now(),
@@ -389,6 +420,9 @@ async function handleExecutionError(record: OutboxMutationRecord, error: unknown
 
 async function processOutboxRecord(record: OutboxMutationRecord, touched: Set<OutboxSyncedDomain>): Promise<'synced' | 'dropped' | 'failed' | 'stop'> {
   try {
+    if (lacksTargetLanguage(record))
+      throw new Error('Review the target language before replaying this legacy change')
+
     await executeOutboxRecord(record)
 
     if (record.id !== undefined && record.type !== 'highlights.create' && record.type !== 'book.progress')
@@ -439,7 +473,16 @@ async function runFlush(scope: string): Promise<OutboxFlushResult> {
       .equals([scope, 'pending'])
       .sortBy('createdAt')
 
+    const failures = await offlineDb.outboxMutations.where('[scope+status]').equals([scope, 'failed']).toArray()
+    const blocked = new Set(failures.map(mutationSubject))
+
     for (const record of rows) {
+      if (blocked.has(mutationSubject(record))) {
+        await matchingRevision(record).modify({ status: 'failed', lastError: 'Waiting for an earlier change' })
+        failed++
+        continue
+      }
+
       if (!await canProcessRecord(record, now))
         break
 
@@ -448,10 +491,13 @@ async function runFlush(scope: string): Promise<OutboxFlushResult> {
       if (outcome === 'stop')
         break
 
-      if (outcome === 'synced')
+      if (outcome === 'synced') {
         synced++
-      else if (outcome === 'failed')
+      }
+      else if (outcome === 'failed') {
+        blocked.add(mutationSubject(record))
         failed++
+      }
     }
   }
   finally {
@@ -536,12 +582,14 @@ export const outboxService = {
 
   resetRuntimeState(): void {
     clearRetryTimer()
-    failedProgressCount.value = 0
+    failedOutboxCount.value = 0
+    legacyDictionaryCount.value = 0
+    staleReviewsCount.value = 0
     pendingOutboxCount.value = 0
     isOutboxSyncing.value = false
   },
 
-  async retryFailedProgress() {
+  async retryFailed(legacyTarget?: string, dismissStale = false) {
     const scope = getCacheScope()
 
     if (!scope || isEffectivelyOffline())
@@ -550,11 +598,23 @@ export const outboxService = {
     await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
       const rows = await offlineDb.outboxMutations.where('[scope+status]')
         .equals([scope, 'failed'])
-        .filter(row => row.type === 'book.progress')
         .toArray()
 
       for (const row of rows) {
-        const newer = await offlineDb.outboxMutations.where('[scope+dedupeKey]')
+        if (row.staleReview && dismissStale) {
+          await offlineDb.outboxMutations.delete(row.id!)
+          continue
+        }
+
+        if (lacksTargetLanguage(row)) {
+          if (!legacyTarget)
+            continue
+
+          const payload = row.payload as DictionaryUpsertPayload | DictionaryRemovePayload
+          payload.targetLang = legacyTarget
+        }
+
+        const newer = row.type === 'book.progress' && await offlineDb.outboxMutations.where('[scope+dedupeKey]')
           .equals([scope, row.dedupeKey])
           .filter(item => item.id! > row.id!)
           .count()
@@ -562,7 +622,7 @@ export const outboxService = {
         if (newer)
           await offlineDb.outboxMutations.delete(row.id!)
         else
-          await offlineDb.outboxMutations.update(row.id!, { status: 'pending', attempts: 0, nextRetryAt: 0 })
+          await offlineDb.outboxMutations.update(row.id!, { payload: row.payload, status: 'pending', attempts: 0, nextRetryAt: 0 })
       }
     })
     await refreshPendingCountForScope(scope)
@@ -634,20 +694,42 @@ export const outboxService = {
     )
   },
 
-  async enqueueDictionaryReview(wordId: number, grade: number): Promise<void> {
+  async enqueueHeartbeat(payload: HeartbeatPayload, idempotencyKey: string) {
     const scope = getCacheScope()
 
     if (!scope)
-      return
+      throw new Error('No active account for heartbeat')
 
     const now = Date.now()
-    const payload: DictionaryReviewPayload = { wordId, grade }
+    await offlineDb.outboxMutations.add({
+      scope,
+      type: 'activity.heartbeat',
+      dedupeKey: idempotencyKey,
+      idempotencyKey,
+      payload,
+      status: 'pending',
+      attempts: 0,
+      nextRetryAt: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+    await refreshPendingCountForScope(scope)
+  },
+
+  async enqueueDictionaryReview(wordId: number, grade: number, event = { idempotencyKey: generateIdempotencyKey(), reviewedAt: new Date().toISOString() }): Promise<void> {
+    const scope = getCacheScope()
+
+    if (!scope)
+      throw new Error('No active account for pending changes')
+
+    const now = Date.now()
+    const payload: DictionaryReviewPayload = { wordId, grade, reviewedAt: event.reviewedAt }
 
     await offlineDb.outboxMutations.add({
       scope,
       type: 'dictionary.submitReview',
       dedupeKey: `dictionary.review:${wordId}:${now}:${Math.random().toString(36).slice(2, 7)}`,
-      idempotencyKey: generateIdempotencyKey(),
+      idempotencyKey: event.idempotencyKey,
       payload,
       status: 'pending',
       attempts: 0,
@@ -659,49 +741,55 @@ export const outboxService = {
     await refreshPendingCountForScope(scope)
   },
 
-  async enqueueDictionaryUpsert(item: Partial<UserDictItem>): Promise<void> {
+  async enqueueDictionaryUpsert(item: Partial<UserDictItem>, targetLang = getAppLanguage(), idempotencyKey = generateIdempotencyKey()): Promise<void> {
     const scope = getCacheScope()
 
     if (!scope)
-      return
+      throw new Error('No active account for pending changes')
 
     const lang = (item.language || 'en').toLowerCase()
     const wordKey = (item.word || '').trim().toLowerCase()
-    await deletePendingByDedupeKey(scope, `dictionary.remove:${lang}:${wordKey}`)
+    await deletePendingByDedupeKey(scope, `dictionary.remove:${targetLang}:${lang}:${wordKey}`)
 
-    const payload: DictionaryUpsertPayload = { item }
+    const payload: DictionaryUpsertPayload = { item, targetLang }
     await upsertCoalescedMutation(
       scope,
       'dictionary.upsert',
-      `dictionary.upsert:${lang}:${wordKey}`,
+      `dictionary.upsert:${targetLang}:${lang}:${wordKey}`,
       payload,
+      idempotencyKey,
     )
   },
 
-  async enqueueDictionaryRemove(word: string, language: string): Promise<void> {
+  async enqueueDictionaryRemove(word: string, language: string, targetLang = getAppLanguage()): Promise<void> {
     const scope = getCacheScope()
 
     if (!scope)
-      return
+      throw new Error('No active account for pending changes')
 
     const lang = language.toLowerCase()
     const wordKey = word.trim().toLowerCase()
-    await deletePendingByDedupeKey(scope, `dictionary.upsert:${lang}:${wordKey}`)
+    await deletePendingByDedupeKey(scope, `dictionary.upsert:${targetLang}:${lang}:${wordKey}`)
 
-    const payload: DictionaryRemovePayload = { word, language }
+    const payload: DictionaryRemovePayload = { word, language, targetLang }
     await upsertCoalescedMutation(
       scope,
       'dictionary.remove',
-      `dictionary.remove:${lang}:${wordKey}`,
+      `dictionary.remove:${targetLang}:${lang}:${wordKey}`,
       payload,
     )
   },
 
-  async enqueueHighlightCreate(tempId: number, data: HighlightCreatePayload['data']): Promise<void> {
+  async enqueueHighlightCreate(
+    tempId: number,
+    data: HighlightCreatePayload['data'],
+    idempotencyKey = generateIdempotencyKey(),
+    createStarted = false,
+  ): Promise<void> {
     const scope = getCacheScope()
 
     if (!scope)
-      return
+      throw new Error('No active account for pending changes')
 
     const payload: HighlightCreatePayload = { tempId, data }
     await upsertCoalescedMutation(
@@ -709,6 +797,8 @@ export const outboxService = {
       'highlights.create',
       `highlights.create:${tempId}`,
       payload,
+      idempotencyKey,
+      createStarted,
     )
   },
 
@@ -716,14 +806,14 @@ export const outboxService = {
     const scope = getCacheScope()
 
     if (!scope)
-      return
+      throw new Error('No active account for pending changes')
 
     if (id < 0) {
       await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
         const existingCreate = await offlineDb.outboxMutations
           .where('[scope+dedupeKey]')
           .equals([scope, `highlights.create:${id}`])
-          .filter(item => item.status === 'pending' && !item.createCancelled)
+          .filter(item => !item.createCancelled)
           .first()
 
         if (existingCreate?.id === undefined)
@@ -769,7 +859,7 @@ export const outboxService = {
     const scope = getCacheScope()
 
     if (!scope)
-      return
+      throw new Error('No active account for pending changes')
 
     if (id < 0) {
       await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {

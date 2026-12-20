@@ -9,7 +9,7 @@ import { client, db } from '../db'
 import { catalogClient } from '../db/catalog'
 import * as schema from '../db/schema'
 import { logger } from '../utils/logger'
-import { catalogDumpDatabase, dumpManifestName, mainDumpDatabase, readDumpManifest } from './dump-manifest'
+import { catalogDumpDatabase, dumpManifestName, isDumpFile, mainDumpDatabase, readDumpManifest } from './dump-manifest'
 import { dumpStorageService, storageService } from './storage.service'
 
 export interface DumpRuntimeOptions {
@@ -35,9 +35,9 @@ export async function snapshotAndUploadSqlite(
   try {
     log(`🗄️ Creating atomic SQLite snapshot for ${label} via VACUUM INTO...`)
     await dbClient.execute({ sql: 'VACUUM INTO ?', args: [tmpPath] })
-    const buffer = await Bun.file(tmpPath).arrayBuffer()
-    await targetDumpStorage.uploadFile(remoteKey, buffer, 'application/x-sqlite3')
-    log(`✅ Uploaded ${label} snapshot (${(buffer.byteLength / (1024 * 1024)).toFixed(2)} MB)`)
+    const file = Bun.file(tmpPath)
+    await targetDumpStorage.uploadStream(remoteKey, { body: file.stream(), size: file.size, contentType: 'application/x-sqlite3' })
+    log(`✅ Uploaded ${label} snapshot (${(file.size / (1024 * 1024)).toFixed(2)} MB)`)
   }
   finally {
     await rm(tmpPath, { force: true }).catch(() => {})
@@ -52,39 +52,51 @@ async function copyPrefixToDump(
   log: (msg: string) => void,
 ): Promise<string[]> {
   const keys = await sourceStorage.listFilesInFolder(prefix, { strict: true })
-  const uploaded: string[] = []
+  const files = keys.filter(key => !key.endsWith('/'))
+  // Bound memory by active streams, independent of file size. Never publish a partial batch.
+  const concurrency = 3
 
-  for (const key of keys) {
-    // S3 listings can include folder markers alongside files.
-    if (key.endsWith('/'))
-      continue
+  for (let i = 0; i < files.length; i += concurrency) {
+    const results = await Promise.allSettled(files.slice(i, i + concurrency).map(async (key) => {
+      if (!key.startsWith(prefix) || !isDumpFile(`uploads/${key}`))
+        throw new Error(`Invalid dump path: ${key}`)
 
-    const fileData = await sourceStorage.getFile(key)
+      const stream = await sourceStorage.openStream(key)
 
-    if (!fileData)
-      throw new Error(`Could not read ${key} while creating dump`)
+      if (!stream)
+        throw new Error(`Could not read ${key} while creating dump`)
 
-    const relativeKey = `uploads/${key}`
-    await targetDumpStorage.uploadFile(`${dumpPrefix}/${relativeKey}`, fileData.buffer, fileData.contentType)
-    uploaded.push(relativeKey)
+      await targetDumpStorage.uploadStream(`${dumpPrefix}/uploads/${key}`, stream)
+    }))
+    const failure = results.find(result => result.status === 'rejected')
 
-    if (uploaded.length % 100 === 0)
-      log(`✅ Copied ${uploaded.length} ${prefix} files`)
+    if (failure)
+      throw failure.reason
+
+    if (i % 300 === 0)
+      log(`Copied ${Math.min(i + concurrency, files.length)}/${files.length} ${prefix} files`)
   }
 
-  return uploaded
+  return files.map(key => `uploads/${key}`)
 }
 
 async function pruneOldDumps(targetDumpStorage: IStorageService, log: (msg: string) => void): Promise<void> {
   const dumpFolders = await targetDumpStorage.listDumpFolders('dumps')
-  const completed: string[] = []
+  const completed = new Map<string, string[]>()
 
   for (const prefix of dumpFolders.sort()) {
-    if (await readDumpManifest(targetDumpStorage, prefix))
-      completed.push(prefix)
+    const files = await readDumpManifest(targetDumpStorage, prefix)
+
+    if (!files)
+      continue
+
+    const kind = [mainDumpDatabase, catalogDumpDatabase].filter(key => files.includes(key)).join(',')
+    const group = completed.get(kind) ?? []
+    group.push(prefix)
+    completed.set(kind, group)
   }
 
-  for (const oldest of completed.slice(0, -10)) {
+  for (const oldest of [...completed.values()].flatMap(group => group.slice(0, -10))) {
     log(`🗑️ Deleting old dump: ${oldest}`)
     await targetDumpStorage.deleteFolder(oldest)
   }
@@ -152,7 +164,7 @@ export async function executeDump(logCallback?: (msg: string) => void, options: 
     }, log)
 
     // Book images extracted out of SQLite (uploads/books/*) are required to restore illustrated books intact.
-    const mediaPrefixes = includeExtraMedia ? ['books/', 'covers/', 'avatars/'] : ['books/']
+    const mediaPrefixes = ['books/', 'plugins/', ...(includeExtraMedia ? ['covers/', 'avatars/'] : [])]
     log(`📂 Copying media to dump (${mediaPrefixes.join(', ')})...`)
 
     for (const prefix of mediaPrefixes) {
@@ -171,7 +183,11 @@ export async function executeDump(logCallback?: (msg: string) => void, options: 
     if (files.length === 0)
       throw new Error('No local databases or media to back up')
 
-    await targetDumpStorage.uploadFile(`${dumpPrefix}/${dumpManifestName}`, new TextEncoder().encode(JSON.stringify({ version: 1, files })), 'application/json')
+    await targetDumpStorage.uploadFile(`${dumpPrefix}/${dumpManifestName}`, new TextEncoder().encode(JSON.stringify({
+      version: 1,
+      databases: { main: databaseUrl.startsWith('file:') ? 'snapshot' : 'external', catalog: catalogDatabaseUrl.startsWith('file:') ? 'snapshot' : 'external' },
+      files,
+    })), 'application/json')
     log(`🎉 Dump created successfully: ${dumpPrefix}`)
     await pruneOldDumps(targetDumpStorage, log).catch(err => log(`⚠️ Could not prune old dumps: ${err}`))
 

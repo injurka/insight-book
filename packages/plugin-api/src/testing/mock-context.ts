@@ -116,6 +116,9 @@ class MockDictionaryApi {
   }
 
   async submitGrade(wordId: number, grade: number) {
+    if (!Number.isInteger(grade) || grade < 1 || grade > 4)
+      throw new RangeError('Review grade must be 1–4')
+
     this.logger.log('dictionary.submitGrade', wordId, grade)
     const word = this.words.find(w => w.id === wordId)
 
@@ -224,6 +227,7 @@ export function createMockPluginContext(options: MockContextOptions = {}): MockP
       getCurrentBook: () => readerApi.getCurrentBook(),
     },
     user: {
+      getStorageScope: () => 'plugin-sandbox',
       getProfile: () => userApi.getProfile(),
     },
   }

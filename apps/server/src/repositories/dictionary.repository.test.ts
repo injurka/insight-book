@@ -158,6 +158,55 @@ describe('SRS review count', () => {
     )).toEqual({ count: 1 })
   })
 
+  it('applies difficulty and level before limiting and isolates empty difficulties by owner', async () => {
+    await database.insert(schema.userDictionary).values([
+      { userId: 992, language: 'en', word: 'empty', difficulty: '' },
+      {
+        userId: 991,
+        language: 'zh',
+        word: 'late',
+        difficulty: 'HSK 2',
+        due: '2021-01-01',
+        targetLanguage: 'fr',
+      },
+      ...Array.from({ length: 51 }, (_, n) => ({
+        userId: 991,
+        language: 'zh',
+        word: `earlier-${n}`,
+        difficulty: 'HSK 1',
+        due: '2020-01-01',
+        targetLanguage: 'fr',
+      })),
+    ])
+
+    for (const difficulty of ['HSK 2', 'level_2', 'none,HSK 2']) {
+      const queue = await repository.getReviewQueue(
+        991,
+        'zh',
+        'fr',
+        'srs',
+        undefined,
+        difficulty,
+      )
+      expect(queue.map(card => card.word)).toEqual(['late'])
+      expect(await repository.getReviewCount(
+        991,
+        'zh',
+        'fr',
+        undefined,
+        difficulty,
+      )).toEqual({ count: 1 })
+    }
+
+    expect(await repository.getReviewCount(
+      991,
+      'all',
+      'fr',
+      undefined,
+      'none',
+    )).toEqual({ count: 0 })
+  })
+
   it('uses the same language, deck and difficulty filters as the queue', async () => {
     expect(await repository.getReviewCount(991, 'zh', 'ru')).toEqual({ count: 57 })
     expect(await repository.getReviewCount(

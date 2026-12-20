@@ -48,6 +48,15 @@ beforeEach(async () => {
   vi.stubGlobal('caches', { open: async () => cache, delete: vi.fn().mockResolvedValue(true) })
 })
 
+it('keeps deck snapshots separate by translation language', async () => {
+  const decks = [{ id: 1, name: 'Ru', language: 'en' }] as DictDeck[]
+  await offlineService.saveDecks(decks, 'ru')
+  await offlineService.saveDecks([{ ...decks[0], id: 2 }], 'zh')
+  expect(await offlineService.getDecks('ru')).toEqual(decks)
+  expect((await offlineService.getDecks('zh'))?.[0].id).toBe(2)
+  expect(await offlineService.getDecks('de')).toBeNull()
+})
+
 describe('manga cache', () => {
   const page: PagePayload = {
     bookId: 7,

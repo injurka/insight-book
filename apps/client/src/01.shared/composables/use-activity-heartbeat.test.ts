@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, reactive } from 'vue'
 import { AppRouteNames } from '~/01.shared/constants/routes'
-import { resolveActivitySection, useActivityHeartbeat } from './use-activity-heartbeat'
+import { resolveActivitySection, setTrainingActive, useActivityHeartbeat } from './use-activity-heartbeat'
 
 const mocks = vi.hoisted(() => ({
   sendHeartbeat: vi.fn().mockResolvedValue(undefined),
@@ -46,8 +46,8 @@ function mountHarness() {
 describe('resolveActivitySection', () => {
   it('maps routes to sections', () => {
     expect(resolveActivitySection(AppRouteNames.Reader)).toBe('reader')
-    expect(resolveActivitySection(AppRouteNames.Dictionary)).toBe('srs')
-    expect(resolveActivitySection(AppRouteNames.BookDeck)).toBe('srs')
+    expect(resolveActivitySection(AppRouteNames.Dictionary)).toBe('other')
+    expect(resolveActivitySection(AppRouteNames.BookDeck)).toBe('other')
     expect(resolveActivitySection(AppRouteNames.Home)).toBe('library')
     expect(resolveActivitySection(AppRouteNames.BookInfo)).toBe('library')
     expect(resolveActivitySection(AppRouteNames.Settings)).toBe('other')
@@ -151,12 +151,13 @@ describe('useActivityHeartbeat', () => {
     wrapper.unmount()
   })
 
-  it('does not send heartbeats when offline or logged out', async () => {
+  it('passes offline intervals to durable storage but stops when logged out', async () => {
     const wrapper = mountHarness()
 
     mocks.network.effectiveOffline = true
     await vi.advanceTimersByTimeAsync(35_000)
-    expect(mocks.sendHeartbeat).not.toHaveBeenCalled()
+    expect(mocks.sendHeartbeat).toHaveBeenCalledWith(30, 'library', { keepalive: undefined })
+    mocks.sendHeartbeat.mockClear()
 
     mocks.network.effectiveOffline = false
     mocks.auth.user = null
@@ -173,7 +174,30 @@ describe('useActivityHeartbeat', () => {
     wrapper.unmount()
   })
 
-  it('swallows heartbeat transport errors silently and ignores same-section route changes', async () => {
+  it('attributes only active training to SRS', async () => {
+    mocks.route.name = AppRouteNames.Dictionary
+    const wrapper = mountHarness()
+    await vi.advanceTimersByTimeAsync(10_000)
+    setTrainingActive(true)
+    await vi.advanceTimersByTimeAsync(15_000)
+    setTrainingActive(false)
+    await Promise.resolve()
+    expect(mocks.sendHeartbeat).toHaveBeenNthCalledWith(
+      1,
+      10,
+      'other',
+      { keepalive: undefined },
+    )
+    expect(mocks.sendHeartbeat).toHaveBeenNthCalledWith(
+      2,
+      15,
+      'srs',
+      { keepalive: undefined },
+    )
+    wrapper.unmount()
+  })
+
+  it('retains the interval if durable storage fails', async () => {
     mocks.sendHeartbeat.mockRejectedValueOnce(new Error('network error'))
     const wrapper = mountHarness()
 
@@ -183,6 +207,8 @@ describe('useActivityHeartbeat', () => {
     await Promise.resolve()
 
     expect(mocks.sendHeartbeat).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(mocks.sendHeartbeat).toHaveBeenLastCalledWith(35, 'library', { keepalive: undefined })
     wrapper.unmount()
   })
 })

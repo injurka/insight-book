@@ -71,7 +71,7 @@ export class ActivityRepository implements IActivityRepository {
 
     if (period === 'week') {
       const weekAgo = new Date()
-      weekAgo.setDate(weekAgo.getDate() - 7)
+      weekAgo.setUTCDate(weekAgo.getUTCDate() - 6)
 
       return sql`${schema.tokenUsage.date} >= ${weekAgo.toISOString().split('T')[0]}`
     }
@@ -121,9 +121,10 @@ export class ActivityRepository implements IActivityRepository {
     field: 'wordsAdded' | 'wordsReviewed' | 'pagesRead',
     increment: number = 1,
     database: DatabaseExecutor = db,
+    occurredAt?: Date,
   ) {
     const now = new Date()
-    const today = now.toISOString().split('T')[0]
+    const today = (occurredAt ?? now).toISOString().split('T')[0]
 
     await database.insert(schema.dailyActivity)
       .values({ userId, date: today, [field]: increment })
@@ -136,15 +137,21 @@ export class ActivityRepository implements IActivityRepository {
       .where(eq(schema.users.id, userId))
   }
 
-  async recordHeartbeat(userId: number, deltaSeconds: number, section: ActivitySection = 'other') {
+  async recordHeartbeat(
+    userId: number,
+    deltaSeconds: number,
+    section: ActivitySection = 'other',
+    database: DatabaseExecutor = db,
+    occurredAt?: Date,
+  ) {
     const clampedSeconds = Math.max(1, Math.min(300, Math.round(deltaSeconds)))
     const now = new Date()
-    const today = now.toISOString().split('T')[0]
+    const today = (occurredAt ?? now).toISOString().split('T')[0]
     const readingDelta = section === 'reader' ? clampedSeconds : 0
     const srsDelta = section === 'srs' ? clampedSeconds : 0
 
     await Promise.all([
-      db.insert(schema.dailyActivity)
+      database.insert(schema.dailyActivity)
         .values({
           userId,
           date: today,
@@ -164,7 +171,7 @@ export class ActivityRepository implements IActivityRepository {
               : {}),
           },
         }),
-      db.update(schema.users)
+      database.update(schema.users)
         .set({ lastActiveAt: now.toISOString() })
         .where(eq(schema.users.id, userId)),
     ])

@@ -19,7 +19,7 @@ import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
 import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
 import { api } from '~/01.shared/services/api.service'
 import { offlineService } from '~/01.shared/services/offline.service'
-import { outboxService } from '~/01.shared/services/outbox.service'
+import { generateIdempotencyKey, outboxService } from '~/01.shared/services/outbox.service'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { BookDeckDraftSchema, BookDeckWordSchema } from '~/01.shared/types/schemas/book-deck.schema'
 import { CatalogDeckSchema, CatalogWordSchema, DictDeckSchema, DictionaryPageSchema, PromptItemSchema, UserDictItemSchema } from '~/01.shared/types/schemas/dictionary.schema'
@@ -206,19 +206,21 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   }
 
   async remove(word: string, language: string) {
+    const targetLang = useGlobalSettingsStore().appLanguage
+
     if (isEffectivelyOffline()) {
-      await outboxService.enqueueDictionaryRemove(word, language)
+      await outboxService.enqueueDictionaryRemove(word, language, targetLang)
       await offlineService.invalidateDictionaryCache().catch(() => {})
 
       return { success: true }
     }
 
     try {
-      return await this.mutateDictionary(() => api.dictionary.remove(word, language))
+      return await this.mutateDictionary(() => api.dictionary.remove(word, language, targetLang))
     }
     catch (error) {
       if (canUseOfflineFallback(error)) {
-        await outboxService.enqueueDictionaryRemove(word, language)
+        await outboxService.enqueueDictionaryRemove(word, language, targetLang)
         await offlineService.invalidateDictionaryCache().catch(() => {})
 
         return { success: true }
@@ -238,10 +240,15 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
     if (auth.userId === null && !auth.isSingleMode)
       return []
 
+    const scope = dictionaryCacheScope()
+    const targetLang = useGlobalSettingsStore().appLanguage
+
     try {
-      const raw = await api.dictionary.decks()
+      const raw = await api.dictionary.decks(targetLang)
       const data = applyAcl(z.array(DictDeckSchema), raw, 'dictionary.getDecks()')
-      await offlineService.saveDecks(data).catch(() => {})
+
+      if (scope === dictionaryCacheScope())
+        await offlineService.saveDecks(data, targetLang).catch(() => {})
 
       return data
     }
@@ -249,7 +256,7 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
       if (!canUseOfflineFallback(error))
         throw error
 
-      const offlineData = await offlineService.getDecks()
+      const offlineData = await offlineService.getDecks(targetLang)
 
       if (offlineData)
         return applyAcl(z.array(DictDeckSchema), offlineData, 'dictionary.getDecks() [offline]')
@@ -316,22 +323,25 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   }
 
   async upsert(item: DictionaryWordSave) {
+    const targetLang = useGlobalSettingsStore().appLanguage
+    const idempotencyKey = generateIdempotencyKey()
+
     if (item.contextOnly)
-      return this.mutateDictionary(() => api.dictionary.upsert(item))
+      return this.mutateDictionary(() => api.dictionary.upsert(item, { idempotencyKey, targetLang }))
 
     if (isEffectivelyOffline()) {
-      await outboxService.enqueueDictionaryUpsert(item)
+      await outboxService.enqueueDictionaryUpsert(item, targetLang, idempotencyKey)
       await offlineService.invalidateDictionaryCache().catch(() => {})
 
       return { success: true }
     }
 
     try {
-      return await this.mutateDictionary(() => api.dictionary.upsert(item))
+      return await this.mutateDictionary(() => api.dictionary.upsert(item, { idempotencyKey, targetLang }))
     }
     catch (error) {
       if (canUseOfflineFallback(error)) {
-        await outboxService.enqueueDictionaryUpsert(item)
+        await outboxService.enqueueDictionaryUpsert(item, targetLang, idempotencyKey)
         await offlineService.invalidateDictionaryCache().catch(() => {})
 
         return { success: true }
@@ -345,18 +355,20 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   async generateExamples(word: string, lang: string) { return api.dictionary.generateExamples(word, lang) }
   async generateDeepDive(word: string, lang: string, mode: 'collocations' | 'radicals') { return api.dictionary.generateDeepDive(word, lang, mode) }
   async submitReview(id: number, grade: number) {
+    const event = { idempotencyKey: generateIdempotencyKey(), reviewedAt: new Date().toISOString() }
+
     if (isEffectivelyOffline()) {
-      await outboxService.enqueueDictionaryReview(id, grade)
+      await outboxService.enqueueDictionaryReview(id, grade, event)
 
       return { success: true }
     }
 
     try {
-      return await this.mutateDictionary(() => api.dictionary.submitReview(id, grade))
+      return await this.mutateDictionary(() => api.dictionary.submitReview(id, grade, event))
     }
     catch (error) {
       if (canUseOfflineFallback(error)) {
-        await outboxService.enqueueDictionaryReview(id, grade)
+        await outboxService.enqueueDictionaryReview(id, grade, event)
 
         return { success: true }
       }

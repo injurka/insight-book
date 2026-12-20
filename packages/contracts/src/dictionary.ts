@@ -108,6 +108,7 @@ export const UpsertUserDictRequestSchema = z.object({
 export const SrsReviewRequestSchema = z.object({
   wordId: z.number(),
   grade: z.number().int().min(1).max(4),
+  reviewedAt: z.iso.datetime().optional(),
 })
 
 export const CreateDeckRequestSchema = z.object({

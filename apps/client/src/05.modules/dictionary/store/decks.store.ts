@@ -6,6 +6,7 @@ import { useToast } from '~/01.shared/composables/use-toast'
 import { useTracking } from '~/01.shared/composables/use-tracking'
 import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
 import { useAuthStore } from '~/01.shared/store/auth.store'
+import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useDictionaryFiltersStore } from './dictionary-filters.store'
 import { dictionaryWords } from './dictionary-words.state'
 
@@ -15,6 +16,7 @@ export const useDecksStore = defineStore('decks', () => {
   const { trackEvent } = useTracking()
   const queryCache = useQueryCache()
   const authStore = useAuthStore()
+  const settings = useGlobalSettingsStore()
 
   const decks = ref<DictDeck[]>([])
 
@@ -24,7 +26,7 @@ export const useDecksStore = defineStore('decks', () => {
     refetch: refetchDecks,
     refresh: refreshDecks,
   } = useQuery<DictDeck[]>({
-    key: () => scopedQueryKey(queryKeys.decks.all),
+    key: () => scopedQueryKey([...queryKeys.decks.all, settings.appLanguage]),
     query: async () => {
       return repos.dictionary.getDecks()
     },
@@ -32,8 +34,7 @@ export const useDecksStore = defineStore('decks', () => {
   })
 
   watch(decksData, (newDecks) => {
-    if (newDecks)
-      decks.value = [...newDecks]
+    decks.value = newDecks ? [...newDecks] : []
   }, { immediate: true })
 
   async function fetchDecks(force = true) {

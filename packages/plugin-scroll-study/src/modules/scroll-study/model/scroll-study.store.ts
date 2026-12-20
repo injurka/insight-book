@@ -23,11 +23,36 @@ export const useScrollStudyStore = defineStore('scrollStudy', () => {
   const gridConnections = ref<GridConnection[]>([])
   const selectedTablet = ref<string | null>('火')
   const isFinished = ref(false)
+  const gradeStatus = ref<'idle' | 'saving' | 'failed' | 'saved'>('idle')
+  let round = 0
+
   const completedScrollIds = ref<string[]>([])
   const hoveredNodeId = ref<string | null>(null)
   const boardRadius = ref(3)
   const currentDictWordId = ref<number | null>(null)
   const apiFacade = ref<InsightBookPluginApiFacade | null>(null)
+
+  async function saveGrade() {
+    const id = currentDictWordId.value
+    const api = apiFacade.value
+
+    if (!isFinished.value || !id || !api || gradeStatus.value === 'saving' || gradeStatus.value === 'saved')
+      return
+
+    const submittingRound = round
+    gradeStatus.value = 'saving'
+
+    try {
+      await api.dictionary.submitGrade(id, 3)
+
+      if (round === submittingRound)
+        gradeStatus.value = 'saved'
+    }
+    catch {
+      if (round === submittingRound)
+        gradeStatus.value = 'failed'
+    }
+  }
 
   function setApiFacade(api: InsightBookPluginApiFacade) {
     apiFacade.value = api
@@ -104,6 +129,8 @@ export const useScrollStudyStore = defineStore('scrollStudy', () => {
     activeTargetChar.value = charData
     currentDictWordId.value = dictWordId || null
     activeWord.value = `${charData.translation} 「${charData.char}」`
+    round++
+    gradeStatus.value = 'idle'
     isFinished.value = false
 
     // Resolve component keys
@@ -351,10 +378,7 @@ export const useScrollStudyStore = defineStore('scrollStudy', () => {
         completedScrollIds.value.push(activeTargetChar.value.id)
       }
 
-      // Submit dictionary grade if came from dictionary word
-      if (currentDictWordId.value && apiFacade.value) {
-        apiFacade.value.dictionary.submitGrade(currentDictWordId.value, 5).catch(err => console.error(err))
-      }
+      void saveGrade()
     }
   }
 
@@ -366,6 +390,8 @@ export const useScrollStudyStore = defineStore('scrollStudy', () => {
     gridConnections,
     selectedTablet,
     isFinished,
+    gradeStatus,
+    saveGrade,
     completedScrollIds,
     hoveredNodeId,
     boardRadius,

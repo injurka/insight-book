@@ -106,6 +106,7 @@ export interface DictionarySnapshotRecord {
 }
 
 export interface DecksRecord {
+  targetLang: string
   scope: string
   decks: DictDeck[]
   sizeBytes: number
@@ -130,7 +131,8 @@ export interface MediaBlobRecord {
 }
 
 export type OutboxMutationType
-  = | 'book.progress'
+  = | 'activity.heartbeat'
+    | 'book.progress'
     | 'dictionary.submitReview'
     | 'dictionary.upsert'
     | 'dictionary.remove'
@@ -138,21 +140,30 @@ export type OutboxMutationType
     | 'highlights.update'
     | 'highlights.delete'
 
+export interface HeartbeatPayload {
+  section: 'reader' | 'srs' | 'library' | 'other'
+  seconds: number
+  occurredAt: string
+}
+
 export interface BookProgressPayload {
   bookId: number
   data: Partial<Book>
 }
 
 export interface DictionaryReviewPayload {
+  reviewedAt?: string
   wordId: number
   grade: number
 }
 
 export interface DictionaryUpsertPayload {
+  targetLang?: string
   item: Partial<UserDictItem>
 }
 
 export interface DictionaryRemovePayload {
+  targetLang?: string
   word: string
   language: string
 }
@@ -182,7 +193,8 @@ export interface HighlightDeletePayload {
 }
 
 export type OutboxMutationPayload
-  = | BookProgressPayload
+  = | HeartbeatPayload
+    | BookProgressPayload
     | DictionaryReviewPayload
     | DictionaryUpsertPayload
     | DictionaryRemovePayload
@@ -202,6 +214,7 @@ export interface OutboxMutationRecord {
   nextRetryAt: number
   revision?: number
   createStarted?: boolean
+  staleReview?: boolean
   createCancelled?: boolean
   lastError?: string
   createdAt: number
@@ -234,7 +247,7 @@ export class InsightBookOfflineDB extends Dexie {
   dictionaryWords!: Table<DictionaryWordRecord, [string, string, string, string]>
   dictionaryPages!: Table<DictionaryPageRecord, [string, string, string]>
   dictionarySnapshots!: Table<DictionarySnapshotRecord, [string, string]>
-  decks!: Table<DecksRecord, string>
+  decks!: Table<DecksRecord, [string, string]>
   mediaBlobs!: Table<MediaBlobRecord, [string, MediaBlobKind, number, string]>
   outboxMutations!: EntityTable<OutboxMutationRecord, 'id'>
   customFonts!: Table<CustomFontRecord, string>
@@ -261,6 +274,9 @@ export class InsightBookOfflineDB extends Dexie {
     })
     this.version(2).stores({ cacheImports: 'name' })
     this.version(3).stores({ cacheImports: null })
+    // The old snapshot has no target language. It can only be refreshed from the server.
+    this.version(4).stores({ decks: null })
+    this.version(5).stores({ decks: '[scope+targetLang], scope' })
   }
 }
 

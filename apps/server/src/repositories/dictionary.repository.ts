@@ -1,9 +1,8 @@
-import type { SQL } from 'drizzle-orm'
 import type { DatabaseExecutor } from '../db'
 import type { UserDictItem } from '../types'
 import type { DictionaryPageOptions } from '../types/dictionary-page'
 import type { IDictionaryRepository } from './interfaces'
-import { and, desc, eq, inArray, lte, notInArray, or, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm'
 import { createEmptyCard } from 'ts-fsrs'
 import { db } from '../db'
 import { catalogDb } from '../db/catalog'
@@ -301,65 +300,11 @@ export class DictionaryRepository implements IDictionaryRepository {
     deckId?: number | 'none' | (number | 'none')[],
     difficulty?: string,
   ) {
-    const filters: SQL[] = [
-      eq(schema.userDictionary.userId, userId),
-      eq(schema.userDictionary.targetLanguage, targetLang),
-    ]
-
-    if (language && language !== 'all') {
-      filters.push(eq(schema.userDictionary.language, language))
-    }
-
-    if (deckId === 'none') {
-      filters.push(notInArray(schema.userDictionary.id, db.select({ id: schema.wordToDeck.wordId }).from(schema.wordToDeck)))
-    }
-    else if (Array.isArray(deckId)) {
-      const hasNone = deckId.includes('none')
-      const numericDeckIds = deckId.filter((id): id is number => typeof id === 'number')
-
-      const deckConditions: SQL[] = []
-
-      if (hasNone) {
-        deckConditions.push(notInArray(schema.userDictionary.id, db.select({ id: schema.wordToDeck.wordId }).from(schema.wordToDeck)))
-      }
-
-      if (numericDeckIds.length > 0) {
-        deckConditions.push(inArray(schema.userDictionary.id, db.select({ id: schema.wordToDeck.wordId }).from(schema.wordToDeck).where(inArray(schema.wordToDeck.deckId, numericDeckIds))))
-      }
-
-      if (deckConditions.length === 1) {
-        filters.push(deckConditions[0])
-      }
-      else if (deckConditions.length > 1) {
-        const combined = or(...deckConditions)
-
-        if (combined)
-          filters.push(combined)
-      }
-    }
-    else if (deckId !== undefined) {
-      filters.push(inArray(schema.userDictionary.id, db.select({ id: schema.wordToDeck.wordId }).from(schema.wordToDeck).where(eq(schema.wordToDeck.deckId, deckId))))
-    }
-
-    if (difficulty && difficulty !== 'all') {
-      const levels = difficulty.split(',').filter(Boolean)
-      const conditions: SQL[] = []
-
-      if (levels.includes('none'))
-        conditions.push(sql`${schema.userDictionary.difficulty} IS NULL OR ${schema.userDictionary.difficulty} = ''`)
-
-      const named = levels.filter(level => level !== 'none')
-
-      if (named.length)
-        conditions.push(inArray(schema.userDictionary.difficulty, named))
-
-      const combined = or(...conditions)
-
-      if (combined)
-        filters.push(combined)
-    }
-
-    return filters
+    return dictionaryPageFilters(userId, targetLang, {
+      language,
+      decks: Array.isArray(deckId) ? deckId.join(',') : deckId?.toString(),
+      difficulties: difficulty,
+    })
   }
 
   async getReviewCount(

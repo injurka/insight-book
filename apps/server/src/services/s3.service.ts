@@ -1,3 +1,5 @@
+import type { StorageStream } from './storage.service'
+import { Readable } from 'node:stream'
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
@@ -34,6 +36,24 @@ class S3Service {
       },
       forcePathStyle: true,
     })
+  }
+
+  async uploadStream(key: string, stream: StorageStream) {
+    // The AWS SDK's server transport expects a Node readable with backpressure.
+    const body = Readable.from(stream.body, { objectMode: false })
+
+    try {
+      await this.client.send(new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: body,
+        ContentLength: stream.size,
+        ContentType: stream.contentType,
+      }))
+    }
+    finally {
+      body.destroy()
+    }
   }
 
   async uploadFile(key: string, buffer: Uint8Array | Buffer | ArrayBuffer, contentType?: string) {
@@ -74,21 +94,41 @@ class S3Service {
   }
 
   async getFile(key: string): Promise<{ buffer: Uint8Array, contentType: string } | null> {
+    const result = await this.readObject(key)
+
+    if (!result?.Body)
+      return null
+
+    return {
+      buffer: await result.Body.transformToByteArray(),
+      contentType: result.ContentType || 'application/octet-stream',
+    }
+  }
+
+  async openStream(key: string): Promise<StorageStream | null> {
+    const result = await this.readObject(key)
+
+    if (!result?.Body)
+      return null
+
+    if (result.ContentLength == null)
+      throw new Error(`Missing object length for ${key}`)
+
+    return {
+      body: result.Body.transformToWebStream(),
+      size: result.ContentLength,
+      contentType: result.ContentType || 'application/octet-stream',
+    }
+  }
+
+  private async readObject(key: string) {
     try {
       const response = await this.client.send(new GetObjectCommand({
         Bucket: this.bucket,
         Key: key,
       }))
 
-      if (!response.Body)
-        return null
-
-      const byteArray = await response.Body.transformToByteArray()
-
-      return {
-        buffer: byteArray,
-        contentType: response.ContentType || 'application/octet-stream',
-      }
+      return response
     }
     catch (error: unknown) {
       const err = error as Error & { name?: string, $metadata?: { httpStatusCode?: number } }

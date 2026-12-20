@@ -19,7 +19,7 @@ afterEach(async () => {
 })
 
 it('recognizes versioned snapshots and reads their listing with either prefix format', async () => {
-  const files = [mainDumpDatabase, catalogDumpDatabase, 'uploads/books/42/illustration.webp', 'uploads/covers/42.webp']
+  const files = [mainDumpDatabase, catalogDumpDatabase, 'uploads/books/42/illustration.webp', 'uploads/covers/42.webp', 'uploads/plugins/reader/v1/remoteEntry.js']
   await storage.uploadFile(`${prefix}/${dumpManifestName}`, Buffer.from(JSON.stringify({ version: 1, files })))
 
   expect(isVersionedDumpPrefix(prefix)).toBe(true)
@@ -38,7 +38,7 @@ it.each([
   ['an unsupported version', JSON.stringify({ version: 2, files: [mainDumpDatabase] })],
   ['an empty list', JSON.stringify({ version: 1, files: [] })],
   ['duplicate entries', JSON.stringify({ version: 1, files: [mainDumpDatabase, mainDumpDatabase] })],
-  ['a file outside backup directories', JSON.stringify({ version: 1, files: ['uploads/plugins/plugin.zip'] })],
+  ['a file outside backup directories', JSON.stringify({ version: 1, files: ['uploads/unknown/plugin.zip'] })],
   ['a directory entry', JSON.stringify({ version: 1, files: ['uploads/books/42/'] })],
 ])('rejects a manifest containing %s', async (_title, json) => {
   await storage.uploadFile(`${prefix}/${dumpManifestName}`, Buffer.from(json))

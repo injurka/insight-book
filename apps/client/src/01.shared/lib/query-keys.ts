@@ -8,13 +8,17 @@ import { ref } from 'vue'
 // query entry instead of briefly rendering the previous user's data.
 const authQueryScope = ref('anonymous:0')
 let authQueryScopeRevision = 0
-let authQueryIdentity: string | null = null
+const authQueryIdentity = ref<string | null>(null)
+
+export function currentAccountId() {
+  return authQueryIdentity.value
+}
 
 export function setAuthQueryScope(identity: string | null): void {
-  if (authQueryIdentity === identity)
+  if (authQueryIdentity.value === identity)
     return
 
-  authQueryIdentity = identity
+  authQueryIdentity.value = identity
   authQueryScopeRevision++
   authQueryScope.value = `${identity || 'anonymous'}:${authQueryScopeRevision}`
 }

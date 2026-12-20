@@ -1,7 +1,6 @@
 import type { UserDictItem } from '~/01.shared/types/models'
 import { computed, onScopeDispose, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
-import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
 import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
 import { Flashcard } from '~/03.domain/entities/flashcard.entity'
 // Импортируем leaf-сторы из модуля dictionary — однонаправленная зависимость допустима
@@ -31,38 +30,13 @@ export const useTrainingStore = defineStore('training', () => {
     const decksStore = useDecksStore()
     const deckIdsArray = Array.isArray(deckIdParam) ? deckIdParam : [deckIdParam]
 
-    if (!deckIdsArray.includes('all') && !deckIdsArray.includes('none') && deckIdsArray.length > 0) {
-      const firstDeckId = deckIdsArray.find((id): id is number => typeof id === 'number')
+    if (deckIdsArray.length && deckIdsArray.every(id => typeof id === 'number')) {
+      const languages = new Set(deckIdsArray.map(id => decksStore.decks.find(deck => deck.id === id)?.language))
 
-      if (firstDeckId !== undefined) {
-        const deck = decksStore.decks.find(d => d.id === firstDeckId)
-
-        if (deck)
-          return deck.language
-      }
+      return languages.size === 1 ? [...languages][0] ?? 'all' : 'all'
     }
 
     return filtersStore.selectedLanguage
-  }
-
-  function filterQueueByDifficulty(queue: UserDictItem[], difficulty: string[]): UserDictItem[] {
-    if (difficulty.includes('all') || difficulty.length === 0)
-      return queue
-
-    return queue.filter(w => difficulty.some((d) => {
-      if (d === 'none')
-        return !w.difficulty
-
-      if (d.startsWith('level_')) {
-        const targetLevel = Number.parseInt(d.split('_')[1], 10)
-        const sys = DIFFICULTY_SYSTEMS[w.language] || DIFFICULTY_SYSTEMS.default
-        const diffDef = sys.find(s => s.value === w.difficulty)
-
-        return Boolean(diffDef && diffDef.level === targetLevel)
-      }
-
-      return w.difficulty === d
-    }))
   }
 
   function shuffleArray<T>(arr: T[]) {
@@ -82,14 +56,12 @@ export const useTrainingStore = defineStore('training', () => {
 
     try {
       const langToFetch = resolveLangToFetch(opts.deckId)
-      const rawQueue = await repos.dictionary.getReviewQueue({
+      const queue = await repos.dictionary.getReviewQueue({
         lang: langToFetch,
         mode: opts.mode,
         deckId: opts.deckId,
-        difficulty: 'all',
+        difficulty: !opts.difficulty.length || opts.difficulty.includes('all') ? 'all' : opts.difficulty.join(','),
       })
-
-      const queue = filterQueueByDifficulty(rawQueue, opts.difficulty)
 
       if (opts.mode === 'srs') {
         shuffleArray(queue)

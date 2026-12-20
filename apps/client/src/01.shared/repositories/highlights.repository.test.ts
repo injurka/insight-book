@@ -106,7 +106,7 @@ describe('highlights repository', () => {
     await expect(repo.create({ bookId: 10, text: 'Important passage', color: 'yellow', pageNum: 4 }))
       .resolves
       .toEqual(parsedHighlight)
-    expect(apiMocks.create).toHaveBeenCalledWith({ bookId: 10, text: 'Important passage', color: 'yellow', pageNum: 4 })
+    expect(apiMocks.create).toHaveBeenCalledWith({ bookId: 10, text: 'Important passage', color: 'yellow', pageNum: 4 }, { idempotencyKey: expect.any(String) })
 
     await expect(repo.update(1, { note: 'Updated' })).resolves.toEqual({ ...parsedHighlight, note: 'Updated' })
     expect(apiMocks.update).toHaveBeenCalledWith(1, { note: 'Updated' })

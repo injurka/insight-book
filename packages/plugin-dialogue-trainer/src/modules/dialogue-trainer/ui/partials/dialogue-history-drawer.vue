@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { DialogueSession } from '../../../../shared/types/dialogue'
+import type { DialogueSummary } from '../../composables/use-dialogue-storage'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn, KitDialog } from '~/02.kit'
 
 interface Props {
   visible: boolean
-  sessions: DialogueSession[]
+  sessions: DialogueSummary[]
   activeSessionId: string | null
 }
 
@@ -14,7 +14,7 @@ defineProps<Props>()
 
 const emit = defineEmits<{
   (e: 'update:visible', val: boolean): void
-  (e: 'select', session: DialogueSession): void
+  (e: 'select', session: DialogueSummary): void
   (e: 'delete', sessionId: string): void
   (e: 'new'): void
 }>()
@@ -33,7 +33,7 @@ function formatDate(timestamp: number): string {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-function handleSelect(session: DialogueSession) {
+function handleSelect(session: DialogueSummary) {
   emit('select', session)
   emit('update:visible', false)
 }
@@ -85,9 +85,9 @@ function handleNew() {
               {{ s.title || t('plugins.dialogue-trainer.newDialogue') }}
             </h4>
             <div class="session-meta">
-              <span class="meta-lang">{{ s.settings.targetLanguage.toUpperCase() }}</span>
+              <span class="meta-lang">{{ s.targetLanguage.toUpperCase() }}</span>
               <span class="meta-sep">·</span>
-              <span class="meta-count">{{ s.messages.length }} msg</span>
+              <span class="meta-count">{{ s.messageCount }} msg</span>
               <span class="meta-sep">·</span>
               <span class="meta-time">{{ formatDate(s.updatedAt) }}</span>
             </div>

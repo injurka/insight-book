@@ -4,6 +4,7 @@ import { userEventService } from '../services/user-event.service'
 import { optionalAuthPlugin } from '../utils/auth'
 import { cachePlugin } from '../utils/cache'
 import { handleElysiaError } from '../utils/errors'
+import { withIdempotency } from '../utils/idempotency'
 
 export const activityRouter = new Elysia({ prefix: '/api/activity' })
   .use(optionalAuthPlugin)
@@ -21,11 +22,21 @@ export const activityRouter = new Elysia({ prefix: '/api/activity' })
       period: t.Optional(t.String()),
     }),
   })
-  .post('/heartbeat', async ({ userId, body }) => {
-    return await activityService.recordHeartbeat(userId!, body.seconds, body.section)
+  .post('/heartbeat', async ({ userId, body, request }) => {
+    const occurredAt = new Date(Math.min(Date.now(), body.occurredAt ? Date.parse(body.occurredAt) : Date.now()))
+
+    return withIdempotency({ userId: userId!, request, method: 'POST', path: '/api/activity/heartbeat' }, database =>
+      activityService.recordHeartbeat(
+        userId!,
+        body.seconds,
+        body.section,
+        database,
+        occurredAt,
+      ))
   }, {
     requireAuth: true,
     body: t.Object({
+      occurredAt: t.Optional(t.String({ format: 'date-time' })),
       seconds: t.Number({ minimum: 1, maximum: 300 }),
       section: t.Optional(t.Union([
         t.Literal('reader'),

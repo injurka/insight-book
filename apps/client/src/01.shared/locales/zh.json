@@ -130,7 +130,9 @@
     "installOpenFailedToast": "APK 已下载，但 Android 无法打开安装程序。请点击“安装”重试。"
   },
   "network": {
-    "progressFailed": "阅读进度未同步",
+    "progressFailed": "未同步的更改数为 {count}",
+    "assignLanguage": "有 {count} 条旧词典更改没有目标语言。要将其应用到 {language} 吗？取消将保留在队列中。",
+    "staleReviews": "已有更新的复习记录。要从队列中删除 {count} 条过期答案吗？",
     "timeoutTitle": "网络连接较慢",
     "timeoutDesc": "加载耗时已超过5秒。您可以切换至使用本地数据的离线模式，或重试连接。",
     "workOfflineBtn": "离线工作",

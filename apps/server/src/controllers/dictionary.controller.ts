@@ -383,6 +383,7 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
         userId,
         body.grade,
         database,
+        body.reviewedAt,
       )
 
       return { success: true }
