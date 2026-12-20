@@ -3,7 +3,20 @@ import { useAuthStore } from '~/01.shared/store/auth.store'
 
 export const router = createRouter({
   history: createWebHashHistory(),
+  scrollBehavior(to, from, saved) {
+    if (saved)
+      return saved
+
+    if (to.path !== from.path)
+      return { top: 0 }
+  },
   routes: [
+    { path: '/ai', name: 'ai', component: () => import('~/07.views/ai.vue'), meta: { requiresAuth: true } },
+    { path: '/retention', name: 'retention', component: () => import('~/07.views/retention.vue'), meta: { requiresAuth: true } },
+    { path: '/limits', name: 'limits', component: () => import('~/07.views/limits.vue'), meta: { requiresAuth: true } },
+    { path: '/system', name: 'system', component: () => import('~/07.views/system.vue'), meta: { requiresAuth: true } },
+    { path: '/audit', name: 'audit', component: () => import('~/07.views/audit.vue'), meta: { requiresAuth: true } },
+
     {
       path: '/login',
       name: 'login',

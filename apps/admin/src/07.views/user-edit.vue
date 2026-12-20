@@ -9,5 +9,5 @@ defineProps<Props>()
 </script>
 
 <template>
-  <UserDetailPage :id="id" />
+  <UserDetailPage :id="id" :key="id" />
 </template>

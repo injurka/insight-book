@@ -1,0 +1,97 @@
+import { z } from 'zod'
+
+const n = z.number()
+const s = z.string()
+const costRow = z.object({ key: s, cost: n, tokens: n, userId: n.optional() })
+const point = z.object({ date: s, cost: n, active: n, errors: n })
+const provider = z.object({
+  name: s,
+  kind: s,
+  model: s,
+  calls: n,
+  errors: n,
+  latencyMs: n,
+  lastOk: s.nullable(),
+  lastError: s.nullable(),
+})
+export const AiReportSchema = z.object({
+  since: s,
+  today: s,
+  measuredSince: s.nullable(),
+  days: n,
+  trend: z.array(point),
+  cost: n,
+  monthCost: n,
+  forecast: n,
+  activeUsers: n,
+  unpriced: z.array(s),
+  models: z.array(costRow),
+  providers: z.array(costRow),
+  actions: z.array(costRow),
+  users: z.array(costRow),
+  performance: z.array(provider),
+  cache: z.array(z.object({ action: s, hits: n, misses: n, saved: n.nullable() })),
+})
+export type AiReport = z.infer<typeof AiReportSchema>
+
+const retentionRow = z.object({ label: s, size: n, days: z.array(z.object({ day: n, eligible: n, returned: n })) })
+export const RetentionReportSchema = z.object({
+  since: s,
+  until: s,
+  weeks: z.array(retentionRow),
+  features: z.array(retentionRow),
+  overall: retentionRow,
+  activation: z.array(z.object({ label: s, count: n, medianMinutes: n.nullable() })),
+  losses: z.array(z.object({ label: s, entered: n, lost: n })),
+})
+export type RetentionReport = z.infer<typeof RetentionReportSchema>
+
+export const AuditRowSchema = z.object({
+  id: n,
+  actorId: n,
+  actor: s,
+  entity: s,
+  target: s,
+  action: s,
+  reason: s.nullable(),
+  createdAt: s,
+  changes: z.array(z.object({ field: s, before: s.nullable(), after: s.nullable() })),
+})
+export const AuditReportSchema = z.object({ data: z.array(AuditRowSchema), total: n })
+export type AuditRow = z.infer<typeof AuditRowSchema>
+export const BookReviewSchema = z.object({
+  type: s,
+  totalPages: n,
+  bytes: n.nullable(),
+  coverUrl: s.nullable(),
+  pages: z.array(z.object({ number: n, text: s, image: s.nullable() })),
+})
+export const PluginReviewSchema = z.object({
+  previous: s.nullable(),
+  permissions: z.array(s),
+  previousPermissions: z.array(s),
+  fields: z.array(z.object({ key: s, before: s.nullable(), after: s.nullable() })),
+})
+export const AttentionSchema = z.object({
+  registrations: n,
+  limitCount: n,
+  limits: z.array(z.object({
+    id: n,
+    username: s,
+    tokens: n,
+    books: n,
+    tokenLimit: n.nullable(),
+    bookLimit: n.nullable(),
+  })),
+})
+export const SystemReportSchema = z.object({
+  server: s,
+  client: s,
+  storage: s,
+  dbBytes: n.nullable(),
+  storageBytes: n.nullable(),
+  sentry: s.nullable(),
+  caches: z.array(z.object({ name: s, count: n })),
+  providers: z.array(provider),
+  jobs: z.array(z.object({ name: s, schedule: s, state: s, updated: s.nullable() })),
+})

@@ -106,10 +106,17 @@ export class CatalogPluginService {
     pluginId: string,
     version: string,
     status: CatalogPluginStatus,
+    reason?: string,
   ) {
     await this.assertAdmin(userId)
 
-    const updated = await this.catalogRepo.updateVersionStatus(pluginId, version, status)
+    const updated = await this.catalogRepo.updateVersionStatus(
+      pluginId,
+      version,
+      status,
+      userId,
+      reason,
+    )
 
     if (!updated) {
       throw new AppError(404, ERROR_CODES.PLUGIN.NOT_FOUND, 'Plugin version not found in catalog')
@@ -141,7 +148,12 @@ export class CatalogPluginService {
     return updated
   }
 
-  async setLatestPluginStatus(userId: number, pluginId: string, status: CatalogPluginStatus) {
+  async setLatestPluginStatus(
+    userId: number,
+    pluginId: string,
+    status: CatalogPluginStatus,
+    reason?: string,
+  ) {
     await this.assertAdmin(userId)
     const releases = await this.catalogRepo.findVersions()
     const pluginReleases = releases.filter(release => release.id === pluginId)
@@ -157,6 +169,7 @@ export class CatalogPluginService {
       pluginId,
       target.version,
       status,
+      reason,
     )
   }
 
@@ -468,7 +481,7 @@ export class CatalogPluginService {
       throw new AppError(403, ERROR_CODES.AUTH.FORBIDDEN, 'Only admin or plugin uploader can delete plugin')
     }
 
-    await this.catalogRepo.delete(pluginId)
+    await this.catalogRepo.delete(pluginId, user?.role === ROLES.ADMIN ? userId : undefined)
 
     await storageService.deleteFolder(`plugins/${pluginId}`)
 
@@ -493,7 +506,7 @@ export class CatalogPluginService {
       throw new AppError(409, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'Published releases cannot be deleted individually')
     }
 
-    await this.catalogRepo.deleteVersion(pluginId, version)
+    await this.catalogRepo.deleteVersion(pluginId, version, isAdmin ? userId : undefined)
     await storageService.deleteFolder(`plugins/${pluginId}/${version}`)
     await storageService.deleteFile(`plugins/${pluginId}/${version}.zip`).catch(() => {})
 

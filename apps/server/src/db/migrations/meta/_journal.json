@@ -351,6 +351,13 @@
       "when": 1797755754443,
       "tag": "0049_manga_ocr_and_anchors",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1797760000000,
+      "tag": "0050_admin_insights",
+      "breakpoints": true
     }
   ]
 }

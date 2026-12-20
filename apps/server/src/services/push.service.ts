@@ -12,7 +12,7 @@ import { callLlmJsonWithRetry } from '../utils/llm-api'
 import { logger } from '../utils/logger'
 import { assertSafeOutboundUrl, createPinnedHttpsAgent, resolveSafeOutboundUrl } from '../utils/outbound-url'
 import { checkTokenLimit } from './limits.service'
-import { trackTokenUsage } from './token.service'
+import { trackConfiguredUsage } from './token.service'
 
 const MAX_PUSH_COUNT = 10
 const HH_MM_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/
@@ -212,7 +212,8 @@ export async function sendDailyMotivations(customMessage?: string) {
               config,
               raw => parseLlmJson<{ message: string }>(raw),
               (usage, rawText, messagesUsed) => {
-                trackTokenUsage(
+                trackConfiguredUsage(
+                  config,
                   userId,
                   'push_word',
                   config.model,
@@ -247,7 +248,8 @@ export async function sendDailyMotivations(customMessage?: string) {
               config,
               raw => parseLlmJson<{ message: string }>(raw),
               (usage, rawText, messagesUsed) => {
-                trackTokenUsage(
+                trackConfiguredUsage(
+                  config,
                   userId,
                   'push_general',
                   config.model,

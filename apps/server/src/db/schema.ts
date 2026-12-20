@@ -116,6 +116,8 @@ export const tokenUsage = sqliteTable('token_usage', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   userId: integer('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
   date: text('date').notNull(),
+  provider: text('provider').notNull().default('unknown'),
+  calls: integer('calls').notNull().default(0),
   action: text('action').notNull(),
   model: text('model').notNull(),
   inputTokens: integer('inputTokens').notNull().default(0),
@@ -123,11 +125,13 @@ export const tokenUsage = sqliteTable('token_usage', {
   audioInputSeconds: real('audioInputSeconds').default(0),
   audioOutputSeconds: real('audioOutputSeconds').default(0),
 }, t => [
+  index('token_usage_date_idx').on(t.date),
   unique().on(
     t.userId,
     t.date,
     t.action,
     t.model,
+    t.provider,
   ),
 ])
 
@@ -651,3 +655,29 @@ export const idempotencyKeys = sqliteTable('idempotency_keys', {
   primaryKey({ columns: [table.userId, table.key, table.method, table.path] }),
   index('idx_idempotency_keys_created_at').on(table.createdAt),
 ])
+
+export const aiMetrics = sqliteTable('ai_metrics', {
+  date: text('date').notNull(),
+  provider: text('provider').notNull(),
+  kind: text('kind').notNull(),
+  model: text('model').notNull(),
+  calls: integer('calls').notNull().default(0),
+  errors: integer('errors').notNull().default(0),
+  latencyMs: integer('latency_ms').notNull().default(0),
+  hits: integer('hits').notNull().default(0),
+  misses: integer('misses').notNull().default(0),
+  lastOk: text('last_ok'),
+  lastError: text('last_error'),
+}, t => [primaryKey({ columns: [t.date, t.provider, t.kind, t.model] })])
+
+export const adminAudit = sqliteTable('admin_audit', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  actorId: integer('actor_id').notNull(),
+  actor: text('actor').notNull(),
+  entity: text('entity').notNull(),
+  target: text('target').notNull(),
+  action: text('action').notNull(),
+  changes: text('changes', { mode: 'json' }).notNull().$type<Array<{ field: string, before: string | null, after: string | null }>>(),
+  reason: text('reason'),
+  createdAt: text('created_at').notNull().default(sql`(datetime('now'))`),
+}, t => [index('admin_audit_target_idx').on(t.entity, t.target, t.id)])

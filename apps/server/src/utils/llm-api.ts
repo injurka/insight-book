@@ -1,4 +1,5 @@
 import type { LlmConfig, ModelMessage } from '~/types'
+import { measureProvider } from '../services/ai-metrics'
 import { logger } from '../utils/logger'
 import { AppError } from './errors'
 import { parseLlmJson } from './helpers'
@@ -47,13 +48,18 @@ async function callLlmApi(
   }
 
   try {
-    const result = await dispatchLlm(
-      modelName,
-      messages,
-      temperature,
-      signal,
+    const result = await measureProvider(
       config,
-      forceJson,
+      'llm',
+      modelName,
+      () => dispatchLlm(
+        modelName,
+        messages,
+        temperature,
+        signal,
+        config,
+        forceJson,
+      ),
     )
     recordAiMetric('llm', modelName, 'ok')
 

@@ -1,6 +1,7 @@
 export * from './acl'
 export * from './activity'
 export * from './admin'
+export * from './admin-reports'
 export * from './analysis'
 export * from './auth'
 export * from './book'

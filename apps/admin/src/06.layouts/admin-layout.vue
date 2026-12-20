@@ -1,29 +1,75 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { KitBtn } from '@injurka/insight-book-ui-kit'
-import { ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '~/01.shared/store/auth.store'
+import { useQueues } from '~/01.shared/store/queues.store'
 
 const auth = useAuthStore()
 const router = useRouter()
+const queues = useQueues()
 
-const isCollapsed = ref(localStorage.getItem('admin_sidebar_collapsed') === 'true')
-const navLinks = [
-  { to: '/', label: 'Дашборд', icon: 'mdi:view-dashboard' },
-  { to: '/analytics', label: 'Аналитика', icon: 'mdi:chart-areaspline' },
-  { to: '/word-analysis-feedback', label: 'Оценки разборов', icon: 'mdi:thumbs-up-down-outline' },
-  { to: '/users', label: 'Пользователи', icon: 'mdi:account-group' },
-  { to: '/subscriptions', label: 'Подписки', icon: 'mdi:card-account-details' },
-  { to: '/books/pending', label: 'Книги на модерацию', icon: 'mdi:book-open-variant' },
-  { to: '/books/public', label: 'Публичные книги', icon: 'mdi:book-multiple' },
-  { to: '/plugins/pending', label: 'Плагины на модерацию', icon: 'mdi:puzzle' },
-  { to: '/plugins', label: 'Каталог плагинов', icon: 'mdi:puzzle-outline' },
-]
+const narrow = window.matchMedia('(max-width: 860px)')
+const mobile = ref(narrow.matches)
+const drawer = ref(false)
+const compact = ref(localStorage.getItem('admin_sidebar_collapsed') === 'true')
 
+const isCollapsed = computed(() => !mobile.value && compact.value)
+const groups = computed(() => [
+  {
+    label: 'Продукт',
+    items: [
+      { to: '/', label: 'Обзор', icon: 'mdi:view-dashboard' },
+      { to: '/analytics', label: 'Аналитика', icon: 'mdi:chart-areaspline' },
+      { to: '/retention', label: 'Удержание', icon: 'mdi:account-clock-outline' },
+      { to: '/ai', label: 'Расходы на AI', icon: 'mdi:wallet-outline' },
+    ],
+  },
+  {
+    label: 'Управление',
+    items: [
+      { to: '/users', label: 'Пользователи', icon: 'mdi:account-group' },
+      { to: '/subscriptions', label: 'Подписки', icon: 'mdi:card-account-details' },
+      { to: '/limits', label: 'Лимиты', icon: 'mdi:gauge' },
+    ],
+  },
+  {
+    label: 'Модерация',
+    items: [
+      { to: '/word-analysis-feedback', label: 'Оценки разборов', icon: 'mdi:thumbs-up-down-outline', count: queues.reported },
+      { to: '/books/pending', label: 'Книги', icon: 'mdi:book-open-variant', count: queues.stats?.pendingBooks },
+      { to: '/plugins/pending', label: 'Плагины', icon: 'mdi:puzzle', count: queues.stats?.pendingPlugins },
+      { to: '/books/public', label: 'Публичные книги', icon: 'mdi:book-multiple' },
+      { to: '/plugins', label: 'Каталог плагинов', icon: 'mdi:puzzle-outline' },
+    ],
+  },
+  {
+    label: 'Сервис',
+    items: [
+      { to: '/system', label: 'Система', icon: 'mdi:server-outline' },
+      { to: '/audit', label: 'Журнал действий', icon: 'mdi:history' },
+    ],
+  },
+])
+
+watch(() => router.currentRoute.value.path, () => {
+  drawer.value = false
+})
+
+function resize() {
+  mobile.value = narrow.matches
+  drawer.value = false
+}
 function toggleCollapse() {
-  isCollapsed.value = !isCollapsed.value
-  localStorage.setItem('admin_sidebar_collapsed', String(isCollapsed.value))
+  if (mobile.value) {
+    drawer.value = !drawer.value
+
+    return
+  }
+
+  compact.value = !compact.value
+  localStorage.setItem('admin_sidebar_collapsed', String(compact.value))
 }
 async function handleLogout() {
   await auth.logout()
@@ -31,11 +77,36 @@ async function handleLogout() {
   if (router.currentRoute.value.name !== 'login')
     await router.push({ name: 'login' })
 }
+
+onMounted(() => {
+  void queues.refresh()
+  narrow.addEventListener('change', resize)
+})
+onUnmounted(() => narrow.removeEventListener('change', resize))
 </script>
 
 <template>
-  <div class="layout">
-    <aside class="sidebar" :class="{ collapsed: isCollapsed }">
+  <div class="layout" @keydown.esc="drawer = false">
+    <div v-if="mobile" class="mobile-head">
+      <KitBtn
+        icon
+        variant="ghost"
+        aria-label="Открыть меню"
+        :aria-expanded="drawer"
+        @click="toggleCollapse"
+      >
+        <Icon icon="mdi:menu" />
+      </KitBtn>
+      <strong>InsightBook Admin</strong>
+    </div>
+    <button
+      v-if="mobile && drawer"
+      type="button"
+      class="shade"
+      aria-label="Закрыть меню"
+      @click="drawer = false"
+    />
+    <aside v-if="!mobile || drawer" class="sidebar" :class="{ collapsed: isCollapsed }">
       <div class="sidebar-header" :class="{ collapsed: isCollapsed }">
         <div class="brand">
           <Icon icon="mdi:bookshelf" class="brand-icon" />
@@ -53,26 +124,34 @@ async function handleLogout() {
           size="sm"
           icon
           class="toggle-btn"
-          :title="isCollapsed ? 'Развернуть меню' : 'Свернуть меню'"
-          :aria-label="isCollapsed ? 'Развернуть меню' : 'Свернуть меню'"
+          :title="mobile ? 'Закрыть меню' : isCollapsed ? 'Развернуть меню' : 'Свернуть меню'"
+          :aria-label="mobile ? 'Закрыть меню' : isCollapsed ? 'Развернуть меню' : 'Свернуть меню'"
           @click.stop="toggleCollapse"
         >
-          <Icon :icon="isCollapsed ? 'mdi:chevron-right' : 'mdi:chevron-left'" />
+          <Icon :icon="mobile ? 'mdi:close' : isCollapsed ? 'mdi:chevron-right' : 'mdi:chevron-left'" />
         </KitBtn>
       </div>
 
       <nav class="nav">
-        <RouterLink
-          v-for="link in navLinks"
-          :key="link.to"
-          :to="link.to"
-          class="nav-link"
-          :class="{ collapsed: isCollapsed }"
-          :title="isCollapsed ? link.label : undefined"
-        >
-          <Icon :icon="link.icon" class="nav-icon" />
-          <span v-if="!isCollapsed">{{ link.label }}</span>
-        </RouterLink>
+        <section v-for="group in groups" :key="group.label">
+          <h2 v-if="!isCollapsed">
+            {{ group.label }}
+          </h2>
+          <RouterLink
+            v-for="link in group.items"
+            :key="link.to"
+            :aria-label="link.label"
+            :to="link.to"
+            class="nav-link"
+            :class="{ collapsed: isCollapsed }"
+            :title="isCollapsed ? link.label : undefined"
+            @click="drawer = false"
+          >
+            <Icon :icon="link.icon" class="nav-icon" />
+            <span v-if="!isCollapsed">{{ link.label }}</span>
+            <b v-if="'count' in link && link.count" class="count">{{ link.count }}</b>
+          </RouterLink>
+        </section>
       </nav>
 
       <div class="sidebar-footer" :class="{ collapsed: isCollapsed }">
@@ -89,7 +168,7 @@ async function handleLogout() {
       </div>
     </aside>
 
-    <main class="content">
+    <main class="content" :inert="mobile && drawer">
       <slot />
     </main>
   </div>
@@ -192,7 +271,7 @@ async function handleLogout() {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 8px 12px;
   margin: 0 8px;
   border-radius: 6px;
   color: var(--fg-primary-color, #4a443c);
@@ -243,6 +322,75 @@ async function handleLogout() {
   flex: 1;
   min-width: 0;
   padding: 32px;
+}
+
+.nav {
   overflow-y: auto;
+  min-height: 0;
+  gap: 12px;
+}
+.nav h2 {
+  margin: 8px 20px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--fg-secondary-color);
+}
+.nav-link {
+  position: relative;
+}
+.nav-link.router-link-active {
+  background: #d6e2d7;
+  color: #235439;
+}
+.count {
+  margin-left: auto;
+  background: #ffedc8;
+  color: #774315;
+  padding: 2px 6px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+.collapsed .count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: 10px;
+  padding: 1px 3px;
+}
+.sidebar-footer {
+  padding-top: 12px;
+}
+@media (max-width: 860px) {
+  .layout {
+    display: block;
+  }
+  .mobile-head {
+    position: sticky;
+    z-index: 10;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--bg-secondary-color);
+    padding: 8px 14px;
+  }
+  .sidebar {
+    position: fixed;
+    left: 0;
+    z-index: 31;
+    height: 100dvh;
+  }
+  .shade {
+    position: fixed;
+    inset: 0;
+    background: #211e186b;
+    z-index: 30;
+    border: none;
+  }
+  .content {
+    padding: 20px 14px 36px;
+  }
 }
 </style>

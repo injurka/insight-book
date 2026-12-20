@@ -15,6 +15,7 @@ import {
 } from '@injurka/insight-book-ui-kit'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
+import { useListQuery } from '~/01.shared/composables/use-list-query'
 import WordAnalysisFeedbackControls from './word-analysis-feedback-controls.vue'
 import WordAnalysisFeedbackDetail from './word-analysis-feedback-detail.vue'
 import WordAnalysisFeedbackOverview from './word-analysis-feedback-overview.vue'
@@ -22,10 +23,16 @@ import WordAnalysisFeedbackTable from './word-analysis-feedback-table.vue'
 
 type FeedbackScope = NonNullable<WordAnalysisFeedbackQuery['scope']>
 
+const query = useListQuery()
 const { admin } = useRepos()
 
-const page = ref(1)
-const criteria = ref<WordAnalysisFeedbackQuery>({ scope: 'current', filter: 'all', sort: 'recent' })
+const page = ref(query.pageNumber())
+const criteria = ref<WordAnalysisFeedbackQuery>({
+  scope: query.read('scope') === 'history' ? 'history' : 'current',
+  filter: query.read('filter') === 'reported' ? 'reported' : query.read('filter') === 'positive' ? 'positive' : 'all',
+  sort: query.read('sort') === 'downvotes' ? 'downvotes' : query.read('sort') === 'upvotes' ? 'upvotes' : 'recent',
+  search: query.read('q').slice(0, 100) || undefined,
+})
 const queue = shallowRef<WordAnalysisFeedbackQueue>()
 const overview = shallowRef<WordAnalysisFeedbackQueue['overview']>()
 const selected = shallowRef<WordAnalysisFeedbackQueue['data'][number]>()
@@ -55,6 +62,14 @@ const emptyMessage = computed(() => {
 })
 
 watch([page, criteria], () => {
+  const { scope, filter, sort, search } = criteria.value
+  query.replace({
+    scope,
+    filter,
+    sort,
+    q: search || undefined,
+    page: page.value,
+  })
   queue.value = undefined
   void load()
 }, { immediate: true })

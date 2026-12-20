@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import type { PendingBook } from '~/03.domain/book'
-import { Icon } from '@iconify/vue'
 import {
   KitAlert,
   KitBadge,
-  KitBtn,
   KitEmpty,
   KitError,
   KitPageHeader,
@@ -13,6 +11,7 @@ import {
 } from '@injurka/insight-book-ui-kit'
 import { onMounted, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
+import ReviewAction from '~/05.modules/moderation/review-action.vue'
 
 const { admin } = useRepos()
 
@@ -22,6 +21,7 @@ const error = ref('')
 const actionMsg = ref('')
 
 async function load() {
+  error.value = ''
   loading.value = true
 
   try {
@@ -35,17 +35,9 @@ async function load() {
   }
 }
 
-async function handleAction(bookId: number, status: 'approved' | 'rejected') {
-  actionMsg.value = ''
-
-  try {
-    await admin.setBookStatus(bookId, status)
-    actionMsg.value = `Книга ${status === 'approved' ? 'одобрена' : 'отклонена'}`
-    await load()
-  }
-  catch (e: unknown) {
-    error.value = (e as Error).message
-  }
+function reviewed(message: string) {
+  actionMsg.value = message
+  void load()
 }
 
 onMounted(() => load())
@@ -120,26 +112,7 @@ onMounted(() => load())
           </td>
           <td>
             <div class="actions">
-              <KitBtn
-                variant="ghost-success"
-                size="sm"
-                icon
-                title="Одобрить"
-                aria-label="Одобрить"
-                @click="handleAction(book.id, 'approved')"
-              >
-                <Icon icon="mdi:thumb-up" />
-              </KitBtn>
-              <KitBtn
-                variant="ghost-danger"
-                size="sm"
-                icon
-                title="Отклонить"
-                aria-label="Отклонить"
-                @click="handleAction(book.id, 'rejected')"
-              >
-                <Icon icon="mdi:thumb-down" />
-              </KitBtn>
+              <ReviewAction :book-id="book.id" :title="book.title" @done="reviewed" />
             </div>
           </td>
         </tr>

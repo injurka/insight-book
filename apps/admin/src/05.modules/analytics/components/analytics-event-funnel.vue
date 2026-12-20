@@ -5,6 +5,7 @@ import { Icon } from '@iconify/vue'
 import { KitBtn, KitChipGroup, KitPanel, KitSelect, KitSkeleton } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
+import { useListQuery } from '~/01.shared/composables/use-list-query'
 import { formatTransitionMinutes } from '~/03.domain/user'
 
 interface Props {
@@ -20,6 +21,7 @@ interface FunnelPreset {
 const props = defineProps<Props>()
 
 const { admin } = useRepos()
+const query = useListQuery()
 
 const PRESETS: FunnelPreset[] = [
   {
@@ -38,12 +40,14 @@ const PRESETS: FunnelPreset[] = [
     steps: ['public_book_search', 'public_book_downloaded', 'book_opened'],
   },
 ]
-const activePreset = ref<string>('reader-journey')
-const customMode = ref(false)
-const stepEvents = ref<string[]>([...PRESETS[0].steps])
+const presetFromUrl = PRESETS.find(item => item.key === query.read('funnel')) ?? PRESETS[0]
+const stepsFromUrl = query.read('steps').split(',').filter(name => props.catalog.some(item => item.name === name)).slice(0, 5)
+const customMode = ref(query.read('funnel') === 'custom' && stepsFromUrl.length >= 2)
+const activePreset = ref(customMode.value ? 'custom' : presetFromUrl.key)
+const stepEvents = ref(customMode.value ? stepsFromUrl : [...presetFromUrl.steps])
+let latest = 0
 const results = ref<CustomFunnelStepResult[]>([])
 const loading = ref(false)
-
 const presetChips: ChipItem<string>[] = [
   ...PRESETS.map(p => ({ value: p.key, label: p.label })),
   { value: 'custom', label: 'Настроить шаги', icon: 'mdi:tune-variant' },
@@ -64,30 +68,35 @@ const selectedChip = computed<string>({
       choosePreset(preset)
   },
 })
-
 const selectOptions = computed(() =>
   props.catalog.map(item => ({
     value: item.name,
     label: item.label,
   })))
 
+watch([activePreset, stepEvents], () => query.merge({ funnel: activePreset.value, steps: customMode.value ? stepEvents.value.join(',') : undefined }), { deep: true })
 watch(() => props.periodDays, () => loadFunnel())
 
 async function loadFunnel() {
   if (stepEvents.value.length < 2)
     return
 
+  const id = ++latest
   loading.value = true
 
   try {
     const res = await admin.analyticsCustomFunnel(stepEvents.value, props.periodDays)
-    results.value = res.steps
+
+    if (id === latest)
+      results.value = res.steps
   }
   catch {
-    results.value = []
+    if (id === latest)
+      results.value = []
   }
   finally {
-    loading.value = false
+    if (id === latest)
+      loading.value = false
   }
 }
 function choosePreset(preset: FunnelPreset) {

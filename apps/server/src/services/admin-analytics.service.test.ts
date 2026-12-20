@@ -186,6 +186,20 @@ describe('computeAnalyticsOverview', () => {
     push: [{ userId: 1, count: 1 }],
   }
 
+  it('excludes returning readers without SRS from the final activation stage', () => {
+    const overview = computeAnalyticsOverview(
+      {
+        ...dataset,
+        dailyActivity: [...dataset.dailyActivity, { ...dataset.dailyActivity[2]!, date: today }],
+      },
+      7,
+      {},
+      today,
+    )
+    expect(overview.funnel.at(-1)?.count).toBe(1)
+    expect(overview.funnel.at(-1)?.conversionFromPrev).toBe(100)
+  })
+
   it('computes DAU/WAU/MAU, segments, funnel, trend, and top users accurately', () => {
     const overview = computeAnalyticsOverview(
       dataset,

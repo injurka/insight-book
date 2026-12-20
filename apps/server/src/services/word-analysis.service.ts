@@ -13,9 +13,11 @@ import { getAiConfig } from '../utils/ai-config'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
 import { readWordAnalysisRevision } from '../utils/word-analysis-revision'
+import { audit } from './admin-audit'
 import { adminService } from './admin.service'
+import { recordCache } from './ai-metrics'
 import { checkTokenLimit } from './limits.service'
-import { trackTokenUsage } from './token.service'
+import { trackConfiguredUsage } from './token.service'
 
 interface AnalysisGenerationOptions {
   type: 'sentence' | 'word'
@@ -80,7 +82,8 @@ async function fetchAndCacheSentenceAnalysis(
         config,
         raw => refresh ? parseRegeneratedAnalysis(raw, regenerateWord ? undefined : sentence) : parseLlmJson<LlmAnalysis>(raw),
         (usage, rawText, messagesUsed) => {
-          trackTokenUsage(
+          trackConfiguredUsage(
+            config,
             userId,
             regenerateWord ? 'regenerate_word_analysis' : 'analyze_sentence',
             model,
@@ -202,7 +205,7 @@ export async function regenerateWordAnalysis(
       expectedAnalysis = current.analysis
     }
 
-    return fetchAndCacheSentenceAnalysis(
+    const result = await fetchAndCacheSentenceAnalysis(
       userId,
       word,
       language,
@@ -211,6 +214,17 @@ export async function regenerateWordAnalysis(
       getAiConfig().llm,
       { type: 'word', refresh: true, expectedWordAnalysis: expectedAnalysis },
     )
+    await audit(
+      db,
+      userId,
+      'analysis',
+      hash,
+      'regenerate',
+      { revision: expectedRevision },
+      { revision: readWordAnalysisRevision(compressData(JSON.stringify(result)))?.revision },
+    )
+
+    return result
   })
 }
 
@@ -260,11 +274,16 @@ export async function analyzeSentence(
           }).onConflictDoNothing()
         }
 
+        void recordCache('analyze_sentence', 1, 0)
+
         return parsed as LlmAnalysis
       }
     }
     catch { }
   }
+
+  if (!refreshSentence)
+    void recordCache('analyze_sentence', 0, 1)
 
   const cacheKey = config.isCustom
     ? `analysis:custom:${userId}:${hash}`
@@ -368,7 +387,8 @@ async function fetchWordExamples(
         config,
         raw => parseLlmJson<GeneratedWordExamples>(raw),
         (usage, rawText, messagesUsed) => {
-          trackTokenUsage(
+          trackConfiguredUsage(
+            config,
             userId,
             'dict_examples',
             model,
@@ -444,7 +464,8 @@ async function fetchWordAutoFill(
         config,
         raw => parseLlmJson<WordAutoFillResponse>(raw),
         (usage, rawText, messagesUsed) => {
-          trackTokenUsage(
+          trackConfiguredUsage(
+            config,
             userId,
             'dict_autofill',
             model,
@@ -555,6 +576,8 @@ export async function analyzeBatch(
     await db.insert(schema.bookLlmCache).values(bookCacheInserts).onConflictDoNothing()
   }
 
+  void recordCache('analyze_batch', results.length, missingItems.length)
+
   if (missingItems.length === 0)
     return results
 
@@ -589,7 +612,8 @@ export async function analyzeBatch(
           return arr as BatchAnalysisResponse[]
         },
         (usage, rawText, messagesUsed) => {
-          trackTokenUsage(
+          trackConfiguredUsage(
+            config,
             userId,
             'analyze_batch',
             model,

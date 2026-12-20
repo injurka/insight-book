@@ -13,26 +13,31 @@ import {
   KitSkeleton,
   KitTable,
 } from '@injurka/insight-book-ui-kit'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { useConfirm } from '~/01.shared/composables/use-confirm'
+import { useListQuery } from '~/01.shared/composables/use-list-query'
 import { resolveMediaUrl } from '~/01.shared/lib/api'
+import { useQueues } from '~/01.shared/store/queues.store'
+import ReviewAction from '~/05.modules/moderation/review-action.vue'
 
+const query = useListQuery()
+const queues = useQueues()
 const { admin } = useRepos()
 const { confirm } = useConfirm()
 
 const books = ref<PublicBook[]>([])
 const total = ref(0)
-const page = ref(1)
+const page = ref(query.pageNumber())
 const limit = 20
-const search = ref('')
+const search = ref(query.read('q'))
 const loading = ref(true)
 const error = ref('')
 const actionMsg = ref('')
 const deletingId = ref<number | null>(null)
-const updatingId = ref<number | null>(null)
 const failedCovers = ref<Set<number>>(new Set())
 let searchTimer: ReturnType<typeof setTimeout>
+let latest = 0
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
@@ -56,46 +61,40 @@ function markCoverFailed(bookId: number) {
   failedCovers.value = next
 }
 async function load() {
+  const id = ++latest
+  query.replace({ page: page.value > 1 ? page.value : undefined, q: search.value || undefined })
   loading.value = true
   error.value = ''
   failedCovers.value = new Set()
 
   try {
     const res = await admin.listPublicBooks({ page: page.value, limit, search: search.value.trim() || undefined })
+
+    if (id !== latest)
+      return
+
+    if (page.value > Math.max(1, Math.ceil(res.total / limit))) {
+      page.value = Math.max(1, Math.ceil(res.total / limit))
+      void load()
+
+      return
+    }
+
     books.value = res.data
     total.value = res.total
   }
   catch (e: unknown) {
-    error.value = (e as Error).message
+    if (id === latest)
+      error.value = (e as Error).message
   }
   finally {
-    loading.value = false
+    if (id === latest)
+      loading.value = false
   }
 }
-async function handleUnpublish(book: PublicBook) {
-  const accepted = await confirm({
-    title: 'Снятие книги с публикации',
-    message: `Снять книгу «${book.title}» (ID: ${book.id}) с публикации? Книга останется у владельца, но перестанет быть публичной.`,
-    confirmLabel: 'Снять с публикации',
-  })
-
-  if (!accepted)
-    return
-
-  updatingId.value = book.id
-  actionMsg.value = ''
-
-  try {
-    await admin.setBookStatus(book.id, 'rejected')
-    actionMsg.value = `Книга «${book.title}» успешно снята с публикации`
-    await load()
-  }
-  catch (e: unknown) {
-    error.value = (e as Error).message
-  }
-  finally {
-    updatingId.value = null
-  }
+function reviewed(message: string) {
+  actionMsg.value = message
+  void load()
 }
 async function handleDelete(book: PublicBook) {
   const accepted = await confirm({
@@ -113,6 +112,7 @@ async function handleDelete(book: PublicBook) {
 
   try {
     await admin.deleteBook(book.id)
+    void queues.refresh()
     actionMsg.value = `Книга «${book.title}» успешно удалена`
 
     if (books.value.length === 1 && page.value > 1) {
@@ -139,6 +139,8 @@ function formatDate(dateStr: string) {
     year: 'numeric',
   })
 }
+
+onScopeDispose(() => clearTimeout(searchTimer))
 
 onMounted(() => load())
 </script>
@@ -251,17 +253,12 @@ onMounted(() => load())
           </td>
           <td>
             <div class="actions">
-              <KitBtn
-                variant="ghost"
-                size="sm"
-                icon
-                title="Снять с публикации"
-                aria-label="Снять с публикации"
-                :loading="updatingId === book.id"
-                @click="handleUnpublish(book)"
-              >
-                <Icon icon="mdi:eye-off-outline" />
-              </KitBtn>
+              <ReviewAction
+                :book-id="book.id"
+                :title="book.title"
+                status="approved"
+                @done="reviewed"
+              />
               <KitBtn
                 variant="ghost-danger"
                 size="sm"

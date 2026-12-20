@@ -6,7 +6,7 @@ import { parseLlmJson } from '../utils/helpers'
 import { callLlmJsonWithRetry } from '../utils/llm-api'
 import { logger } from '../utils/logger'
 import { checkTokenLimit } from './limits.service'
-import { trackTokenUsage } from './token.service'
+import { trackConfiguredUsage } from './token.service'
 
 export async function analyzeBookExcerpt(userId: number, excerpt: string, config: LlmConfig): Promise<{ description: string, difficulty: string, tags: string[] }> {
   await checkTokenLimit(userId)
@@ -32,7 +32,8 @@ export async function analyzeBookExcerpt(userId: number, excerpt: string, config
         config,
         raw => parseLlmJson(raw),
         (usage, rawText, messagesUsed) => {
-          trackTokenUsage(
+          trackConfiguredUsage(
+            config,
             userId,
             'analyze_book',
             model,
@@ -102,7 +103,8 @@ export async function analyzeMangaInfo(
         config,
         raw => parseLlmJson(raw),
         (usage, rawText, messagesUsed) => {
-          trackTokenUsage(
+          trackConfiguredUsage(
+            config,
             userId,
             'analyze_manga',
             model,

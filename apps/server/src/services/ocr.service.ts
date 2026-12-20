@@ -4,8 +4,9 @@ import { ERROR_CODES } from '../constants/error-codes'
 import { getOcrPrompt, getOcrRefinementPrompt } from '../prompts'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
+import { measureProvider } from './ai-metrics'
 import { checkTokenLimit } from './limits.service'
-import { trackTokenUsage } from './token.service'
+import { trackConfiguredUsage } from './token.service'
 
 export interface OcrBlock {
   id: number
@@ -86,31 +87,36 @@ async function getOcrLayout(
 
   const promptText = getOcrPrompt(language, textDirection)
 
-  const response = await fetch(`${apiUrl}/chat/completions`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'text',
-              text: promptText,
-            },
-            {
-              type: 'image_url',
-              image_url: {
-                url: imageUrl,
+  const response = await measureProvider(
+    config,
+    'ocr',
+    model,
+    () => fetch(`${apiUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: promptText,
               },
-            },
-          ],
-        },
-      ],
+              {
+                type: 'image_url',
+                image_url: {
+                  url: imageUrl,
+                },
+              },
+            ],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(90000),
     }),
-    signal: AbortSignal.timeout(90000),
-  })
+  )
 
   if (!response.ok) {
     throw new Error(`OCR API Error: ${await response.text()}`)
@@ -122,7 +128,8 @@ async function getOcrLayout(
 
   const inputTextForLog = JSON.stringify({ prompt: promptText, imageBase64: `${imageUrl.substring(0, 100)}...[TRUNCATED]` }, null, 2)
   const outputTextForLog = JSON.stringify(data, null, 2)
-  trackTokenUsage(
+  trackConfiguredUsage(
+    config,
     userId,
     'ocr_layout',
     model,
@@ -266,16 +273,21 @@ async function refineOcrText(
     // Both refinement attempts share one deadline. Together with the 90 s
     // layout request this stays within the server's 255 s idle timeout.
     const refinementSignal = AbortSignal.timeout(120000)
-    let response = await fetch(`${apiUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: 0.1,
+    let response = await measureProvider(
+      config,
+      'ocr',
+      model,
+      () => fetch(`${apiUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: 0.1,
+        }),
+        signal: refinementSignal,
       }),
-      signal: refinementSignal,
-    })
+    )
 
     if (response.ok) {
       let data = await response.json() as OpenAiResponse
@@ -291,7 +303,8 @@ async function refineOcrText(
         return c
       })
       const inputTextForLog = JSON.stringify(safeInput, null, 2)
-      trackTokenUsage(
+      trackConfiguredUsage(
+        config,
         userId,
         'ocr_refine',
         model,
@@ -329,16 +342,21 @@ async function refineOcrText(
           { role: 'user', content: `Your previous response was not valid JSON or did not contain the correct number of items. Please fix it. Error details: ${err.message || err}. Make sure to output ONLY valid JSON.` },
         ]
 
-        response = await fetch(`${apiUrl}/chat/completions`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            model,
-            messages: retryMessages,
-            temperature: 0.1,
+        response = await measureProvider(
+          config,
+          'ocr',
+          model,
+          () => fetch(`${apiUrl}/chat/completions`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              model,
+              messages: retryMessages,
+              temperature: 0.1,
+            }),
+            signal: refinementSignal,
           }),
-          signal: refinementSignal,
-        })
+        )
 
         if (response.ok) {
           data = await response.json() as OpenAiResponse
@@ -352,7 +370,8 @@ async function refineOcrText(
             { role: 'user', content: 'Your previous response was not valid JSON or did not contain the correct number of items...' },
           ], null, 2)
 
-          trackTokenUsage(
+          trackConfiguredUsage(
+            config,
             userId,
             'ocr_refine',
             model,

@@ -92,16 +92,16 @@ export interface IAdminRepository {
   getUser: (id: number) => Promise<UserDetail>
   getUserAnalytics: (id: number) => Promise<AdminUserDetailedAnalytics>
   getUserEvents: (id: number, opts?: Omit<ListEventsQuery, 'targetUserId'>) => Promise<AdminUserEventsResponse>
-  createUser: (data: { username: string, password: string, role?: string, email?: string | null, subscriptionTier?: string, tokenLimit?: number, bookLimit?: number }) => Promise<{ success: boolean, user: Record<string, unknown> | null }>
+  createUser: (data: { username: string, password: string, role?: string, email?: string | null, subscriptionTier?: string, tokenLimit?: number | null, bookLimit?: number | null }) => Promise<{ success: boolean, user: Record<string, unknown> | null }>
   updateUser: (id: number, data: Record<string, unknown>) => Promise<{ success: boolean, user: Record<string, unknown> | null }>
   deleteUser: (id: number) => Promise<{ success: boolean }>
   pendingBooks: () => Promise<PendingBook[]>
   listPublicBooks: (opts?: { page?: number, limit?: number, search?: string }) => Promise<PaginatedResponse<PublicBook>>
   deleteBook: (id: number) => Promise<{ success: boolean }>
-  setBookStatus: (id: number, status: 'approved' | 'rejected') => Promise<{ success: boolean }>
+  setBookStatus: (id: number, status: 'approved' | 'rejected', reason?: string) => Promise<{ success: boolean }>
   pendingPlugins: () => Promise<PendingPlugin[]>
   listPlugins: (status?: string) => Promise<CatalogPlugin[]>
-  setPluginStatus: (id: string, version: string, status: 'approved' | 'rejected') => Promise<Record<string, unknown>>
+  setPluginStatus: (id: string, version: string, status: 'approved' | 'rejected', reason?: string) => Promise<Record<string, unknown>>
   deletePlugin: (id: string) => Promise<{ success: boolean }>
   downloadPlugin: (id: string, version: string) => Promise<Blob>
 }
@@ -199,8 +199,8 @@ export class DefaultAdminRepository implements IAdminRepository {
     return applyAcl(AdminSuccessResponseSchema, await api.admin.deleteBook(id), 'admin.deleteBook')
   }
 
-  async setBookStatus(id: number, status: 'approved' | 'rejected') {
-    return applyAcl(AdminSuccessResponseSchema, await api.admin.setBookStatus(id, status), 'admin.setBookStatus')
+  async setBookStatus(id: number, status: 'approved' | 'rejected', reason?: string) {
+    return applyAcl(AdminSuccessResponseSchema, await api.admin.setBookStatus(id, status, reason), 'admin.setBookStatus')
   }
 
   async pendingPlugins() {
@@ -211,8 +211,18 @@ export class DefaultAdminRepository implements IAdminRepository {
     return applyAcl(CatalogPluginsListSchema, await api.admin.listPlugins(status), 'admin.listPlugins')
   }
 
-  async setPluginStatus(id: string, version: string, status: 'approved' | 'rejected') {
-    return api.admin.setPluginStatus(id, version, status)
+  async setPluginStatus(
+    id: string,
+    version: string,
+    status: 'approved' | 'rejected',
+    reason?: string,
+  ) {
+    return api.admin.setPluginStatus(
+      id,
+      version,
+      status,
+      reason,
+    )
   }
 
   async deletePlugin(id: string) {

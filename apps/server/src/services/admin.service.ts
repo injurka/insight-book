@@ -1,11 +1,15 @@
 import path from 'node:path'
+import { eq } from 'drizzle-orm'
 import { ERROR_CODES } from '../constants/error-codes'
 import { ROLES } from '../constants/roles'
+import { db } from '../db'
+import { books, users } from '../db/schema'
 import { bookRepository } from '../repositories/book.repository'
 import { catalogPluginRepository } from '../repositories/catalog-plugin.repository'
 import { userRepository } from '../repositories/user.repository'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
+import { audit } from './admin-audit'
 import { authSessionService } from './auth-session.service'
 import { storageService } from './storage.service'
 
@@ -74,7 +78,7 @@ export class AdminService {
     }
   }
 
-  async createUser(adminUserId: number, data: { username: string, password: string, role?: string, email?: string | null, subscriptionTier?: string, tokenLimit?: number, bookLimit?: number }) {
+  async createUser(adminUserId: number, data: { username: string, password: string, role?: string, email?: string | null, subscriptionTier?: string, tokenLimit?: number | null, bookLimit?: number | null }) {
     await this.assertAdmin(adminUserId)
 
     const existing = await userRepository.findByUsername(data.username)
@@ -93,14 +97,27 @@ export class AdminService {
 
     const passwordHash = await Bun.password.hash(data.password)
 
-    const user = await userRepository.createUser({
-      username: data.username,
-      passwordHash,
-      email: data.email || null,
-      role: data.role || ROLES.USER,
-      subscriptionTier: data.subscriptionTier || 'free',
-      tokenLimit: data.tokenLimit ?? 100000,
-      bookLimit: data.bookLimit ?? 3,
+    const user = await db.transaction(async (tx) => {
+      const [created] = await tx.insert(users).values({
+        username: data.username,
+        passwordHash,
+        email: data.email || null,
+        role: data.role || ROLES.USER,
+        subscriptionTier: data.subscriptionTier || 'free',
+        tokenLimit: data.tokenLimit === undefined ? 100000 : data.tokenLimit,
+        bookLimit: data.bookLimit === undefined ? 3 : data.bookLimit,
+      }).returning()
+      await audit(
+        tx,
+        adminUserId,
+        'user',
+        created.id,
+        'create',
+        {},
+        created,
+      )
+
+      return created
     })
 
     logger.info(`[Admin] User "${data.username}" created by admin ${adminUserId}`)
@@ -108,7 +125,7 @@ export class AdminService {
     return { success: true, user: { ...user, passwordHash: undefined } }
   }
 
-  async updateUser(adminUserId: number, targetUserId: number, data: { role?: string, subscriptionTier?: string, tokenLimit?: number, bookLimit?: number, username?: string, email?: string | null, password?: string }) {
+  async updateUser(adminUserId: number, targetUserId: number, data: { role?: string, subscriptionTier?: string, tokenLimit?: number | null, bookLimit?: number | null, username?: string, email?: string | null, password?: string }) {
     await this.assertAdmin(adminUserId)
 
     const user = await userRepository.findById(targetUserId)
@@ -179,7 +196,25 @@ export class AdminService {
       throw new AppError(400, ERROR_CODES.SYSTEM.NO_DATA_TO_UPDATE, 'No data to update')
     }
 
-    const updated = await userRepository.updateUser(targetUserId, updateData as Parameters<typeof userRepository.updateUser>[1])
+    const updated = await db.transaction(async (tx) => {
+      const before = await tx.query.users.findFirst({ where: eq(users.id, targetUserId) })
+      const [after] = await tx.update(users).set(updateData).where(eq(users.id, targetUserId)).returning()
+
+      if (!before || !after)
+        throw new AppError(404, ERROR_CODES.USER.NOT_FOUND, 'User not found')
+
+      await audit(
+        tx,
+        adminUserId,
+        'user',
+        targetUserId,
+        'update',
+        before,
+        { ...after, passwordChanged: passwordChanged || undefined, emailChanged: before.email !== after.email || undefined },
+      )
+
+      return after
+    })
 
     if (passwordChanged) {
       await authSessionService.revokeAllForUser(targetUserId)
@@ -211,7 +246,21 @@ export class AdminService {
       }
     }
 
-    await userRepository.delete(targetUserId)
+    await db.transaction(async (tx) => {
+      const [deleted] = await tx.delete(users).where(eq(users.id, targetUserId)).returning()
+
+      if (deleted) {
+        await audit(
+          tx,
+          adminUserId,
+          'user',
+          targetUserId,
+          'delete',
+          deleted,
+          {},
+        )
+      }
+    })
     logger.info(`[Admin] User ${targetUserId} ("${user.username}") deleted by admin ${adminUserId}`)
 
     return { success: true }
@@ -238,7 +287,21 @@ export class AdminService {
       throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
     }
 
-    await bookRepository.deleteBook(bookId)
+    await db.transaction(async (tx) => {
+      const [deleted] = await tx.delete(books).where(eq(books.id, bookId)).returning()
+
+      if (deleted) {
+        await audit(
+          tx,
+          adminUserId,
+          'book',
+          bookId,
+          'delete',
+          deleted,
+          {},
+        )
+      }
+    })
 
     try {
       if (book.filePath) {
@@ -262,7 +325,12 @@ export class AdminService {
     return { success: true }
   }
 
-  async setBookPublicStatus(adminUserId: number, bookId: number, status: 'approved' | 'rejected') {
+  async setBookPublicStatus(
+    adminUserId: number,
+    bookId: number,
+    status: 'approved' | 'rejected',
+    reason?: string,
+  ) {
     await this.assertAdmin(adminUserId)
 
     const book = await bookRepository.findFirstBook(bookId)
@@ -274,9 +342,23 @@ export class AdminService {
     const newIsPublic = status === 'approved'
     const storedStatus = newIsPublic ? 'public' : 'rejected'
 
-    await bookRepository.updateBook(bookId, {
-      publicStatus: storedStatus,
-      isPublic: newIsPublic,
+    await db.transaction(async (tx) => {
+      const before = await tx.query.books.findFirst({ where: eq(books.id, bookId) })
+
+      if (!before)
+        throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
+
+      await tx.update(books).set({ publicStatus: storedStatus, isPublic: newIsPublic }).where(eq(books.id, bookId))
+      await audit(
+        tx,
+        adminUserId,
+        'book',
+        bookId,
+        status,
+        before,
+        { ...before, publicStatus: storedStatus },
+        reason,
+      )
     })
 
     logger.info(`[Admin] Book ${bookId} public status set to "${storedStatus}" by admin ${adminUserId}`)

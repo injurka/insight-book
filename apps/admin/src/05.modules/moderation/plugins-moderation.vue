@@ -13,6 +13,7 @@ import {
 } from '@injurka/insight-book-ui-kit'
 import { onMounted, ref } from 'vue'
 import { useRepos } from '~/00.plugins/di'
+import ReviewAction from '~/05.modules/moderation/review-action.vue'
 
 const { admin } = useRepos()
 
@@ -22,6 +23,7 @@ const error = ref('')
 const actionMsg = ref('')
 
 async function load() {
+  error.value = ''
   loading.value = true
 
   try {
@@ -35,17 +37,9 @@ async function load() {
   }
 }
 
-async function handleAction(pluginId: string, version: string, status: 'approved' | 'rejected') {
-  actionMsg.value = ''
-
-  try {
-    await admin.setPluginStatus(pluginId, version, status)
-    actionMsg.value = `Плагин ${status === 'approved' ? 'одобрен' : 'отклонён'}`
-    await load()
-  }
-  catch (e: unknown) {
-    error.value = (e as Error).message
-  }
+function reviewed(message: string) {
+  actionMsg.value = message
+  void load()
 }
 
 async function handleDownload(p: PendingPlugin) {
@@ -172,26 +166,12 @@ onMounted(() => load())
               >
                 <Icon icon="mdi:download" />
               </KitBtn>
-              <KitBtn
-                variant="ghost-success"
-                size="sm"
-                icon
-                title="Одобрить"
-                aria-label="Одобрить"
-                @click="handleAction(p.id, p.version, 'approved')"
-              >
-                <Icon icon="mdi:thumb-up" />
-              </KitBtn>
-              <KitBtn
-                variant="ghost-danger"
-                size="sm"
-                icon
-                title="Отклонить"
-                aria-label="Отклонить"
-                @click="handleAction(p.id, p.version, 'rejected')"
-              >
-                <Icon icon="mdi:thumb-down" />
-              </KitBtn>
+              <ReviewAction
+                :plugin-id="p.id"
+                :version="p.version"
+                :title="p.name"
+                @done="reviewed"
+              />
             </div>
           </td>
         </tr>

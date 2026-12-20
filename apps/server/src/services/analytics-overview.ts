@@ -68,7 +68,14 @@ export function computeAnalyticsOverview(
       mau++
   }
 
-  // Funnel
+  // Aggregate milestones have no order timestamps. Each stage requires all previous milestones.
+  let cohort = engagements
+  function reached(key: keyof typeof engagements[number]['funnel']) {
+    cohort = cohort.filter(item => item.funnel[key])
+
+    return cohort.length
+  }
+
   const rawSteps: Array<{ key: FunnelStepMetric['key'], label: string, description: string, count: number }> = [
     {
       key: 'registered',
@@ -80,31 +87,31 @@ export function computeAnalyticsOverview(
       key: 'added_book',
       label: 'Добавили книгу',
       description: 'Загрузили свою или открыли книгу из каталога',
-      count: engagements.filter(e => e.funnel.addedBook).length,
+      count: reached('addedBook'),
     },
     {
       key: 'read_pages',
       label: 'Начали читать',
       description: 'Прочитали хотя бы 1 страницу или провели в читалке ≥30 сек.',
-      count: engagements.filter(e => e.funnel.readPages).length,
+      count: reached('readPages'),
     },
     {
       key: 'used_ai_or_dict',
       label: 'AI или словарь',
       description: 'Делали AI-разбор текста или сохраняли слова в словарь',
-      count: engagements.filter(e => e.funnel.usedAiOrDict).length,
+      count: reached('usedAiOrDict'),
     },
     {
       key: 'trained_srs',
       label: 'Повторение (SRS)',
       description: 'Прошли хотя бы одно повторение слов',
-      count: engagements.filter(e => e.funnel.trainedSrs).length,
+      count: reached('trainedSrs'),
     },
     {
       key: 'retained',
       label: 'Вернулись снова',
       description: 'Проявляли активность минимум в 2 разные даты',
-      count: engagements.filter(e => e.funnel.retained).length,
+      count: reached('retained'),
     },
   ]
 

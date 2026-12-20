@@ -4,13 +4,16 @@ import type { IAuthRepository } from '~/01.shared/repositories/auth.repository'
 import { hasInjectionContext, inject } from 'vue'
 import { adminRepository } from '~/01.shared/repositories/admin.repository'
 import { authRepository } from '~/01.shared/repositories/auth.repository'
+import { reports } from '~/01.shared/repositories/reports.repository'
 
 export interface Repositories {
+  reports: typeof reports
   auth: IAuthRepository
   admin: IAdminRepository
 }
 
 export const defaultRepositories: Repositories = {
+  reports,
   auth: authRepository,
   admin: adminRepository,
 }

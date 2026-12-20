@@ -3,7 +3,11 @@ import type { ProductEventCategory } from '../constants/product-events'
 import type { AdminUserSortBy, SortDirection, UserLifecycleSegment } from '../types/admin-analytics'
 import { WordAnalysisFeedbackFilterSchema, WordAnalysisFeedbackScopeSchema, WordAnalysisFeedbackSortSchema } from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
+import { db } from '../db'
 import { adminAnalyticsService } from '../services/admin-analytics.service'
+import { audit, auditPage } from '../services/admin-audit'
+import { attention, retentionReport, systemReport } from '../services/admin-reports.service'
+import { reviewBook, reviewPlugin } from '../services/admin-review'
 import { adminService } from '../services/admin.service'
 import { subscriptionTierService } from '../services/subscription-tier.service'
 import { userEventService } from '../services/user-event.service'
@@ -40,6 +44,37 @@ const tierBody = t.Object({
 
 export const adminRouter = new Elysia({ prefix: '/api/admin' })
   .use(authPlugin)
+  .get('/reports/ai', ({ userId, query }) => adminAnalyticsService.getAiReport(userId, query.days ?? 30), { query: t.Object({ days: t.Optional(t.Numeric()) }) })
+  .get('/reports/retention', async ({ userId }) => {
+    await adminService.assertAdmin(userId)
+
+    return retentionReport()
+  })
+  .get('/reports/attention', async ({ userId }) => {
+    await adminService.assertAdmin(userId)
+
+    return attention()
+  })
+  .get('/reports/system', async ({ userId }) => {
+    await adminService.assertAdmin(userId)
+
+    return systemReport()
+  })
+  .get('/reports/audit', async ({ userId, query }) => {
+    await adminService.assertAdmin(userId)
+
+    return auditPage(query.page ?? 1, query.entity, query.target)
+  }, { query: t.Object({ page: t.Optional(t.Numeric({ minimum: 1, multipleOf: 1, maximum: 1000000 })), entity: t.Optional(t.String()), target: t.Optional(t.String()) }) })
+  .get('/books/:id/review', async ({ userId, params }) => {
+    await adminService.assertAdmin(userId)
+
+    return reviewBook(params.id)
+  }, { params: t.Object({ id: t.Numeric() }) })
+  .get('/plugins/:id/versions/:version/review', async ({ userId, params }) => {
+    await adminService.assertAdmin(userId)
+
+    return reviewPlugin(params.id, params.version)
+  })
 
   .get('/word-analysis-feedback', async ({ userId, query }) => {
     await adminService.assertAdmin(userId)
@@ -75,7 +110,7 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
   .post('/subscription-tiers', async ({ userId, body }) => {
     await adminService.assertAdmin(userId)
 
-    return subscriptionTierService.create(body as Parameters<typeof subscriptionTierService.create>[0])
+    return subscriptionTierService.create(body as Parameters<typeof subscriptionTierService.create>[0], userId)
   }, {
     body: tierBody,
   })
@@ -83,7 +118,7 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
   .patch('/subscription-tiers/:id', async ({ userId, params, body }) => {
     await adminService.assertAdmin(userId)
 
-    return subscriptionTierService.update(params.id, body as Parameters<typeof subscriptionTierService.update>[1])
+    return subscriptionTierService.update(params.id, body as Parameters<typeof subscriptionTierService.update>[1], userId)
   }, {
     params: t.Object({ id: t.String() }),
     body: tierBody,
@@ -91,7 +126,7 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
 
   .delete('/subscription-tiers/:id', async ({ userId, params }) => {
     await adminService.assertAdmin(userId)
-    await subscriptionTierService.remove(params.id)
+    await subscriptionTierService.remove(params.id, userId)
 
     return { success: true }
   }, {
@@ -138,6 +173,7 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
       limit: Number(query.limit) || 30,
       event: query.event as string | undefined,
       category: query.category as ProductEventCategory | 'all' | undefined,
+      days: query.days,
       userId: query.targetUserId ? Number(query.targetUserId) : undefined,
     })
   }, {
@@ -146,6 +182,7 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
       limit: t.Optional(t.Numeric()),
       event: t.Optional(t.String()),
       category: t.Optional(t.String()),
+      days: t.Optional(t.Numeric()),
       targetUserId: t.Optional(t.Numeric()),
     }),
   })
@@ -153,7 +190,18 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
   .post('/analytics/events/cleanup', async ({ userId, body }) => {
     await adminService.assertAdmin(userId)
 
-    return userEventService.cleanupExpiredEvents(body?.retentionDays)
+    const result = await userEventService.cleanupExpiredEvents(body?.retentionDays)
+    await audit(
+      db,
+      userId,
+      'events',
+      'events',
+      'cleanup',
+      {},
+      result,
+    )
+
+    return result
   }, {
     body: t.Optional(t.Object({
       retentionDays: t.Optional(t.Number({ minimum: 7, maximum: 365 })),
@@ -237,8 +285,8 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
       role: t.Optional(t.String()),
       email: t.Optional(t.Nullable(t.String())),
       subscriptionTier: t.Optional(t.String()),
-      tokenLimit: t.Optional(t.Number()),
-      bookLimit: t.Optional(t.Number()),
+      tokenLimit: t.Optional(t.Nullable(t.Integer({ minimum: 0 }))),
+      bookLimit: t.Optional(t.Nullable(t.Integer({ minimum: 0 }))),
     }),
   })
 
@@ -249,8 +297,8 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
     body: t.Object({
       role: t.Optional(t.String()),
       subscriptionTier: t.Optional(t.String()),
-      tokenLimit: t.Optional(t.Number()),
-      bookLimit: t.Optional(t.Number()),
+      tokenLimit: t.Optional(t.Nullable(t.Integer({ minimum: 0 }))),
+      bookLimit: t.Optional(t.Nullable(t.Integer({ minimum: 0 }))),
       username: t.Optional(t.String()),
       email: t.Optional(t.Nullable(t.String())),
       password: t.Optional(t.String()),
@@ -288,10 +336,16 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
   })
 
   .patch('/books/:id/public-status', async ({ userId, params, body }) => {
-    return adminService.setBookPublicStatus(userId, Number(params.id), body.status as 'approved' | 'rejected')
+    return adminService.setBookPublicStatus(
+      userId,
+      Number(params.id),
+      body.status as 'approved' | 'rejected',
+      body.reason,
+    )
   }, {
     params: t.Object({ id: t.Numeric() }),
     body: t.Object({
+      reason: t.Optional(t.String({ maxLength: 500 })),
       status: t.Union([t.Literal('approved'), t.Literal('rejected')]),
     }),
   })
@@ -328,10 +382,12 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
       params.id,
       params.version,
       body.status as Extract<CatalogPluginStatus, 'approved' | 'rejected'>,
+      body.reason,
     )
   }, {
     params: t.Object({ id: t.String(), version: t.String() }),
     body: t.Object({
+      reason: t.Optional(t.String({ maxLength: 500 })),
       status: t.Union([t.Literal('approved'), t.Literal('rejected')]),
     }),
   })
@@ -339,15 +395,22 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
   .patch('/plugins/:id/status', async ({ userId, params, body }) => {
     const { catalogPluginService } = await import('../services/catalog-plugin.service')
 
-    return catalogPluginService.setLatestPluginStatus(userId, params.id, body.status as Extract<CatalogPluginStatus, 'approved' | 'rejected'>)
+    return catalogPluginService.setLatestPluginStatus(
+      userId,
+      params.id,
+      body.status as Extract<CatalogPluginStatus, 'approved' | 'rejected'>,
+      body.reason,
+    )
   }, {
     params: t.Object({ id: t.String() }),
     body: t.Object({
+      reason: t.Optional(t.String({ maxLength: 500 })),
       status: t.Union([t.Literal('approved'), t.Literal('rejected')]),
     }),
   })
 
   .delete('/plugins/:id', async ({ userId, params }) => {
+    await adminService.assertAdmin(userId)
     const { catalogPluginService } = await import('../services/catalog-plugin.service')
 
     return catalogPluginService.deletePlugin(userId, params.id)

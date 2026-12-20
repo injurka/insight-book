@@ -5,7 +5,8 @@ import { drizzle } from 'drizzle-orm/libsql'
 import { migrate } from 'drizzle-orm/libsql/migrator'
 import { db } from '../db'
 import * as schema from '../db/schema'
-import { trackTokenUsage } from './token.service'
+import { configureAiMetrics, flushAiMetrics, measureProvider, recordCache } from './ai-metrics'
+import { trackConfiguredUsage, trackTokenUsage } from './token.service'
 
 const client = createClient({ url: 'file::memory:' })
 const database = drizzle(client, { schema })
@@ -96,4 +97,54 @@ it('accounts for rounded audio duration even when the provider returns no tokens
   ])
   const total = await database.query.users.findFirst({ where: eq(schema.users.id, 2) })
   expect(total?.usedTokens).toBe(0)
+})
+
+it('separates identical model names across providers and adds calls for each one', async () => {
+  for (const name of ['first', 'second', 'first']) {
+    await trackConfiguredUsage(
+      { url: `https://${name}.example.test/v1` },
+      1,
+      'test',
+      'multi',
+      1,
+      2,
+    )
+  }
+
+  const rows = await database.select().from(schema.tokenUsage).where(eq(schema.tokenUsage.model, 'multi')).orderBy(schema.tokenUsage.provider)
+  expect(rows).toMatchObject([
+    { provider: 'first.example.test', calls: 2, inputTokens: 2, outputTokens: 4 },
+    { provider: 'second.example.test', calls: 1, inputTokens: 1, outputTokens: 2 },
+  ])
+})
+
+it('records provider results and cache hits without changing successful responses or errors', async () => {
+  configureAiMetrics(database)
+
+  try {
+    const config = { url: 'https://demo.invalid/v1' }
+    expect(await measureProvider(
+      config,
+      'llm',
+      'one',
+      async () => 42,
+    )).toBe(42)
+    await expect(measureProvider(
+      config,
+      'llm',
+      'one',
+      async () => { throw new Error('test') },
+    )).rejects.toThrow('test')
+    await recordCache('analyze_sentence', 1, 0)
+    await recordCache('analyze_sentence', 0, 1)
+    await flushAiMetrics()
+    const rows = await database.select().from(schema.aiMetrics).orderBy(schema.aiMetrics.kind)
+    expect(rows).toMatchObject([
+      { kind: 'analyze_sentence', hits: 1, misses: 1, calls: 0 },
+      { kind: 'llm', provider: 'demo.invalid', calls: 2, errors: 1 },
+    ])
+  }
+  finally {
+    configureAiMetrics()
+  }
 })

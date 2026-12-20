@@ -5,7 +5,7 @@ import { Elysia, t } from 'elysia'
 import { ERROR_CODES } from '../constants/error-codes'
 import { adminService } from '../services/admin.service'
 import { checkTokenLimit } from '../services/limits.service'
-import { trackTokenUsage } from '../services/token.service'
+import { trackConfiguredUsage } from '../services/token.service'
 import { userEventService } from '../services/user-event.service'
 import { wordAnalysisFeedbackService } from '../services/word-analysis-feedback.service'
 import { analyzeSentence, regenerateWordAnalysis } from '../services/word-analysis.service'
@@ -74,7 +74,8 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
             config,
             raw => parseLlmJson<unknown>(raw),
             (tokenUsage: TokenUsage, rawText: string, messagesUsed: ModelMessage[]) => {
-              trackTokenUsage(
+              trackConfiguredUsage(
+                config,
                 userId,
                 action,
                 model,
@@ -102,7 +103,8 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
           false,
         )
 
-        trackTokenUsage(
+        trackConfiguredUsage(
+          config,
           userId,
           action,
           model,

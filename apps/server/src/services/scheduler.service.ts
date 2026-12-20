@@ -38,9 +38,6 @@ async function checkAndRunDump() {
       await executeDump()
     }
   }
-  catch (error) {
-    logger.error(error, '❌ Error during scheduled dump:')
-  }
   finally {
     isDumping = false
   }
@@ -88,9 +85,6 @@ async function checkAndResetLimits() {
       logger.info({ userId: user.id, username: user.username }, '✅ Reset daily limits for user')
     }
   }
-  catch (error) {
-    logger.error(error, '❌ Error during limits reset:')
-  }
   finally {
     isResettingLimits = false
   }
@@ -110,6 +104,9 @@ export async function cleanupExpiredLlmLogs(retentionDays = LLM_LOGS_RETENTION_D
   }
 }
 
+interface Job { name: string, schedule: string, state: string, updated: string | null }
+export const scheduledJobs: Job[] = []
+
 export function initScheduler() {
   logger.info('🕒 Initializing background scheduler with Bun.cron...')
 
@@ -117,50 +114,62 @@ export function initScheduler() {
   const timers: ReturnType<typeof setTimeout>[] = []
   const running = new Set<Promise<void>>()
 
-  function run(task: () => Promise<void>): Promise<void> {
-    const execution = task().finally(() => running.delete(execution))
-    running.add(execution)
+  function schedule(
+    name: string,
+    pattern: string,
+    task: () => Promise<unknown>,
+    delay?: number,
+  ) {
+    const job: Job = { name, schedule: pattern, state: 'Ожидание', updated: null }
+    scheduledJobs.push(job)
+    function run() {
+      if (job.state === 'Выполняется')
+        return
 
-    return execution
-  }
+      job.state = 'Выполняется'
+      const execution = task().then(() => {
+        job.state = 'Успешно'
+      }).catch((error) => {
+        logger.error(error, `Scheduler: ${name}`)
+        job.state = 'Ошибка'
+      }).finally(() => {
+        job.updated = new Date().toISOString()
+        running.delete(execution)
+      })
+      running.add(execution)
 
-  function schedule(pattern: string, task: () => Promise<void>, delay?: number): void {
-    jobs.push(Bun.cron(pattern, () => run(task)))
+      return execution
+    }
+    jobs.push(Bun.cron(pattern, run))
 
     if (delay !== undefined)
-      timers.push(setTimeout(() => void run(task), delay))
+      timers.push(setTimeout(run, delay))
+  }
+  scheduledJobs.length = 0
+
+  if (process.env.ENABLE_AUTO_DUMP === 'true') {
+    schedule(
+      'Резервная копия',
+      '0 3 * * *',
+      checkAndRunDump,
+      5000,
+    )
   }
 
-  if (process.env.ENABLE_AUTO_DUMP === 'true')
-    schedule('0 3 * * *', checkAndRunDump, 5000)
-
-  schedule('*/15 * * * *', checkAndResetLimits)
-  schedule('*/15 * * * *', async () => {
-    try {
-      await sendDailyMotivations()
-    }
-    catch (err) {
-      logger.error(err)
-    }
-  })
-
-  schedule('0 4 * * *', async () => {
-    try {
-      await userEventService.cleanupExpiredEvents()
-    }
-    catch (err) {
-      logger.error(err, '❌ Error during user_events cleanup:')
-    }
-  }, 10_000)
-
-  schedule('30 4 * * *', async () => {
-    try {
-      await cleanupExpiredLlmLogs()
-    }
-    catch (err) {
-      logger.error(err, '❌ Error during llm_logs cleanup:')
-    }
-  }, 15_000)
+  schedule('Сброс лимитов', '*/15 * * * *', checkAndResetLimits)
+  schedule('Уведомления', '*/15 * * * *', () => sendDailyMotivations())
+  schedule(
+    'Очистка событий',
+    '0 4 * * *',
+    () => userEventService.cleanupExpiredEvents(),
+    10000,
+  )
+  schedule(
+    'Очистка логов AI',
+    '30 4 * * *',
+    () => cleanupExpiredLlmLogs(),
+    15000,
+  )
 
   return async () => {
     timers.forEach(timer => clearTimeout(timer))

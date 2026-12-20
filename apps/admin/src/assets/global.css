@@ -16,3 +16,52 @@ body {
 #app {
   min-height: 100vh;
 }
+
+.admin-app {
+  --fg-secondary-color:#675f54;
+  --fg-accent-color:#2d684e;
+  --fg-warning-color:#85570c;
+  --fg-info-color:#365d79;
+  --fg-danger-color:#9c4039;
+}
+
+.report-page { display:flex; flex-direction:column; gap:20px;max-width:1640px;margin:auto }
+.report-page a { color:var(--fg-accent-color); text-decoration:none;font-size:13px;font-weight:550 }
+.report-page a:hover { text-decoration:underline }
+.report-page p,.report-note {color:var(--fg-secondary-color);font-size:13px;line-height:1.55}
+.report-kpis,.report-pair { display:grid;gap:16px;grid-template-columns:repeat(4,minmax(0,1fr)) }
+.report-pair { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.report-kpis>a {display:block;min-width:0;border-radius:10px}
+.report-kpis>a:hover {outline:1px solid var(--fg-accent-color);text-decoration:none}
+.report-kpis .stat-card {height:100%}
+.report-page .table td {overflow-wrap:break-word;line-height:1.45;max-width:320px}
+.report-page .table code {white-space:nowrap}
+.report-page .table td:first-child {min-width:120px}
+.report-page .table td+td {min-width:76px;font-variant-numeric:tabular-nums}
+.report-page .table small {display:block;color:var(--fg-secondary-color);font-size:12px}
+.report-controls {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.report-controls select,.report-controls input,.report-controls textarea {color:inherit;background:var(--bg-primary-color);border:1px solid var(--border-primary-color);border-radius:8px;padding:9px;font:inherit;max-width:100%}
+@media(max-width:1220px){
+  .report-kpis {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:1060px) {
+  .report-pair {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:660px){
+  .report-page,.report-kpis,.report-pair {gap:12px}
+  .admin-app .content .panel {padding:14px}
+  .admin-app .page-header .title {font-size:21px;white-space:normal;overflow-wrap:anywhere}
+  .admin-app .page-header .actions,.admin-app .tabs-row {max-width:100%;flex-wrap:wrap}
+  .admin-app .content .stat-card {min-width:0;padding:14px}
+  .admin-app .content .stat-card .value {font-size:22px;overflow-wrap:anywhere}
+  .admin-app .report-kpis .stat-card .icon-wrap {display:none}
+  .admin-app .content .table-wrap {max-width:100%}
+  .admin-app .content .table-wrap td {padding:10px}
+}
+@media(max-width:355px) {.report-kpis {grid-template-columns:minmax(0,1fr)}}
+.admin-app .panel > .head .right,
+.admin-app .panel > .head .actions {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}

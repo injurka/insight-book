@@ -143,6 +143,20 @@ class S3Service {
     }
   }
 
+  async sizeBytes(prefix: string) {
+    let token: string | undefined
+    let bytes = 0
+    do {
+      const page = await this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }))
+
+      for (const entry of page.Contents ?? [])bytes += entry.Size ?? 0
+
+      token = page.NextContinuationToken
+    } while (token)
+
+    return bytes
+  }
+
   async listFilesInFolder(prefix: string, options?: { strict?: boolean }): Promise<string[]> {
     try {
       let isTruncated = true

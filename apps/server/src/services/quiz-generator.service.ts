@@ -7,7 +7,7 @@ import { parseLlmJson } from '../utils/helpers'
 import { callLlmJsonWithRetry } from '../utils/llm-api'
 import { logger } from '../utils/logger'
 import { checkTokenLimit } from './limits.service'
-import { trackTokenUsage } from './token.service'
+import { trackConfiguredUsage } from './token.service'
 
 export async function generateDeepDiveQuiz(
   userId: number,
@@ -40,7 +40,8 @@ export async function generateDeepDiveQuiz(
         config,
         raw => parseLlmJson<DeepDiveQuizResponse>(raw),
         (usage, rawText, messagesUsed) => {
-          trackTokenUsage(
+          trackConfiguredUsage(
+            config,
             userId,
             `deep_dive_${mode}`,
             model,
@@ -205,7 +206,8 @@ export async function generateLevelQuiz(
         config,
         raw => parseLlmJson<QuizQuestion[]>(raw),
         (usage, rawText, messagesUsed) => {
-          trackTokenUsage(
+          trackConfiguredUsage(
+            config,
             userId,
             `generate_quiz`,
             model,
@@ -238,7 +240,8 @@ export async function generateLevelQuiz(
             config,
             raw => parseLlmJson<QuizQuestion[]>(raw),
             (usage, rawText, messagesUsed) => {
-              trackTokenUsage(
+              trackConfiguredUsage(
+                config,
                 userId,
                 `generate_quiz`,
                 model,
@@ -293,7 +296,8 @@ Output MUST be a valid JSON array of question objects, exactly matching the sche
             config,
             raw => parseLlmJson<QuizQuestion[]>(raw),
             (usage, rawText, messagesUsed) => {
-              trackTokenUsage(
+              trackConfiguredUsage(
+                config,
                 userId,
                 `generate_quiz`,
                 model,

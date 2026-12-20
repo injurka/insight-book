@@ -15,10 +15,11 @@ import {
   KitSkeleton,
   KitTable,
 } from '@injurka/insight-book-ui-kit'
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
 import { useConfirm } from '~/01.shared/composables/use-confirm'
+import { useListQuery } from '~/01.shared/composables/use-list-query'
 import {
   formatDuration,
   formatRelativeTime,
@@ -28,19 +29,19 @@ import {
 
 type SegmentFilter = UserLifecycleSegment | 'all'
 
+const query = useListQuery()
 const { admin } = useRepos()
 const { confirm } = useConfirm()
 const route = useRoute()
-const router = useRouter()
 
 const VALID_SEGMENTS = new Set<SegmentFilter>(['all', 'active', 'cooling', 'inactive', 'never_activated'])
 const users = ref<UserRow[]>([])
 const total = ref(0)
-const page = ref(1)
+const page = ref(query.pageNumber())
 const limit = 20
-const search = ref('')
+const search = ref(query.read('q'))
 const segment = ref<SegmentFilter>(parseSegmentParam(route.query.segment))
-const sortBy = ref<AdminUserSortBy>('lastActiveAt')
+
 const loading = ref(true)
 const error = ref('')
 const segmentPills: ChipItem<SegmentFilter>[] = [
@@ -57,7 +58,9 @@ const sortOptions: Array<{ value: AdminUserSortBy, label: string }> = [
   { value: 'usedTokens', label: 'По расходу токенов' },
   { value: 'createdAt', label: 'По дате регистрации' },
 ]
+const sortBy = ref<AdminUserSortBy>(sortOptions.find(s => s.value === query.read('sort'))?.value ?? 'lastActiveAt')
 let searchTimer: ReturnType<typeof setTimeout>
+let latest = 0
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
@@ -72,15 +75,6 @@ watch(sortBy, () => {
   page.value = 1
   load()
 })
-watch(() => route.query.segment, (val) => {
-  const next = parseSegmentParam(val)
-
-  if (next !== segment.value) {
-    segment.value = next
-    page.value = 1
-    load()
-  }
-})
 
 function parseSegmentParam(raw: unknown): SegmentFilter {
   if (typeof raw === 'string' && VALID_SEGMENTS.has(raw as SegmentFilter))
@@ -89,6 +83,8 @@ function parseSegmentParam(raw: unknown): SegmentFilter {
   return 'all'
 }
 async function load() {
+  const id = ++latest
+  query.replace({ page: page.value > 1 ? page.value : undefined, q: search.value || undefined, sort: sortBy.value, segment: segment.value })
   loading.value = true
   error.value = ''
 
@@ -101,14 +97,27 @@ async function load() {
       sortBy: sortBy.value,
       sortDir: 'desc',
     })
+
+    if (id !== latest)
+      return
+
+    if (page.value > Math.max(1, Math.ceil(res.total / limit))) {
+      page.value = Math.max(1, Math.ceil(res.total / limit))
+      void load()
+
+      return
+    }
+
     users.value = res.data
     total.value = res.total
   }
   catch (e: unknown) {
-    error.value = (e as Error).message
+    if (id === latest)
+      error.value = (e as Error).message
   }
   finally {
-    loading.value = false
+    if (id === latest)
+      loading.value = false
   }
 }
 async function handleDelete(user: UserRow) {
@@ -136,13 +145,15 @@ function selectSegment(next: SegmentFilter) {
 
   segment.value = next
   page.value = 1
-  router.replace({ query: next === 'all' ? {} : { segment: next } })
+
   load()
 }
 function onPageChange(p: number) {
   page.value = p
   load()
 }
+
+onScopeDispose(() => clearTimeout(searchTimer))
 
 onMounted(() => load())
 </script>
@@ -234,7 +245,7 @@ onMounted(() => load())
         <tr v-for="user in users" :key="user.id">
           <td>
             <div class="identity">
-              <RouterLink :to="`/users/${user.id}`" class="name-link">
+              <RouterLink :to="{ name: 'user-edit', params: { id: user.id }, query: route.query }" class="name-link">
                 {{ user.username }}
               </RouterLink>
               <KitBadge v-if="user.role === 'admin'" variant="admin" size="sm">
@@ -281,7 +292,7 @@ onMounted(() => load())
           </td>
           <td>
             <div class="actions">
-              <RouterLink :to="`/users/${user.id}`" class="action-link">
+              <RouterLink :to="{ name: 'user-edit', params: { id: user.id }, query: route.query }" class="action-link">
                 <KitBtn
                   variant="ghost"
                   size="sm"

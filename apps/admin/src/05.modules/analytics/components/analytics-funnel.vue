@@ -16,7 +16,7 @@ withDefaults(defineProps<Props>(), {
 <template>
   <KitPanel
     title="Воронка активации"
-    :subtitle="compact ? undefined : 'Путь пользователя от регистрации до регулярного возвращения'"
+    :subtitle="compact ? undefined : 'За всё время · на каждом шаге учтены все предыдущие условия, независимо от порядка'"
     icon="mdi:filter-variant"
     :class="{ compact }"
   >

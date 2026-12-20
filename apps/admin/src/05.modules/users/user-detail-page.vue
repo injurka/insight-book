@@ -30,6 +30,9 @@ const activeTab = ref<UserDetailTab>(parseTabQuery(route.query.tab))
 const selectedEventDate = ref<string | null>(parseDateQuery(route.query.date))
 const loading = ref(true)
 const error = ref('')
+const analyticsError = ref('')
+const listQuery = { page: route.query.page, q: route.query.q, sort: route.query.sort, segment: route.query.segment }
+let request = 0
 const tabs: TabItem<UserDetailTab>[] = [
   { value: 'activity', label: 'Обзор и активность', icon: 'mdi:chart-timeline-variant' },
   { value: 'events', label: 'Лента событий', icon: 'mdi:timeline-text-outline' },
@@ -65,22 +68,24 @@ function selectTab(tab: UserDetailTab) {
   if (tab !== 'events')
     selectedEventDate.value = null
 
-  router.replace({ query: tab === 'activity' ? {} : { tab } })
+  router.replace({ query: { ...route.query, date: undefined, tab: tab === 'activity' ? undefined : tab } })
 }
 function handleSelectHeatmapDate(date: string) {
   selectedEventDate.value = date
   activeTab.value = 'events'
-  router.replace({ query: { tab: 'events', date } })
+  router.replace({ query: { ...route.query, tab: 'events', date, eventPage: 1 } })
 }
 function handleClearEventDate() {
   selectedEventDate.value = null
-  router.replace({ query: { tab: 'events' } })
+  router.replace({ query: { ...route.query, tab: 'events', date: undefined, eventPage: 1 } })
 }
 async function load() {
   loading.value = true
   error.value = ''
 
+  const current = ++request
   const userId = Number(props.id)
+  analyticsError.value = ''
 
   try {
     const [userRes, analyticsRes, tiersRes] = await Promise.allSettled([
@@ -89,11 +94,19 @@ async function load() {
       admin.getSubscriptionTiers(),
     ])
 
+    if (request !== current)
+      return
+
     if (tiersRes.status === 'fulfilled' && tiersRes.value.length)
       tiers.value = tiersRes.value
 
-    if (analyticsRes.status === 'fulfilled')
+    if (analyticsRes.status === 'fulfilled') {
       analytics.value = analyticsRes.value
+    }
+    else {
+      analytics.value = null
+      analyticsError.value = 'Не удалось загрузить активность. Повторите запрос кнопкой обновления.'
+    }
 
     if (userRes.status === 'fulfilled') {
       user.value = userRes.value
@@ -106,11 +119,12 @@ async function load() {
     error.value = (e as Error).message || 'Не удалось загрузить профиль пользователя'
   }
   finally {
-    loading.value = false
+    if (request === current)
+      loading.value = false
   }
 }
 function handleDeleted() {
-  router.push({ name: 'users' })
+  router.push({ name: 'users', query: listQuery })
 }
 
 onMounted(() => load())
@@ -119,7 +133,7 @@ onMounted(() => load())
 <template>
   <div class="user-page">
     <div class="topbar">
-      <RouterLink to="/users" class="back-link">
+      <RouterLink :to="{ name: 'users', query: listQuery }" class="back-link">
         <KitBtn variant="ghost" size="sm">
           <Icon icon="mdi:arrow-left" />
           <span>Пользователи</span>
@@ -167,6 +181,7 @@ onMounted(() => load())
           :analytics="analytics"
           @select-date="handleSelectHeatmapDate"
         />
+        <KitError v-else-if="analyticsError" :message="analyticsError" />
         <KitSkeleton v-else height="260px" border-radius="10px" />
       </div>
 

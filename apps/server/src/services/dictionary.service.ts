@@ -16,7 +16,7 @@ import { logger } from '../utils/logger'
 import { activityService } from './activity.service'
 import { checkTokenLimit } from './limits.service'
 import { generateWordAutoFill } from './llm.service'
-import { trackTokenUsage } from './token.service'
+import { trackConfiguredUsage } from './token.service'
 
 const MAX_CSV_IMPORT_ROWS = 2000
 const MAX_CSV_AUTOFILL_WORDS = 100
@@ -500,7 +500,8 @@ export class DictionaryService {
       config || {} as LlmConfig,
     )
 
-    trackTokenUsage(
+    trackConfiguredUsage(
+      config,
       userId,
       'chat_ai',
       modelName,
@@ -508,6 +509,7 @@ export class DictionaryService {
       result.usage.completionTokens,
       JSON.stringify(messages),
       result.text,
+
     )
 
     return result.text

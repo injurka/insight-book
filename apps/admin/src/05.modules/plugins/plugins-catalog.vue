@@ -14,12 +14,17 @@ import {
   KitSkeleton,
   KitTable,
 } from '@injurka/insight-book-ui-kit'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { useConfirm } from '~/01.shared/composables/use-confirm'
+import { useListQuery } from '~/01.shared/composables/use-list-query'
+import { useQueues } from '~/01.shared/store/queues.store'
+import ReviewAction from '~/05.modules/moderation/review-action.vue'
 
 type PluginStatusFilter = 'all' | 'approved' | 'rejected' | 'pending'
 
+const query = useListQuery()
+const queues = useQueues()
 const { admin } = useRepos()
 const { confirm } = useConfirm()
 
@@ -27,7 +32,7 @@ const plugins = ref<CatalogPlugin[]>([])
 const loading = ref(true)
 const error = ref('')
 const actionMsg = ref('')
-const search = ref('')
+const search = ref(query.read('q'))
 const selectedStatus = ref<PluginStatusFilter>('all')
 
 const statusCounts = computed(() => {
@@ -41,14 +46,12 @@ const statusCounts = computed(() => {
 
   return counts
 })
-
 const statusChips = computed<ChipItem<PluginStatusFilter>[]>(() => [
   { value: 'all', label: 'Все', count: statusCounts.value.all },
   { value: 'approved', label: 'Одобренные', count: statusCounts.value.approved },
   { value: 'rejected', label: 'Отозванные / Отклонённые', count: statusCounts.value.rejected },
   { value: 'pending', label: 'На модерации', count: statusCounts.value.pending },
 ])
-
 const filteredPlugins = computed(() => {
   return plugins.value.filter((p) => {
     if (selectedStatus.value !== 'all' && p.status !== selectedStatus.value) {
@@ -69,6 +72,8 @@ const filteredPlugins = computed(() => {
   })
 })
 
+watch([selectedStatus, search], () => query.replace({ status: selectedStatus.value, q: search.value || undefined }))
+
 async function load() {
   loading.value = true
   error.value = ''
@@ -83,20 +88,10 @@ async function load() {
     loading.value = false
   }
 }
-
-async function handleStatusChange(pluginId: string, version: string, status: 'approved' | 'rejected') {
-  actionMsg.value = ''
-
-  try {
-    await admin.setPluginStatus(pluginId, version, status)
-    actionMsg.value = `Статус плагина «${pluginId}» изменён на «${status === 'approved' ? 'одобрен' : 'отклонён / отозван'}»`
-    await load()
-  }
-  catch (e: unknown) {
-    error.value = (e as Error).message
-  }
+function reviewed(message: string) {
+  actionMsg.value = message
+  void load()
 }
-
 async function handleDelete(p: CatalogPlugin) {
   const accepted = await confirm({
     title: 'Удаление плагина',
@@ -112,6 +107,7 @@ async function handleDelete(p: CatalogPlugin) {
 
   try {
     await admin.deletePlugin(p.id)
+    void queues.refresh()
     actionMsg.value = `Плагин «${p.name}» успешно удалён из каталога`
     await load()
   }
@@ -119,7 +115,6 @@ async function handleDelete(p: CatalogPlugin) {
     error.value = (e as Error).message
   }
 }
-
 async function handleDownload(p: CatalogPlugin) {
   try {
     const blob = await admin.downloadPlugin(p.id, p.version)
@@ -136,7 +131,6 @@ async function handleDownload(p: CatalogPlugin) {
     error.value = (e as Error).message
   }
 }
-
 function statusBadgeVariant(status: CatalogPlugin['status']): 'approved' | 'rejected' | 'pending' {
   if (status === 'approved')
     return 'approved'
@@ -146,7 +140,6 @@ function statusBadgeVariant(status: CatalogPlugin['status']): 'approved' | 'reje
 
   return 'pending'
 }
-
 function statusLabel(status: CatalogPlugin['status']): string {
   if (status === 'approved')
     return 'Одобрен'
@@ -156,6 +149,8 @@ function statusLabel(status: CatalogPlugin['status']): string {
 
   return 'На модерации'
 }
+
+selectedStatus.value = statusChips.value.find(chip => chip.value === query.read('status'))?.value ?? 'all'
 
 onMounted(() => load())
 </script>
@@ -292,53 +287,13 @@ onMounted(() => load())
                 <Icon icon="mdi:download" />
               </KitBtn>
 
-              <KitBtn
-                v-if="p.status === 'approved'"
-                variant="ghost-danger"
-                size="sm"
-                icon
-                title="Отозвать плагин (отклонить)"
-                aria-label="Отозвать плагин"
-                @click="handleStatusChange(p.id, p.version, 'rejected')"
-              >
-                <Icon icon="mdi:cancel" />
-              </KitBtn>
-
-              <KitBtn
-                v-if="p.status === 'rejected'"
-                variant="ghost-success"
-                size="sm"
-                icon
-                title="Одобрить плагин"
-                aria-label="Одобрить плагин"
-                @click="handleStatusChange(p.id, p.version, 'approved')"
-              >
-                <Icon icon="mdi:thumb-up" />
-              </KitBtn>
-
-              <template v-if="p.status === 'pending'">
-                <KitBtn
-                  variant="ghost-success"
-                  size="sm"
-                  icon
-                  title="Одобрить"
-                  aria-label="Одобрить"
-                  @click="handleStatusChange(p.id, p.version, 'approved')"
-                >
-                  <Icon icon="mdi:thumb-up" />
-                </KitBtn>
-                <KitBtn
-                  variant="ghost-danger"
-                  size="sm"
-                  icon
-                  title="Отклонить"
-                  aria-label="Отклонить"
-                  @click="handleStatusChange(p.id, p.version, 'rejected')"
-                >
-                  <Icon icon="mdi:thumb-down" />
-                </KitBtn>
-              </template>
-
+              <ReviewAction
+                :plugin-id="p.id"
+                :version="p.version"
+                :title="p.name"
+                :status="p.status"
+                @done="reviewed"
+              />
               <KitBtn
                 variant="ghost-danger"
                 size="sm"

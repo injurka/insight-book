@@ -6,6 +6,7 @@ import { KitAlert, KitBtn, KitError, KitSkeleton } from '@injurka/insight-book-u
 import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { useConfirm } from '~/01.shared/composables/use-confirm'
+import { useQueues } from '~/01.shared/store/queues.store'
 import WordAnalysisFeedbackCard from './word-analysis-feedback-card.vue'
 import WordAnalysisFeedbackReasons from './word-analysis-feedback-reasons.vue'
 
@@ -16,6 +17,7 @@ interface Props {
 const props = defineProps<Props>()
 const emit = defineEmits<{ refresh: [] }>()
 
+const queues = useQueues()
 const { admin } = useRepos()
 const { confirm } = useConfirm()
 
@@ -62,6 +64,7 @@ async function regenerate() {
   }
   finally {
     pending.value = false
+    void queues.refresh()
     emit('refresh')
   }
 }

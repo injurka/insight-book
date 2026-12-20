@@ -5,6 +5,7 @@ import { DUMP_STORAGE, DUMPS_PATH, UPLOAD_STORAGE, UPLOADS_PATH } from '../confi
 import { S3Service, s3Service } from './s3.service'
 
 export interface IStorageService {
+  sizeBytes: (prefix?: string) => Promise<number>
   uploadFile: (key: string, buffer: Uint8Array | Buffer | ArrayBuffer, contentType?: string) => Promise<string>
   deleteFile: (key: string) => Promise<void>
   deleteFolder: (prefix: string) => Promise<void>
@@ -45,6 +46,37 @@ export class LocalStorageService implements IStorageService {
 
   constructor(rootPath: string) {
     this.rootPath = path.resolve(rootPath)
+  }
+
+  async sizeBytes(prefix = '') {
+    const root = prefix ? resolveSafeStoragePath(this.rootPath, prefix.replace(/\/+$/, '')) : this.rootPath
+    let bytes = 0
+
+    try {
+      const dir = await fs.lstat(root)
+
+      if (!dir.isDirectory())
+        return 0
+
+      for await (const file of new Bun.Glob('**/*').scan({
+        cwd: root,
+        absolute: true,
+        dot: true,
+        onlyFiles: true,
+        followSymlinks: false,
+      })) {
+        const stat = await fs.lstat(file)
+
+        if (stat.isFile())
+          bytes += stat.size
+      }
+    }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+        throw error
+    }
+
+    return bytes
   }
 
   async uploadFile(key: string, buffer: Uint8Array | Buffer | ArrayBuffer, _contentType?: string): Promise<string> {
@@ -238,6 +270,10 @@ class S3StorageAdapter implements IStorageService {
 
   async listDumpFolders(prefix: string): Promise<string[]> {
     return await this.s3.listDumpFolders(prefix)
+  }
+
+  sizeBytes(prefix = '') {
+    return this.s3.sizeBytes(prefix)
   }
 
   async listFilesInFolder(prefix: string, options?: { strict?: boolean }): Promise<string[]> {

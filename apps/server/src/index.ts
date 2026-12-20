@@ -1,6 +1,6 @@
 /* eslint-disable perfectionist/sort-imports */
 
-import { client, closeDatabases, databaseReady } from './db'
+import { client, closeDatabases, databaseReady, db } from './db'
 import { catalogClient } from './db/catalog'
 import { Elysia } from 'elysia'
 import { METRICS_TOKEN } from './config'
@@ -18,6 +18,7 @@ import { quizRouter } from './controllers/quiz.controller'
 import { subscriptionRouter } from './controllers/subscription.controller'
 import { pluginRouter } from './controllers/user-plugin.controller'
 import { createServer, stopServer } from './server'
+import { configureAiMetrics, flushAiMetrics } from './services/ai-metrics'
 import { initScheduler } from './services/scheduler.service'
 import { handleElysiaError } from './utils/errors'
 import { logger } from './utils/logger'
@@ -26,6 +27,7 @@ import { captureServerException, flushServerTelemetry, initServerTelemetry } fro
 import { terminatePool } from './workers/worker-client'
 
 initServerTelemetry()
+configureAiMetrics(db)
 
 process.on('unhandledRejection', (reason) => {
   logger.error({ err: reason }, '[Unhandled Rejection]')
@@ -128,6 +130,7 @@ async function shutdown(signal: NodeJS.Signals) {
     logger.warn('Shutdown timed out waiting for active work')
 
   terminatePool()
+  await flushAiMetrics()
   const databasesClosed = await closeDatabases()
 
   if (databasesClosed)

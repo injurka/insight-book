@@ -5,7 +5,6 @@ import { Icon } from '@iconify/vue'
 import {
   KitAlert,
   KitBtn,
-  KitCollapsible,
   KitError,
   KitFormGroup,
   KitInput,
@@ -15,7 +14,8 @@ import {
 import { computed, reactive, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { useConfirm } from '~/01.shared/composables/use-confirm'
-import { formatTierOptions, formatTokens, getTierDefaults } from '~/03.domain/user'
+import { formatTierOptions, getTierDefaults } from '~/03.domain/user'
+import UserLimits from './components/user-limits.vue'
 
 interface Props {
   user: UserDetail
@@ -34,14 +34,12 @@ const { confirm } = useConfirm()
 const saving = ref(false)
 const error = ref('')
 const success = ref('')
-const showCustomLimits = ref(false)
 const form = reactive({
   username: '',
   role: 'user',
   email: '',
   subscriptionTier: 'free',
-  tokenLimit: 100000,
-  bookLimit: 3,
+  ...getTierDefaults('free'),
   password: '',
 })
 const roleOptions = [
@@ -65,8 +63,8 @@ function populateForm(data: UserDetail) {
   form.role = data.role
   form.email = data.email || ''
   form.subscriptionTier = data.subscriptionTier
-  form.tokenLimit = data.tokenLimit ?? 100000
-  form.bookLimit = data.bookLimit ?? 3
+  form.tokenLimit = data.tokenLimit
+  form.bookLimit = data.bookLimit
   form.password = ''
 }
 function addIfChanged(
@@ -98,7 +96,7 @@ function buildPatch(): Record<string, unknown> {
     patch,
     'email',
     form.email || null,
-    u.email ?? '',
+    u.email || null,
   )
   addIfChanged(
     patch,
@@ -212,26 +210,7 @@ async function handleDelete() {
         </KitFormGroup>
       </div>
 
-      <KitCollapsible
-        v-model="showCustomLimits"
-        title="Кастомные лимиты"
-        :hint="`${formatTokens(form.tokenLimit)} токенов · ${form.bookLimit} книг`"
-      >
-        <div class="row">
-          <KitFormGroup>
-            <template #label>
-              Лимит токенов
-            </template>
-            <KitInput v-model.number="form.tokenLimit" type="number" />
-          </KitFormGroup>
-          <KitFormGroup>
-            <template #label>
-              Лимит книг
-            </template>
-            <KitInput v-model.number="form.bookLimit" type="number" />
-          </KitFormGroup>
-        </div>
-      </KitCollapsible>
+      <UserLimits v-model:token-limit="form.tokenLimit" v-model:book-limit="form.bookLimit" />
 
       <KitFormGroup>
         <template #label>

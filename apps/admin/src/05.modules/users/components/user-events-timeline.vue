@@ -15,6 +15,7 @@ import {
 } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
+import { useListQuery } from '~/01.shared/composables/use-list-query'
 import { EVENT_CATEGORY_META, formatDuration, formatRelativeTime, parseServerDate } from '~/03.domain/user'
 import { formatTimeShort, formatTimeWithSeconds, groupUserEvents } from '../lib/group-user-events'
 
@@ -31,27 +32,25 @@ const emit = defineEmits<{
 }>()
 
 const { admin } = useRepos()
+const query = useListQuery()
 
 const items = ref<ProductEventFeedItem[]>([])
 const topEvents = ref<AdminUserEventsResponse['topEvents']>([])
 const categoryCounts = ref<AdminUserEventsResponse['categoryCounts'] | null>(null)
 const expandedBursts = ref<Record<string, boolean>>({})
 const total = ref(0)
-const page = ref(1)
+let latest = 0
+const page = ref(query.pageNumber('eventPage'))
 const limit = 40
-const periodDays = ref<PeriodDays>(90)
-const category = ref<CategoryFilter>('all')
-const activeEvent = ref<string>('all')
+const activeEvent = ref(query.read('event') || 'all')
 const loading = ref(true)
 const error = ref('')
-
 const periodTabs: TabItem<PeriodDays>[] = [
   { value: 1, label: 'Сегодня' },
   { value: 7, label: '7 дн.' },
   { value: 30, label: '30 дн.' },
   { value: 90, label: '90 дн.' },
 ]
-
 const categoryDefs: Array<{ value: CategoryFilter, label: string }> = [
   { value: 'all', label: 'Все' },
   { value: 'reader', label: 'Читалка' },
@@ -60,6 +59,8 @@ const categoryDefs: Array<{ value: CategoryFilter, label: string }> = [
   { value: 'library', label: 'Библиотека' },
   { value: 'auth', label: 'Аккаунт' },
 ]
+const periodDays = ref<PeriodDays>(periodTabs.find(t => t.value === Number(query.read('days')))?.value ?? 90)
+const category = ref<CategoryFilter>(categoryDefs.find(c => c.value === query.read('category'))?.value ?? 'all')
 
 const categoryPills = computed<ChipItem<CategoryFilter>[]>(() =>
   categoryDefs.map(item => ({
@@ -67,7 +68,6 @@ const categoryPills = computed<ChipItem<CategoryFilter>[]>(() =>
     label: item.label,
     count: categoryCounts.value ? categoryCounts.value[item.value] : undefined,
   })))
-
 const topEventChips = computed<ChipItem<string>[]>(() =>
   topEvents.value.map(ev => ({
     value: ev.event,
@@ -76,7 +76,6 @@ const topEventChips = computed<ChipItem<string>[]>(() =>
     iconColor: EVENT_CATEGORY_META[ev.category].color,
     count: ev.count,
   })))
-
 const activeCategoryChip = computed<CategoryFilter | null>(() => (activeEvent.value === 'all' ? category.value : null))
 const activeEventLabel = computed(() => {
   if (activeEvent.value === 'all')
@@ -115,7 +114,6 @@ watch(() => props.userId, () => {
   expandedBursts.value = {}
   load()
 })
-
 watch(() => props.selectedDate, () => {
   page.value = 1
   expandedBursts.value = {}
@@ -123,6 +121,16 @@ watch(() => props.selectedDate, () => {
 })
 
 async function load() {
+  const id = ++latest
+  const date = props.selectedDate || undefined
+  query.merge({
+    tab: 'events',
+    date,
+    days: periodDays.value,
+    category: category.value,
+    event: activeEvent.value,
+    eventPage: page.value,
+  })
   loading.value = true
   error.value = ''
 
@@ -133,8 +141,12 @@ async function load() {
       category: category.value,
       event: activeEvent.value !== 'all' ? activeEvent.value : undefined,
       days: props.selectedDate ? undefined : periodDays.value,
-      date: props.selectedDate || undefined,
+      date,
     })
+
+    if (id !== latest)
+      return
+
     items.value = res.data
     topEvents.value = res.topEvents
     categoryCounts.value = res.categoryCounts ?? null
@@ -142,10 +154,14 @@ async function load() {
     expandedBursts.value = {}
   }
   catch (e: unknown) {
+    if (id !== latest)
+      return
+
     error.value = (e as Error).message || 'Не удалось загрузить события пользователя'
   }
   finally {
-    loading.value = false
+    if (id === latest)
+      loading.value = false
   }
 }
 function selectPeriod(days: PeriodDays) {

@@ -34,6 +34,9 @@ services:
     environment:
       - NODE_ENV=${NODE_ENV:-production}
       - PORT=4445
+      - APP_VERSION=${V_SERVER:-latest}
+      - CLIENT_VERSION=${V_CLIENT:-latest}
+      - ADMIN_SENTRY_ISSUES_URL=${ADMIN_SENTRY_ISSUES_URL:-}
       - DB_PATH=${DB_PATH:-/db/insight-book.sqlite}
       - CATALOG_DB_PATH=${CATALOG_DB_PATH:-/db/catalog.sqlite}
       - DATABASE_URL=${DATABASE_URL:-}

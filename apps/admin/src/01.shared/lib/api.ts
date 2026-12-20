@@ -294,8 +294,8 @@ export const api = {
       role?: string
       email?: string | null
       subscriptionTier?: string
-      tokenLimit?: number
-      bookLimit?: number
+      tokenLimit?: number | null
+      bookLimit?: number | null
     }) =>
       request<{ success: boolean, user: Record<string, unknown> | null }>('/api/admin/users', {
         method: 'POST',
@@ -322,10 +322,10 @@ export const api = {
     deleteBook: (id: number) =>
       request<{ success: boolean }>(`/api/admin/books/${id}`, { method: 'DELETE' }),
 
-    setBookStatus: (id: number, status: 'approved' | 'rejected') =>
+    setBookStatus: (id: number, status: 'approved' | 'rejected', reason?: string) =>
       request<{ success: boolean }>(`/api/admin/books/${id}/public-status`, {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, reason }),
         headers: { 'Content-Type': 'application/json' },
       }),
 
@@ -335,10 +335,15 @@ export const api = {
     listPlugins: (status?: string) =>
       request<CatalogPlugin[]>(status ? `/api/admin/plugins?status=${encodeURIComponent(status)}` : '/api/admin/plugins'),
 
-    setPluginStatus: (id: string, version: string, status: 'approved' | 'rejected') =>
+    setPluginStatus: (
+      id: string,
+      version: string,
+      status: 'approved' | 'rejected',
+      reason?: string,
+    ) =>
       request<Record<string, unknown>>(`/api/admin/plugins/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/status`, {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, reason }),
         headers: { 'Content-Type': 'application/json' },
       }),
 

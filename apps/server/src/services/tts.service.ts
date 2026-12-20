@@ -14,8 +14,9 @@ import { db } from '../db'
 import * as schema from '../db/schema'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
+import { measureProvider, recordCache } from './ai-metrics'
 import { checkTokenLimit } from './limits.service'
-import { trackTokenUsage } from './token.service'
+import { trackConfiguredUsage } from './token.service'
 
 const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-tts'
 const DEFAULT_TTS_VOICE = 'default'
@@ -65,35 +66,42 @@ async function generateAndCacheTts(
   }
 
   async function tryGenerate(model: string, voiceName: string, isGemini: boolean) {
-    const formatToTry = isGemini ? 'wav' : 'mp3'
-    const requestBody = {
+    return measureProvider(
+      config,
+      'tts',
       model,
-      input: textToRead,
-      voice: voiceName,
-      response_format: formatToTry,
-    }
+      async () => {
+        const formatToTry = isGemini ? 'wav' : 'mp3'
+        const requestBody = {
+          model,
+          input: textToRead,
+          voice: voiceName,
+          response_format: formatToTry,
+        }
 
-    const response = await fetch(`${ttsUrl}/audio/speech`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(60000),
-    })
+        const response = await fetch(`${ttsUrl}/audio/speech`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(requestBody),
+          signal: AbortSignal.timeout(60000),
+        })
 
-    if (!response.ok) {
-      const errorText = await response.text()
-      throw new AppError(500, ERROR_CODES.TTS.GENERATION_FAILED, `TTS API error ${response.status}: ${errorText}`)
-    }
+        if (!response.ok) {
+          const errorText = await response.text()
+          throw new AppError(500, ERROR_CODES.TTS.GENERATION_FAILED, `TTS API error ${response.status}: ${errorText}`)
+        }
 
-    const arrayBuffer = await response.arrayBuffer()
+        const arrayBuffer = await response.arrayBuffer()
 
-    if (arrayBuffer.byteLength === 0) {
-      throw new AppError(500, ERROR_CODES.TTS.GENERATION_FAILED, 'TTS API returned empty audio data')
-    }
+        if (arrayBuffer.byteLength === 0) {
+          throw new AppError(500, ERROR_CODES.TTS.GENERATION_FAILED, 'TTS API returned empty audio data')
+        }
 
-    const rawBuffer = Buffer.from(new Uint8Array(arrayBuffer))
+        const rawBuffer = Buffer.from(new Uint8Array(arrayBuffer))
 
-    return await convertToMp3(rawBuffer)
+        return await convertToMp3(rawBuffer)
+      },
+    )
   }
 
   let audioBuffer: Buffer = Buffer.from(new Uint8Array(0))
@@ -155,7 +163,8 @@ async function generateAndCacheTts(
   const durationSeconds = await getAudioDurationSeconds(audioBuffer)
   const billableTokens = Math.max(TOKEN_WEIGHTS.MIN_TTS_TOKENS, normalizedText.length * TOKEN_WEIGHTS.TTS_CHAR_MULTIPLIER)
 
-  trackTokenUsage(
+  trackConfiguredUsage(
+    config,
     userId,
     'tts_generation',
     usedModel,
@@ -164,6 +173,7 @@ async function generateAndCacheTts(
     normalizedText,
     `[AUDIO BASE64, duration: ${durationSeconds}s]`,
     { outputAudioSeconds: durationSeconds },
+
   )
 
   return toTtsResult(cacheEntry)
@@ -212,6 +222,10 @@ export async function generateTts(
   const requestedVoice = selectedVoice || DEFAULT_TTS_VOICE
 
   const cached = await findReusableTts(normalizedText, requestedVoice)
+
+  if (!forceCacheBypass)
+    void recordCache('tts_generation', Number(!!cached), Number(!cached))
+
   const result = cached && !forceCacheBypass
     ? toTtsResult(cached)
     : await singleflight.do(`tts:${forceCacheBypass ? 'replace' : 'reuse'}:${normalizedText}:${requestedVoice}`, () =>
@@ -324,30 +338,35 @@ export async function checkPronunciationAudio(
   const fallbackSttModel = config.fallbackSttModel
   const sttKey = config.sttKey || config.key
 
-  const doSttRequest = async (model: string) => {
-    const fd = new FormData()
-    fd.append('file', audioFile)
-    fd.append('model', model)
-    fd.append('prompt', 'Transcribe exactly what is spoken phonetically, even if it contains tonal or pronunciation errors. Do not auto-correct.')
+  const doSttRequest = (model: string) => measureProvider(
+    config,
+    'stt',
+    model,
+    async () => {
+      const fd = new FormData()
+      fd.append('file', audioFile)
+      fd.append('model', model)
+      fd.append('prompt', 'Transcribe exactly what is spoken phonetically, even if it contains tonal or pronunciation errors. Do not auto-correct.')
 
-    if (language) {
-      fd.append('language', language.substring(0, 2))
-    }
+      if (language) {
+        fd.append('language', language.substring(0, 2))
+      }
 
-    const response = await fetch(apiUrl, {
-      method: 'POST',
-      headers: sttKey ? { Authorization: `Bearer ${sttKey}` } : {},
-      body: fd,
-      signal: AbortSignal.timeout(30000),
-    })
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: sttKey ? { Authorization: `Bearer ${sttKey}` } : {},
+        body: fd,
+        signal: AbortSignal.timeout(30000),
+      })
 
-    if (!response.ok) {
-      const errorText = await response.text()
-      throw new Error(`STT API Error: ${response.status} ${errorText}`)
-    }
+      if (!response.ok) {
+        const errorText = await response.text()
+        throw new Error(`STT API Error: ${response.status} ${errorText}`)
+      }
 
-    return response.json() as Promise<{ text?: string, usage?: { prompt_tokens?: number, completion_tokens?: number } }>
-  }
+      return response.json() as Promise<{ text?: string, usage?: { prompt_tokens?: number, completion_tokens?: number } }>
+    },
+  )
 
   try {
     let data: { text?: string, usage?: { prompt_tokens?: number, completion_tokens?: number } }
@@ -376,7 +395,8 @@ export async function checkPronunciationAudio(
     let mistakeAnalysis = ''
 
     const sttCompletionTokens = data.usage?.completion_tokens || heardText.length
-    trackTokenUsage(
+    trackConfiguredUsage(
+      config,
       userId,
       'check_pronunciation_stt',
       usedSttModel,
@@ -385,6 +405,7 @@ export async function checkPronunciationAudio(
       `[AUDIO ${Math.round(audioFile.size / 1024)}KB, duration: ${inputDurationSeconds}s]`,
       heardText,
       { inputAudioSeconds: inputDurationSeconds },
+
     )
 
     if (heardText && textSimilarity < 100) {
@@ -414,7 +435,8 @@ Output STRICT JSON ONLY. Never use backticks for strings.
           config,
           raw => parseLlmJson<{ score?: number, heard_phonetic?: string, mistake_analysis?: string }>(raw),
           (usage, rawText, messagesUsed) => {
-            trackTokenUsage(
+            trackConfiguredUsage(
+              config,
               userId,
               'check_pronunciation_llm',
               llmModel,
@@ -494,30 +516,35 @@ export async function transcribeAudio(
   const fallbackSttModel = config.fallbackSttModel
   const sttKey = config.sttKey || config.key
 
-  const doSttRequest = async (model: string) => {
-    const fd = new FormData()
-    fd.append('file', audioFile)
-    fd.append('model', model)
-    fd.append('prompt', 'Transcribe verbatim exactly what is spoken word-for-word, phonetically and grammatically as uttered, even if it contains mistakes, ungrammatical constructions, or hesitation. Do not auto-correct or fix any mistakes.')
+  const doSttRequest = (model: string) => measureProvider(
+    config,
+    'stt',
+    model,
+    async () => {
+      const fd = new FormData()
+      fd.append('file', audioFile)
+      fd.append('model', model)
+      fd.append('prompt', 'Transcribe verbatim exactly what is spoken word-for-word, phonetically and grammatically as uttered, even if it contains mistakes, ungrammatical constructions, or hesitation. Do not auto-correct or fix any mistakes.')
 
-    if (language) {
-      fd.append('language', language.substring(0, 2))
-    }
+      if (language) {
+        fd.append('language', language.substring(0, 2))
+      }
 
-    const response = await fetch(apiUrl, {
-      method: 'POST',
-      headers: sttKey ? { Authorization: `Bearer ${sttKey}` } : {},
-      body: fd,
-      signal: AbortSignal.timeout(30000),
-    })
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: sttKey ? { Authorization: `Bearer ${sttKey}` } : {},
+        body: fd,
+        signal: AbortSignal.timeout(30000),
+      })
 
-    if (!response.ok) {
-      const errorText = await response.text()
-      throw new Error(`STT API Error: ${response.status} ${errorText}`)
-    }
+      if (!response.ok) {
+        const errorText = await response.text()
+        throw new Error(`STT API Error: ${response.status} ${errorText}`)
+      }
 
-    return response.json() as Promise<{ text?: string, usage?: { prompt_tokens?: number, completion_tokens?: number } }>
-  }
+      return response.json() as Promise<{ text?: string, usage?: { prompt_tokens?: number, completion_tokens?: number } }>
+    },
+  )
 
   try {
     let data: { text?: string, usage?: { prompt_tokens?: number, completion_tokens?: number } }
@@ -540,7 +567,8 @@ export async function transcribeAudio(
     const heardText = data.text?.trim() || ''
     const sttCompletionTokens = data.usage?.completion_tokens || heardText.length
 
-    trackTokenUsage(
+    trackConfiguredUsage(
+      config,
       userId,
       'dialogue_stt_transcribe',
       usedSttModel,
@@ -549,6 +577,7 @@ export async function transcribeAudio(
       `[AUDIO ${Math.round(audioFile.size / 1024)}KB, duration: ${inputDurationSeconds}s]`,
       heardText,
       { inputAudioSeconds: inputDurationSeconds },
+
     )
 
     return { text: heardText }

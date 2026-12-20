@@ -2,6 +2,7 @@ import type { CatalogPluginStatus } from '../constants/catalog-plugin'
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '../db'
 import * as schema from '../db/schema'
+import { audit } from '../services/admin-audit'
 
 /** Форма записи каталога, отдаваемая наружу: author резолвится из uploader.username */
 export interface CatalogPluginApiRecord {
@@ -98,8 +99,10 @@ export class CatalogPluginRepository {
     return rows.map(toVersionApiRecord)
   }
 
-  async findLatestApprovedVersions() {
-    return latestVersionPerPlugin(await this.findVersions('approved'))
+  async findLatestApprovedVersions(exclude?: { id: string, version: string }) {
+    const versions = await this.findVersions('approved')
+
+    return latestVersionPerPlugin(exclude ? versions.filter(row => row.id !== exclude.id || row.version !== exclude.version) : versions)
   }
 
   async findLatestVersionsByUploader(userId: number) {
@@ -150,10 +153,34 @@ export class CatalogPluginRepository {
     return this.findVersion(data.pluginId, data.version)
   }
 
-  async updateVersionStatus(pluginId: string, version: string, status: CatalogPluginStatus) {
-    await db.update(schema.catalogPluginVersions)
-      .set({ status, updatedAt: new Date().toISOString() })
-      .where(and(eq(schema.catalogPluginVersions.pluginId, pluginId), eq(schema.catalogPluginVersions.version, version)))
+  async updateVersionStatus(
+    pluginId: string,
+    version: string,
+    status: CatalogPluginStatus,
+    actorId: number,
+    reason?: string,
+  ) {
+    await db.transaction(async (tx) => {
+      const where = and(eq(schema.catalogPluginVersions.pluginId, pluginId), eq(schema.catalogPluginVersions.version, version))
+      const previous = await tx.query.catalogPluginVersions.findFirst({ where })
+
+      if (!previous)
+        return
+
+      await tx.update(schema.catalogPluginVersions)
+        .set({ status, updatedAt: new Date().toISOString() })
+        .where(where)
+      await audit(
+        tx,
+        actorId,
+        'plugin',
+        `${pluginId}@${version}`,
+        status,
+        previous,
+        { ...previous, status },
+        reason,
+      )
+    })
 
     return this.findVersion(pluginId, version)
   }
@@ -163,12 +190,26 @@ export class CatalogPluginRepository {
       .where(eq(schema.catalogPluginVersions.pluginId, pluginId))
   }
 
-  async deleteVersion(pluginId: string, version: string) {
-    const deleted = await db.delete(schema.catalogPluginVersions)
-      .where(and(eq(schema.catalogPluginVersions.pluginId, pluginId), eq(schema.catalogPluginVersions.version, version)))
-      .returning()
+  async deleteVersion(pluginId: string, version: string, actorId?: number) {
+    return db.transaction(async (tx) => {
+      const [deleted] = await tx.delete(schema.catalogPluginVersions)
+        .where(and(eq(schema.catalogPluginVersions.pluginId, pluginId), eq(schema.catalogPluginVersions.version, version)))
+        .returning()
 
-    return deleted.length > 0
+      if (actorId && deleted) {
+        await audit(
+          tx,
+          actorId,
+          'plugin',
+          pluginId,
+          'delete',
+          deleted,
+          {},
+        )
+      }
+
+      return !!deleted
+    })
   }
 
   async findMany(status?: CatalogPluginStatus) {
@@ -247,13 +288,27 @@ export class CatalogPluginRepository {
     return this.findOne(pluginId)
   }
 
-  async delete(pluginId: string) {
-    await this.deleteVersions(pluginId)
-    const deleted = await db.delete(schema.catalogPlugins)
-      .where(eq(schema.catalogPlugins.id, pluginId))
-      .returning()
+  async delete(pluginId: string, actorId?: number) {
+    return db.transaction(async (tx) => {
+      await tx.delete(schema.catalogPluginVersions).where(eq(schema.catalogPluginVersions.pluginId, pluginId))
+      const deleted = await tx.delete(schema.catalogPlugins)
+        .where(eq(schema.catalogPlugins.id, pluginId))
+        .returning()
 
-    return deleted.length > 0
+      if (actorId && deleted[0]) {
+        await audit(
+          tx,
+          actorId,
+          'plugin',
+          pluginId,
+          'delete',
+          deleted[0],
+          {},
+        )
+      }
+
+      return deleted.length > 0
+    })
   }
 
   async countPending() {

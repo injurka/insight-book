@@ -71,11 +71,11 @@ export function formatTierOptions(tiers: SubscriptionTier[] = DEFAULT_SUBSCRIPTI
   }))
 }
 
-export function getTierDefaults(tierKey: string, tiers: SubscriptionTier[] = DEFAULT_SUBSCRIPTION_TIERS): { tokenLimit: number, bookLimit: number } {
+export function getTierDefaults(tierKey: string, tiers: SubscriptionTier[] = DEFAULT_SUBSCRIPTION_TIERS): { tokenLimit: number | null, bookLimit: number | null } {
   const tier = tiers.find(t => t.id === tierKey)
 
   if (tier) {
-    return { tokenLimit: tier.dailyTokenLimit ?? 100_000, bookLimit: tier.dailyBookLimit ?? 3 }
+    return { tokenLimit: tier.dailyTokenLimit, bookLimit: tier.dailyBookLimit }
   }
 
   return { tokenLimit: 100_000, bookLimit: 3 }

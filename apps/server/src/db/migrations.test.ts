@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createClient } from '@libsql/client'
 import { describe, expect, it } from 'bun:test'
+import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/libsql'
 import { migrate } from 'drizzle-orm/libsql/migrator'
 import * as schema from './schema'
@@ -51,6 +52,47 @@ describe('database migrations', () => {
     }
     finally {
       client.close()
+    }
+  })
+
+  it('upgrades 0049 token usage without losing historical data or merging providers', async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'ib-admin-migrate-'))
+    const client = createClient({ url: `file:${path.join(tmp, 'upgrade.sqlite')}` })
+
+    try {
+      const db = drizzle(client, { schema })
+      const journal = await Bun.file(path.join(MIGRATIONS_FOLDER, 'meta/_journal.json')).json() as { entries: { tag: string, idx: number }[] }
+      journal.entries = journal.entries.filter(e => e.idx < 50)
+      await Bun.write(path.join(tmp, 'meta/_journal.json'), JSON.stringify(journal))
+
+      for (const entry of journal.entries) {
+        const name = `${entry.tag}.sql`
+        await Bun.write(path.join(tmp, name), Bun.file(path.join(MIGRATIONS_FOLDER, name)))
+      }
+
+      await migrate(db, { migrationsFolder: tmp })
+      await db.insert(schema.users).values({ id: 1, username: 'historical', passwordHash: 'unused' })
+      await db.run(sql`INSERT INTO token_usage(userId,date,action,model,inputTokens) VALUES(1,'2026-12-01','chat','demo',75)`)
+      await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })
+      await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER })
+      await db.insert(schema.tokenUsage).values({
+        userId: 1,
+        date: '2026-12-01',
+        action: 'chat',
+        model: 'demo',
+        inputTokens: 10,
+        provider: 'test',
+      })
+      expect(await db.select().from(schema.tokenUsage).orderBy(schema.tokenUsage.id)).toMatchObject([
+        { provider: 'unknown', calls: 0, inputTokens: 75 },
+        { provider: 'test', inputTokens: 10 },
+      ])
+      expect(await db.select().from(schema.adminAudit)).toEqual([])
+      expect(await db.select().from(schema.aiMetrics)).toEqual([])
+    }
+    finally {
+      client.close()
+      await rm(tmp, { recursive: true, force: true })
     }
   })
 

@@ -9,6 +9,7 @@ import { db } from '../db'
 import * as schema from '../db/schema'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
+import { audit } from './admin-audit'
 
 export type SubscriptionTierRow = typeof schema.subscriptionTiers.$inferSelect
 export type SubscriptionTierInsert = typeof schema.subscriptionTiers.$inferInsert
@@ -159,7 +160,7 @@ export class SubscriptionTierService {
     })
   }
 
-  async create(data: SubscriptionTierInput): Promise<SubscriptionTierRow> {
+  async create(data: SubscriptionTierInput, actorId: number): Promise<SubscriptionTierRow> {
     const id = data.id?.trim()
 
     if (!id) {
@@ -172,36 +173,49 @@ export class SubscriptionTierService {
       throw new AppError(400, ERROR_CODES.SUBSCRIPTION.TIER_EXISTS, `Tier "${id}" already exists`)
     }
 
-    const row = await db.insert(schema.subscriptionTiers).values({
-      id,
-      sortOrder: data.sortOrder ?? 0,
-      icon: data.icon ?? 'mdi:star',
-      price: data.price ?? 0,
-      dailyTokenLimit: data.dailyTokenLimit ?? null,
-      dailyBookLimit: data.dailyBookLimit ?? null,
-      isPopular: data.isPopular ?? false,
-      gradient: data.gradient ?? 'linear-gradient(135deg, rgba(148, 163, 184, 0.12), rgba(71, 85, 105, 0.04))',
-      accentColor: data.accentColor ?? '#94a3b8',
-      badgeEn: data.badgeEn ?? '',
-      badgeRu: data.badgeRu ?? '',
-      badgeZh: data.badgeZh ?? '',
-      nameEn: data.nameEn ?? '',
-      nameRu: data.nameRu ?? '',
-      nameZh: data.nameZh ?? '',
-      descriptionEn: data.descriptionEn ?? '',
-      descriptionRu: data.descriptionRu ?? '',
-      descriptionZh: data.descriptionZh ?? '',
-      featuresEn: data.featuresEn ?? [],
-      featuresRu: data.featuresRu ?? [],
-      featuresZh: data.featuresZh ?? [],
-    }).returning()
+    const row = await db.transaction(async (tx) => {
+      const [created] = await tx.insert(schema.subscriptionTiers).values({
+        id,
+        sortOrder: data.sortOrder ?? 0,
+        icon: data.icon ?? 'mdi:star',
+        price: data.price ?? 0,
+        dailyTokenLimit: data.dailyTokenLimit ?? null,
+        dailyBookLimit: data.dailyBookLimit ?? null,
+        isPopular: data.isPopular ?? false,
+        gradient: data.gradient ?? 'linear-gradient(135deg, rgba(148, 163, 184, 0.12), rgba(71, 85, 105, 0.04))',
+        accentColor: data.accentColor ?? '#94a3b8',
+        badgeEn: data.badgeEn ?? '',
+        badgeRu: data.badgeRu ?? '',
+        badgeZh: data.badgeZh ?? '',
+        nameEn: data.nameEn ?? '',
+        nameRu: data.nameRu ?? '',
+        nameZh: data.nameZh ?? '',
+        descriptionEn: data.descriptionEn ?? '',
+        descriptionRu: data.descriptionRu ?? '',
+        descriptionZh: data.descriptionZh ?? '',
+        featuresEn: data.featuresEn ?? [],
+        featuresRu: data.featuresRu ?? [],
+        featuresZh: data.featuresZh ?? [],
+      }).returning()
+      await audit(
+        tx,
+        actorId,
+        'tier',
+        id,
+        'create',
+        {},
+        created,
+      )
+
+      return created
+    })
 
     logger.info(`[Subscription] Tier "${id}" created`)
 
-    return row[0]
+    return row
   }
 
-  async update(id: string, data: SubscriptionTierInput): Promise<SubscriptionTierRow> {
+  async update(id: string, data: SubscriptionTierInput, actorId: number): Promise<SubscriptionTierRow> {
     const existing = await this.findById(id)
 
     if (!existing) {
@@ -244,10 +258,25 @@ export class SubscriptionTierService {
 
     updateData.updatedAt = sql`(datetime('now'))`
 
-    await db.update(schema.subscriptionTiers)
-      .set(updateData)
-      .where(eq(schema.subscriptionTiers.id, id))
+    await db.transaction(async (tx) => {
+      const before = await tx.query.subscriptionTiers.findFirst({ where: eq(schema.subscriptionTiers.id, id) })
+      const [after] = await tx.update(schema.subscriptionTiers)
+        .set(updateData)
+        .where(eq(schema.subscriptionTiers.id, id))
+        .returning()
 
+      if (before && after) {
+        await audit(
+          tx,
+          actorId,
+          'tier',
+          id,
+          'update',
+          before,
+          after,
+        )
+      }
+    })
     logger.info(`[Subscription] Tier "${id}" updated: ${Object.keys(updateData).join(', ')}`)
 
     const updated = await this.findById(id)
@@ -259,7 +288,7 @@ export class SubscriptionTierService {
     return updated
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string, actorId: number): Promise<void> {
     const existing = await this.findById(id)
 
     if (!existing) {
@@ -279,7 +308,21 @@ export class SubscriptionTierService {
       throw new AppError(400, ERROR_CODES.SUBSCRIPTION.TIER_IN_USE, `Cannot delete tier "${id}": ${count} user(s) have it assigned`)
     }
 
-    await db.delete(schema.subscriptionTiers).where(eq(schema.subscriptionTiers.id, id))
+    await db.transaction(async (tx) => {
+      const [deleted] = await tx.delete(schema.subscriptionTiers).where(eq(schema.subscriptionTiers.id, id)).returning()
+
+      if (deleted) {
+        await audit(
+          tx,
+          actorId,
+          'tier',
+          id,
+          'delete',
+          deleted,
+          {},
+        )
+      }
+    })
     logger.info(`[Subscription] Tier "${id}" deleted`)
   }
 }

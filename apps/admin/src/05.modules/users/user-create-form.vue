@@ -4,7 +4,6 @@ import { Icon } from '@iconify/vue'
 import {
   KitAlert,
   KitBtn,
-  KitCollapsible,
   KitError,
   KitFormGroup,
   KitInput,
@@ -15,7 +14,8 @@ import {
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
-import { DEFAULT_SUBSCRIPTION_TIERS, formatTierOptions, formatTokens, getTierDefaults } from '~/03.domain/user'
+import { DEFAULT_SUBSCRIPTION_TIERS, formatTierOptions, getTierDefaults } from '~/03.domain/user'
+import UserLimits from './components/user-limits.vue'
 
 const { admin } = useRepos()
 const router = useRouter()
@@ -27,10 +27,8 @@ const form = reactive({
   role: 'user',
   email: '',
   subscriptionTier: 'free',
-  tokenLimit: 100000,
-  bookLimit: 3,
+  ...getTierDefaults('free'),
 })
-const showCustomLimits = ref(false)
 const loading = ref(false)
 const error = ref('')
 const success = ref(false)
@@ -52,7 +50,15 @@ async function loadTiers() {
     const data = await admin.getSubscriptionTiers()
 
     if (data && data.length) {
+      const defaults = getTierDefaults(form.subscriptionTier, tiers.value)
       tiers.value = data
+      const updated = getTierDefaults(form.subscriptionTier, data)
+
+      if (form.tokenLimit === defaults.tokenLimit)
+        form.tokenLimit = updated.tokenLimit
+
+      if (form.bookLimit === defaults.bookLimit)
+        form.bookLimit = updated.bookLimit
     }
   }
   catch {
@@ -139,26 +145,7 @@ onMounted(() => loadTiers())
             </KitFormGroup>
           </div>
 
-          <KitCollapsible
-            v-model="showCustomLimits"
-            title="Настроить кастомные лимиты"
-            :hint="`${formatTokens(form.tokenLimit)} токенов · ${form.bookLimit} книг`"
-          >
-            <div class="row">
-              <KitFormGroup>
-                <template #label>
-                  Кастомный лимит токенов
-                </template>
-                <KitInput v-model.number="form.tokenLimit" type="number" />
-              </KitFormGroup>
-              <KitFormGroup>
-                <template #label>
-                  Кастомный лимит книг
-                </template>
-                <KitInput v-model.number="form.bookLimit" type="number" />
-              </KitFormGroup>
-            </div>
-          </KitCollapsible>
+          <UserLimits v-model:token-limit="form.tokenLimit" v-model:book-limit="form.bookLimit" />
 
           <KitError v-if="error" :message="error" class="alert" />
           <KitAlert

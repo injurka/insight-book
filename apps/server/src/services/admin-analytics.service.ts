@@ -6,6 +6,7 @@ import { adminAnalyticsRepository } from '../repositories/admin-analytics.reposi
 import { userRepository } from '../repositories/user.repository'
 import { getAiConfig } from '../utils/ai-config'
 import { AppError } from '../utils/errors'
+import { aiReport } from './admin-reports.service'
 import { adminService } from './admin.service'
 import { computeAnalyticsOverview } from './analytics-overview'
 import { ACTIVATION_MIN_SECONDS, buildUserEngagements, calculateLlmCost, calculateStreaks, classifyUserSegment, normalizeTimestamp, pickLatestTimestamp, shiftDateStr, toUtcDateStr } from './user-engagement'
@@ -216,6 +217,14 @@ export class AdminAnalyticsService {
     finally {
       this.inFlightDataset = null
     }
+  }
+
+  async getAiReport(userId: number, days: number) {
+    await adminService.assertAdmin(userId)
+    const dataset = await this.loadDataset()
+    const activity = buildUserEngagements(dataset, toUtcDateStr(new Date())!).map(r => r.activeDates)
+
+    return aiReport([7, 30, 90].includes(days) ? days : 30, activity)
   }
 
   async getOverview(adminUserId: number, requestedDays: number = 30): Promise<AdminAnalyticsOverview> {

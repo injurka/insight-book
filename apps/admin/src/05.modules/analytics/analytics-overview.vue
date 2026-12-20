@@ -4,8 +4,9 @@ import type { AdminAnalyticsOverview, AdminEventsOverview } from '~/01.shared/ty
 import { Icon } from '@iconify/vue'
 import { KitBtn, KitError, KitPageHeader, KitSkeleton, KitTabs } from '@injurka/insight-book-ui-kit'
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { useRepos } from '~/00.plugins/di'
+import { useListQuery } from '~/01.shared/composables/use-list-query'
 import AnalyticsEventFunnel from './components/analytics-event-funnel.vue'
 import AnalyticsEventStream from './components/analytics-event-stream.vue'
 import AnalyticsEventsBreakdown from './components/analytics-events-breakdown.vue'
@@ -19,15 +20,16 @@ import AnalyticsTrendChart from './components/analytics-trend-chart.vue'
 type AnalyticsViewTab = 'audience' | 'events'
 type PeriodDays = 7 | 30 | 90
 
+const query = useListQuery()
 const { admin } = useRepos()
 const route = useRoute()
-const router = useRouter()
+let latest = 0
 
 const activeView = ref<AnalyticsViewTab>(route.query.view === 'events' ? 'events' : 'audience')
-const periodDays = ref<PeriodDays>(30)
+const periodDays = ref<PeriodDays>(query.read('days') === '7' ? 7 : query.read('days') === '90' ? 90 : 30)
 const data = ref<AdminAnalyticsOverview | null>(null)
 const eventsOverview = ref<AdminEventsOverview | null>(null)
-const selectedStreamEvent = ref<string>('all')
+const selectedStreamEvent = ref<string>(query.read('event') || 'all')
 const loading = ref(true)
 const error = ref('')
 
@@ -52,6 +54,7 @@ watch(() => route.query.view, (val) => {
 })
 
 async function load() {
+  const id = ++latest
   loading.value = true
   error.value = ''
 
@@ -60,14 +63,22 @@ async function load() {
       admin.analyticsOverview(periodDays.value),
       admin.analyticsEventsOverview(periodDays.value),
     ])
+
+    if (id !== latest)
+      return
+
     data.value = overviewRes
     eventsOverview.value = eventsRes
   }
   catch (e: unknown) {
+    if (id !== latest)
+      return
+
     error.value = (e as Error).message || 'Не удалось загрузить аналитику'
   }
   finally {
-    loading.value = false
+    if (id === latest)
+      loading.value = false
   }
 }
 function selectView(view: AnalyticsViewTab) {
@@ -75,12 +86,13 @@ function selectView(view: AnalyticsViewTab) {
     return
 
   activeView.value = view
-  router.replace({ query: view === 'audience' ? {} : { view } })
+  query.merge({ view, days: periodDays.value })
 }
 function selectPeriod(days: PeriodDays) {
   if (periodDays.value === days)
     return
 
+  query.replace({ ...route.query, days, page: undefined })
   periodDays.value = days
   load()
 }
@@ -178,7 +190,9 @@ onMounted(() => load())
 
       <AnalyticsEventStream
         :catalog="eventsOverview.catalog"
+        :period-days="periodDays"
         :selected-event-filter="selectedStreamEvent"
+        @filter="selectedStreamEvent = $event"
       />
     </template>
   </div>
