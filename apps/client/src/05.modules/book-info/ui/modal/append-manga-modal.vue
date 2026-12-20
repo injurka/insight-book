@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
+import { v4 as uuidv4 } from 'uuid'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
@@ -18,12 +19,15 @@ const { t } = useI18n()
 
 const isUploading = ref(false)
 const chapterTitle = ref('')
+let requestId = uuidv4()
 const selectedFiles = ref<File[]>([])
 
 const canSubmit = computed(() => selectedFiles.value.length > 0)
 
 function onFilesChange(e: Event) {
   const target = e.target as HTMLInputElement
+
+  requestId = uuidv4()
 
   if (target.files && target.files.length > 0)
     selectedFiles.value = Array.from(target.files).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
@@ -41,15 +45,20 @@ async function submit() {
   isUploading.value = true
 
   try {
-    await store.uploadMangaChapter(store.currentBookInfo.id, chapterTitle.value, selectedFiles.value)
-    toast.success(`Успешно добавлено ${selectedFiles.value.length} страниц`)
+    await store.uploadMangaChapter(
+      store.currentBookInfo.id,
+      chapterTitle.value,
+      selectedFiles.value,
+      requestId,
+    )
+    toast.success(t('manga.added', { count: selectedFiles.value.length }))
 
     visible.value = false
     chapterTitle.value = ''
     selectedFiles.value = []
   }
   catch (e) {
-    toast.error(e instanceof Error ? e.message : 'Ошибка добавления страниц')
+    toast.error(e instanceof Error ? e.message : t('manga.chapterError'))
   }
   finally {
     isUploading.value = false
@@ -84,7 +93,7 @@ async function submit() {
           id="append-files-input"
           type="file"
           multiple
-          accept="image/jpeg, image/png, image/webp"
+          accept="image/jpeg, image/png, image/webp, image/avif"
           class="hidden-file-input"
           @change="onFilesChange"
         >

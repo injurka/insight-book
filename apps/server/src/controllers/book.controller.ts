@@ -130,13 +130,13 @@ export const bookController = new Elysia({ prefix: '/api/books' })
     requireAuth: true,
     body: t.Object({ file: t.File() }),
   })
-  .post('/custom', async ({ userId, body }) => {
-    return bookUploadService.createCustomBook(userId!, body)
+  .post('/custom', async ({ userId, body, request }) => {
+    return bookUploadService.createCustomBook(userId!, body, request)
   }, {
     requireAuth: true,
     body: CreateCustomBookSchema,
   })
-  .post('/:id/manga-chapter', async ({ params: { id }, userId, body }) => {
+  .post('/:id/manga-chapter', async ({ params: { id }, userId, body, request }) => {
     const chapterTitle = body.chapterTitle || ''
     let files = body.files
 
@@ -148,6 +148,7 @@ export const bookController = new Elysia({ prefix: '/api/books' })
       userId!,
       chapterTitle,
       files.filter(Boolean) as File[],
+      request,
     )
   }, {
     requireAuth: true,
@@ -176,7 +177,20 @@ export const bookController = new Elysia({ prefix: '/api/books' })
     )
 
     return page
-  }, { requireAuth: true, cache: 'dayPrivate' })
+  }, { requireAuth: true, cache: 'shortPrivate' })
+  .post('/:id/page/:pageNum/read', ({ params, userId }) =>
+    bookService.confirmMangaRead(Number(params.id), Number(params.pageNum), userId!), { requireAuth: true })
+  .post('/:id/page/:pageNum/ocr', ({ params, userId, request, query }) =>
+    bookService.getMangaOcr(
+      Number(params.id),
+      Number(params.pageNum),
+      userId!,
+      extractLlmConfig(request),
+      query.refresh === 'true',
+    ), {
+    requireAuth: true,
+    cache: 'shortPrivate',
+  })
   .get('/:id/page/:pageNum/dict', async ({ params: { id, pageNum }, userId, query }) => {
     const targetLang = (query.targetLang as string) || 'ru'
     const dict = await bookService.getPageDictionary(
@@ -187,7 +201,7 @@ export const bookController = new Elysia({ prefix: '/api/books' })
     )
 
     return { pageDictionary: dict }
-  }, { requireAuth: true, cache: 'dayPrivate' })
+  }, { requireAuth: true, cache: 'shortPrivate' })
   .get('/:id/page/:pageNum/image', async ({ params: { id, pageNum }, userId, set }) => {
     const book = await bookRepository.findFirstBook(Number(id))
 
@@ -203,7 +217,7 @@ export const bookController = new Elysia({ prefix: '/api/books' })
       return 'Forbidden'
     }
 
-    const pageRow = await bookRepository.getMangaPageImageUrl(Number(id), Number(pageNum))
+    const pageRow = await bookRepository.getMangaPageMetadata(Number(id), Number(pageNum))
 
     if (!pageRow || !pageRow.imageUrl) {
       set.status = 404

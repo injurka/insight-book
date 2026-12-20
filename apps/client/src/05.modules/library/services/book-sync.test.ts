@@ -13,6 +13,8 @@ const hoisted = vi.hoisted(() => {
     fetchImageBlob: vi.fn(),
     saveLocalCover: vi.fn(),
     getPage: vi.fn(),
+    checkMangaCache: vi.fn(),
+    getMangaOcr: vi.fn(),
     getLocalImage: vi.fn(),
     saveLocalImage: vi.fn(),
     getPageDict: vi.fn(),
@@ -39,6 +41,10 @@ const hoisted = vi.hoisted(() => {
     },
   }
 })
+
+vi.mock('~/01.shared/lib/manga-image', () => ({
+  decodeMangaImage: vi.fn().mockResolvedValue('blob:test'),
+}))
 
 vi.mock('~/00.plugins/di', () => ({
   useRepos: () => hoisted.repos,
@@ -218,6 +224,32 @@ describe('startWholeBookSync', () => {
     expect(syncState.value).toBe('finished')
   })
 
+  it('does not report OCR-only downloads as successful when the text was not persisted', async () => {
+    const repo = hoisted.bookRepo
+    repo.getPage.mockResolvedValueOnce(makeMangaPage(1))
+    repo.getMangaOcr.mockResolvedValueOnce({ ...makeMangaPage(1), ocrVersion: 'v2', ocrBlocks: [] })
+    repo.checkMangaCache.mockResolvedValueOnce({ missing: [], unrecognized: [1] })
+    await runBookSync(makeBook({ type: 'manga', totalPages: 1 }), { ...baseOptions, cachePages: false, cacheOcr: true })
+    expect(repo.checkMangaCache).toHaveBeenCalledWith(1, 1, { images: false, ocr: true })
+    expect(repo.saveLocalImage).not.toHaveBeenCalled()
+    expect(syncState.value).toBe('error')
+    expect(syncProgress.value.unrecognized).toEqual([1])
+  })
+
+  it('reports an evicted image, a failed OCR and a storage quota failure separately', async () => {
+    const repo = hoisted.bookRepo
+    repo.getPage.mockImplementation(async (_id: number, num: number) => makeMangaPage(num))
+    repo.getMangaOcr.mockRejectedValueOnce(new Error('OCR unavailable'))
+      .mockImplementation(async (page: PagePayload) => ({ ...page, ocrBlocks: [], ocrVersion: 'v2' }))
+    repo.saveLocalImage.mockRejectedValueOnce(new DOMException('Full', 'QuotaExceededError'))
+    repo.checkMangaCache.mockResolvedValue({ missing: [1, 3], unrecognized: [2] })
+    await runBookSync(makeBook({ type: 'manga', totalPages: 4 }), { ...baseOptions, cacheOcr: true })
+    expect(syncProgress.value.missing).toEqual([1, 3])
+    expect(syncProgress.value.unrecognized).toEqual([2])
+    expect(syncProgress.value.pagesDone).toBe(1)
+    expect(syncErrorCode.value).toBe('PARTIAL_SYNC')
+  })
+
   it('downloads missing images for manga pages only', async () => {
     hoisted.bookRepo.getPage.mockImplementation(async (_id: number, num: number) => makeMangaPage(num))
     hoisted.bookRepo.getLocalImage.mockImplementation(async (_id: number, num: number) => {
@@ -259,8 +291,10 @@ describe('startWholeBookSync', () => {
     await startWholeBookSync(1, baseOptions)
 
     expect(hoisted.bookRepo.saveLocalImage).toHaveBeenCalledTimes(9)
-    expect(syncProgress.value.pagesDone).toBe(10)
-    expect(syncState.value).toBe('finished')
+    expect(syncProgress.value.pagesDone).toBe(9)
+    expect(syncProgress.value.missing).toEqual([4])
+    expect(syncState.value).toBe('error')
+    expect(syncErrorCode.value).toBe('PARTIAL_SYNC')
   })
 
   it('generates TTS for extracted sentences and tracks tts progress', async () => {
@@ -418,10 +452,10 @@ describe('startWholeBookSync', () => {
 
     await startWholeBookSync(1, baseOptions)
 
-    // Все 10 страниц запрошены, пятая пропущена, синк завершился успешно
     expect(hoisted.bookRepo.getPage).toHaveBeenCalledTimes(10)
-    expect(syncProgress.value.pagesDone).toBe(10)
-    expect(syncState.value).toBe('finished')
+    expect(syncProgress.value.pagesDone).toBe(9)
+    expect(syncProgress.value.missing).toEqual([5])
+    expect(syncState.value).toBe('error')
   })
 
   it('counts processed pages instead of using the current page number', async () => {
@@ -445,13 +479,13 @@ describe('startWholeBookSync', () => {
     await vi.waitFor(() => expect(hoisted.bookRepo.getPage).toHaveBeenCalledTimes(3))
 
     expect(syncProgress.value.currentTask).toContain('Страница 3 из 3')
-    expect(syncProgress.value.pagesDone).toBe(2)
+    expect(syncProgress.value.pagesDone).toBe(1)
 
     resolvePage3(makeTextPage(3))
     await syncPromise
 
-    expect(syncProgress.value.pagesDone).toBe(3)
-    expect(syncState.value).toBe('finished')
+    expect(syncProgress.value.pagesDone).toBe(2)
+    expect(syncState.value).toBe('error')
   })
 
   it('returns to idle state and aborts in-flight page requests when the sync is cancelled', async () => {

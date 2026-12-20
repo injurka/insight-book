@@ -3,6 +3,7 @@ import * as cheerio from 'cheerio'
 import { eq } from 'drizzle-orm'
 import { db } from '../db'
 import * as schema from '../db/schema'
+import { bookRepository } from '../repositories/book.repository'
 import { tokenizeEnglishProfile } from './lexical/english'
 import { collectTextBlocks } from './lexical/html-blocks'
 import { LexicalProfile } from './lexical/profile'
@@ -100,15 +101,15 @@ export async function analyzeBookVocabulary(bookId: number, language: string) {
   }
 
   if (book?.type === 'manga') {
-    const pages = await db.select({ ocrData: schema.mangaPages.ocrData }).from(schema.mangaPages).where(eq(schema.mangaPages.bookId, bookId)).orderBy(schema.mangaPages.pageNum)
+    const pages = await bookRepository.getMangaOcrPages(bookId)
 
     for (const page of pages) {
       pageIndex++
 
-      if (!page.ocrData)
+      if (!page.content)
         continue
 
-      const blocks = JSON.parse(page.ocrData)
+      const blocks = JSON.parse(page.content)
 
       for (const block of blocks) {
         const sentences = splitIntoSentences(block.text || '', language)

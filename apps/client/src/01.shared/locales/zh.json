@@ -1,4 +1,26 @@
 {
+  "manga": {
+    "chooseQuote": "选择要删除的摘录",
+    "transcript": "全部对白",
+    "refresh": "重新识别本页",
+    "page": "{title}，第 {page} 页",
+    "imageError": "无法打开第 {page} 页",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "reset": "重置缩放",
+    "width": "适应宽度",
+    "recognizing": "正在识别文字…",
+    "retryOcr": "重试文字识别",
+    "empty": "未找到文字",
+    "partial": "未保存的页面：{pages}",
+    "retryMissing": "重试未保存页面",
+    "ocrPages": "已识别页数",
+    "resume": "从第 {chapter} 章继续",
+    "added": "已添加 {count} 页",
+    "chapterError": "无法添加页面",
+    "cacheOcr": "识别文字以供离线阅读",
+    "ocrMissing": "未识别文字的页面：{pages}"
+  },
   "app": {
     "description": "InsightBook - 您的智能语言学习库",
     "alternateName1": "笔记本",

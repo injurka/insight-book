@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { Icon } from '@iconify/vue'
 import { computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useAppWakeLock } from '~/01.shared/composables/use-app-wake-lock'
 import { useDelayedLoading } from '~/01.shared/composables/use-delayed-loading'
-import { getMediaUrl } from '~/01.shared/lib/helpers'
 import { lazyComponent } from '~/01.shared/lib/lazy-component'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { useAuthStore } from '~/01.shared/store/auth.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { useTextSelection } from '~/04.features/analysis'
 import { useMangaBubbles } from '../composables/use-manga-bubbles'
@@ -24,6 +27,7 @@ import ReaderFooter from './partials/reader-footer.vue'
 import ReaderHeader from './partials/reader-header.vue'
 import ReaderLoader from './partials/reader-loader.vue'
 
+const { t } = useI18n()
 const readerStore = useReaderStore()
 const analysisStore = useAnalysisStore()
 const settingsStore = useGlobalSettingsStore()
@@ -54,9 +58,13 @@ const {
   isPinching,
   dragDist,
   resetZoom,
+  zoomBy,
 } = usePanZoom(mangaContainerRef, mangaWrapperRef)
 const {
   activeBubble,
+  activeAnchor,
+  matchingQuote,
+  ambiguousQuotes,
   bubbleReference,
   handleBubbleClick,
   handleBubblePointerDown,
@@ -68,37 +76,50 @@ const {
 } = useMangaBubbles(onPointerDown, onWordClick)
 const { isHeaderVisible, onScroll } = useReaderScroll(saveScrollPosition, closeBubblePopover, isRestoringScroll)
 const { parallelTranslations } = useReaderContent()
+const auth = useAuthStore()
 
+const GrammarPopover = lazyComponent(() => import('~/04.features/analysis/ui/popover/grammar-popover.vue'))
 const BubblePopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/bubble-popover.vue'))
 const PageAnalysisModal = lazyComponent(() => import('~/04.features/analysis/ui/modal/page-analysis-modal.vue'))
 const SelectionTooltip = lazyComponent(() => import('~/05.modules/analysis/ui/selection-tooltip.vue'))
 const SentenceAnalysis = lazyComponent(() => import('~/05.modules/analysis/ui/sentence-analysis.vue'))
 const WordPopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/word-popover.vue'))
+const showTranscript = ref(false)
+const fitWidth = ref(false)
 
-watch(() => readerStore.currentPage, () => {
+const parallel = computed(() => settingsStore.parallelViewMode !== 'none'
+  && readerStore.currentBook?.language !== settingsStore.appLanguage)
+const bubbles = computed(() => (readerStore.currentPage?.ocrBlocks ?? []).map((box, idx) => ({
+  box,
+  number: idx + 1,
+  located: box.w > 0 && box.h > 0,
+  style: getBoxStyle(box),
+  numberStyle: getOuterNumberStyle(box),
+  highlight: getBubbleHighlightStyle(box),
+})))
+
+watch(() => readerStore.currentPage?.localImageUrl, async () => {
+  const page = readerStore.currentPage
+  showTranscript.value = false
+  fitWidth.value = Boolean(page?.imageHeight && page.imageWidth && page.imageHeight > page.imageWidth * 2.5)
   resetZoom()
-})
-watch(() => readerStore.isPageLoading, async (isLoading) => {
-  if (isLoading) {
-    closeBubblePopover()
+  closeBubblePopover()
+  await nextTick()
 
-    if (readerViewRef.value)
-      readerViewRef.value.scrollTop = 0
-  }
-
-  if (!isLoading && readerStore.currentPage) {
-    await nextTick()
-    setTimeout(restoreScrollPosition, 50)
-
-    if (settingsStore.parallelViewMode !== 'none')
-      analysisStore.analyzeWholePage({ sentences: true, words: false, ttsSentences: false, ttsWords: false }, true)
-  }
+  if (readerViewRef.value)
+    readerViewRef.value.scrollTop = 0
 }, { immediate: true })
-watch(() => settingsStore.parallelViewMode, (mode) => {
-  if (mode !== 'none' && !readerStore.isPageLoading && readerStore.currentPage)
-    analysisStore.analyzeWholePage({ sentences: true, words: false, ttsSentences: false, ttsWords: false }, true)
+watch([fitWidth, parallel], resetZoom)
+watch(() => readerStore.currentPage?.ocrBlocks, () => closeBubblePopover())
+watch(() => readerStore.isPageLoading, (loading) => {
+  if (loading)
+    closeBubblePopover()
 })
 
+function openLine(event: MouseEvent, box: NonNullable<typeof activeBubble.value>) {
+  activeBubble.value = box
+  bubbleReference.value = event.currentTarget as HTMLElement
+}
 function handleWrapperClick(e: MouseEvent) {
   if (dragDist.value > 10 && scale.value > 1) {
     dragDist.value = 0
@@ -126,15 +147,102 @@ onUnmounted(() => {
   <div ref="readerViewRef" class="manga-reader-view" @scroll.passive="onScroll">
     <ReaderHeader :is-visible="isHeaderVisible" />
 
-    <div class="reader-content-wrapper">
+    <div v-if="readerStore.failedMangaPage" class="manga-error" role="alert">
+      {{ t('manga.imageError', { page: readerStore.failedMangaPage }) }}
+      <KitBtn size="sm" @click="goToPage(readerStore.failedMangaPage)">
+        {{ t('network.retryBtn') }}
+      </KitBtn>
+    </div>
+
+    <div v-if="readerStore.currentPage?.localImageUrl" class="manga-toolbar">
+      <KitBtn
+        size="sm"
+        variant="text"
+        :aria-label="t('manga.zoomOut')"
+        :disabled="scale <= 1"
+        @click="zoomBy(1 / 1.4)"
+      >
+        <Icon icon="mdi:magnify-minus-outline" />
+      </KitBtn>
+      <KitBtn
+        size="sm"
+        variant="text"
+        :aria-label="t('manga.reset')"
+        @click="resetZoom"
+      >
+        {{ Math.round(scale * 100) }}%
+      </KitBtn>
+      <KitBtn
+        size="sm"
+        variant="text"
+        :aria-label="t('manga.zoomIn')"
+        :disabled="scale >= 5"
+        @click="zoomBy(1.4)"
+      >
+        <Icon icon="mdi:magnify-plus-outline" />
+      </KitBtn>
+      <KitBtn
+        size="sm"
+        variant="text"
+        :aria-pressed="fitWidth"
+        :aria-label="t('manga.width')"
+        @click="fitWidth = !fitWidth"
+      >
+        <Icon :icon="fitWidth ? 'mdi:fit-to-screen-outline' : 'mdi:arrow-expand-horizontal'" />
+      </KitBtn>
+      <KitBtn
+        v-if="bubbles.length"
+        size="sm"
+        variant="text"
+        :aria-expanded="showTranscript"
+        :aria-label="t('manga.transcript')"
+        @click="showTranscript = !showTranscript"
+      >
+        <Icon icon="mdi:format-list-numbered" />
+      </KitBtn>
+      <KitBtn
+        v-if="readerStore.mangaOcrState === 'ready' && auth.user && auth.user.id === readerStore.currentBook?.userId"
+        size="sm"
+        variant="text"
+        :aria-label="t('manga.refresh')"
+        :title="t('manga.refresh')"
+        @click="readerStore.loadMangaOcr(true)"
+      >
+        <Icon icon="mdi:refresh" />
+      </KitBtn>
+      <span class="ocr-status" role="status">
+        <template v-if="readerStore.mangaOcrState === 'loading'">{{ t('manga.recognizing') }}</template>
+        <button
+          v-else-if="readerStore.mangaOcrState === 'error'"
+          type="button"
+          class="ocr-retry"
+          @click="readerStore.loadMangaOcr(Boolean(readerStore.currentPage?.ocrBlocks))"
+        >
+          {{ t('manga.retryOcr') }}
+        </button>
+        <template v-else-if="readerStore.mangaOcrState === 'ready' && !bubbles.length">{{ t('manga.empty') }}</template>
+      </span>
+    </div>
+
+    <div v-if="showTranscript" class="unplaced-text transcript">
+      <button
+        v-for="{ box, number } in bubbles"
+        :key="box.id"
+        type="button"
+        @click.stop="openLine($event, box)"
+      >
+        {{ number }}. {{ box.text }}
+      </button>
+    </div>
+    <div class="reader-content-wrapper" :class="{ 'fit-width': fitWidth }">
       <ReaderLoader :show="showSpinner" />
 
       <Transition name="fade-in-only">
         <div
-          v-if="!readerStore.isPageLoading && readerStore.currentPage?.imageUrl"
+          v-if="readerStore.currentPage?.localImageUrl"
           :key="readerStore.currentPage.pageNum"
           class="manga-layout-wrapper page-enter-anim"
-          :class="{ 'is-parallel': settingsStore.parallelViewMode !== 'none' }"
+          :class="{ 'is-parallel': parallel }"
         >
           <div ref="mangaContainerRef" class="manga-container left-pane">
             <div
@@ -153,45 +261,54 @@ onUnmounted(() => {
               @touchcancel="onPointerUp"
               @mouseleave="onPointerUp"
             >
-              <img :src="readerStore.currentPage.localImageUrl || (readerStore.currentPage.imageUrl ? getMediaUrl(readerStore.currentPage.imageUrl) : '')" class="manga-image" @load="restoreScrollPosition">
+              <img
+                :src="readerStore.currentPage.localImageUrl"
+                :alt="t('manga.page', { title: readerStore.currentBook?.title, page: readerStore.currentPage.pageNum })"
+                class="manga-image"
+                @load="restoreScrollPosition"
+              >
 
               <div class="ocr-overlay">
-                <template v-for="(box, idx) in readerStore.currentPage.ocrBlocks" :key="box.id">
-                  <div
+                <template v-for="{ box, number, located, highlight, style, numberStyle } in bubbles" :key="box.id">
+                  <button
+                    v-if="located"
+                    type="button"
                     class="ocr-bubble"
+                    :aria-label="box.text"
                     :class="[
                       {
-                        'is-active': (activeBubble?.id === box.id && settingsStore.mangaOcrDisplayMode === 'popover') || settingsStore.parallelViewMode !== 'none',
+                        'is-active': (activeBubble?.id === box.id && settingsStore.mangaOcrDisplayMode === 'popover') || parallel,
                         'mode-hover': settingsStore.mangaOcrDisplayMode === 'hover',
-                        'mode-popover': settingsStore.mangaOcrDisplayMode === 'popover' || settingsStore.parallelViewMode !== 'none',
-                        'has-parallel': settingsStore.parallelViewMode !== 'none',
-                        'has-highlight': Object.keys(getBubbleHighlightStyle(box)).length > 0,
+                        'mode-popover': settingsStore.mangaOcrDisplayMode === 'popover' || parallel,
+                        'has-parallel': parallel,
+                        'has-highlight': Boolean(highlight['--hl-bg']),
                       },
                     ]"
-                    :style="[getBoxStyle(box), getBubbleHighlightStyle(box)]"
+                    :style="[style, highlight]"
                     @mousedown="handleBubblePointerDown($event, box)"
                     @touchstart="handleBubblePointerDown($event, box)"
                     @click="handleBubbleClick($event, box, dragDist, scale)"
                   >
                     <KitSafeHtml
                       v-if="settingsStore.mangaOcrDisplayMode === 'hover'"
+                      tag="span"
                       class="bubble-text-preview"
                       mode="manga"
                       :html="box.html || box.text.replace(/\n+/g, '')"
                     />
-                  </div>
+                  </button>
                   <div
-                    v-if="settingsStore.parallelViewMode !== 'none'"
+                    v-if="parallel && located"
                     class="bubble-number-outer"
-                    :style="getOuterNumberStyle(box)"
+                    :style="numberStyle"
                   >
-                    {{ idx + 1 }}
+                    {{ number }}
                   </div>
                 </template>
               </div>
             </div>
           </div>
-          <div v-if="settingsStore.parallelViewMode !== 'none'" class="manga-translations-pane right-pane">
+          <div v-if="parallel" class="manga-translations-pane right-pane">
             <div class="translations-scroll">
               <div
                 v-for="(trans, idx) in parallelTranslations"
@@ -218,7 +335,21 @@ onUnmounted(() => {
       </Transition>
     </div>
 
+    <div v-if="!showTranscript && bubbles.some(b => !b.located)" class="unplaced-text">
+      <button
+        v-for="{ box, number } in bubbles.filter(b => !b.located)"
+        :key="box.id"
+        type="button"
+        @click="handleBubbleClick($event, box, 0, 1)"
+      >
+        {{ number }}. {{ box.text }}
+      </button>
+    </div>
+    <GrammarPopover />
     <BubblePopover
+      :anchor="activeAnchor"
+      :highlight-id="matchingQuote?.id"
+      :ambiguous-quotes="ambiguousQuotes"
       :box="activeBubble"
       :reference-el="bubbleReference"
       @click.stop="handleBubblePopoverClick"
@@ -260,15 +391,75 @@ onUnmounted(() => {
   }
 }
 
+.manga-toolbar,
+.manga-error,
+.unplaced-text {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 12px;
+  background: var(--bg-primary-color);
+  flex-shrink: 0;
+  font-size: 0.875rem;
+}
+
+.manga-toolbar {
+  position: sticky;
+  top: 0;
+  margin-top: calc(74px + env(safe-area-inset-top, 0px));
+}
+
+.manga-error {
+  margin-top: calc(80px + env(safe-area-inset-top, 0px));
+  & + .manga-toolbar {
+    margin-top: 0;
+  }
+}
+
+.ocr-retry,
+.unplaced-text button {
+  background: var(--bg-secondary-color);
+  border: 0;
+  border-radius: 8px;
+  padding: 8px;
+  color: var(--fg-accent-color);
+  cursor: pointer;
+}
+
+.unplaced-text {
+  flex-direction: column;
+  align-items: stretch;
+  button {
+    text-align: start;
+  }
+}
+
 .reader-content-wrapper {
-  flex-grow: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0px;
   position: relative;
-  padding-top: 80px;
-  min-height: calc(100% - 70px);
+  min-height: 0;
+  flex: 1 0 auto;
+
+  &.fit-width {
+    .manga-layout-wrapper,
+    .manga-container {
+      height: auto;
+      align-items: flex-start;
+    }
+
+    .manga-page-wrapper,
+    .manga-image {
+      width: 100%;
+      max-height: none;
+    }
+  }
 }
 
 .manga-layout-wrapper {
@@ -327,6 +518,7 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   user-select: none;
+  overflow: clip;
 }
 
 .manga-translations-pane {
@@ -422,7 +614,7 @@ onUnmounted(() => {
 
 .manga-image {
   max-width: 100%;
-  max-height: 85vh;
+  max-height: max(180px, calc(100dvh - 245px));
   display: block;
   object-fit: contain;
   border-radius: 4px;
@@ -439,6 +631,12 @@ onUnmounted(() => {
 }
 
 .ocr-bubble {
+  border: none;
+  padding: 0;
+  background: transparent;
+  &:focus-visible {
+    outline: 3px solid var(--fg-accent-color);
+  }
   position: absolute;
   pointer-events: auto;
   cursor: pointer;

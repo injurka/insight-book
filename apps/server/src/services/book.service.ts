@@ -2,7 +2,7 @@ import type { UpdateBookDto, UpdateStatsDto } from '@injurka/insight-book-contra
 import type { IBookRepository } from '../repositories/interfaces'
 import type { LlmConfig, PagePayload } from '../types'
 import path from 'node:path'
-import sharp from 'sharp'
+import { getAiConfig } from '~/utils/ai-config'
 import { decompressData } from '~/utils/compression'
 import { extractUniqueWordsFromHtml, normalizeLanguageCode, safeDecodeUriComponent } from '~/utils/helpers'
 import { ERROR_CODES } from '../constants/error-codes'
@@ -10,14 +10,22 @@ import { bookRepository } from '../repositories/book.repository'
 import { AppError } from '../utils/errors'
 import { isSafePublicImageFilename, sanitizeImageUpload } from '../utils/image-upload'
 import { logger } from '../utils/logger'
+import { mangaOcrVersion } from '../utils/manga-ocr-version'
 import { singleflight } from '../utils/singleflight'
 import { runWorkerTask } from '../workers/worker-client'
 import { activityService } from './activity.service'
+import { bookAnalysisService } from './book-analysis.service'
 import { signBookAssetsInHtml } from './book-parsers/book-asset.utils'
 import { dictionaryService } from './dictionary.service'
 import { generateTts } from './llm.service'
-import { recognizeMangaPage } from './ocr.service'
+import { recognizeMangaImage } from './manga-ocr'
 import { storageService } from './storage.service'
+
+// A manual re-run can change a page even when the recognition settings
+// remain the same. Other clients must replace their local copy on next read.
+function pageOcrVersion(version: string, revision: string | null) {
+  return revision ? `${version}:${revision}` : version
+}
 
 function parseJsonField<T>(value: unknown, fallback: T): T {
   if (typeof value !== 'string')
@@ -151,9 +159,21 @@ export class BookService {
 
     const [counts, analyzedPagesRes] = await Promise.all([
       this.bookRepo.getBookAnalysesCounts(id, targetLang),
-      book.type === 'manga' ? this.bookRepo.getMangaPagesCount(id) : this.bookRepo.getTokenizedPagesCount(id),
+      book.type === 'manga' ? this.bookRepo.getMangaPagesCount(id, mangaOcrVersion(book, getAiConfig().ocr)) : this.bookRepo.getTokenizedPagesCount(id),
     ])
     const analyzedPages = analyzedPagesRes?.count ?? 0
+
+    if (statsResult && book.type === 'manga' && analyzedPages < book.totalPages) {
+      // The lexical profile of an older edition or OCR model is incomplete.
+      Object.assign(statsResult, {
+        topWords: null,
+        posDistribution: null,
+        lexicalDiversity: null,
+        totalSentences: 0,
+        totalWords: 0,
+      })
+    }
+
     const cachedSentences = counts.sentencesCountRes?.count ?? 0
     const cachedWords = counts.wordsCountRes?.count ?? 0
 
@@ -165,7 +185,7 @@ export class BookService {
       collection: progress?.collection ?? null,
       toc: book.toc ? JSON.parse(book.toc) : [],
       stats: statsResult,
-      analysesCount: book.type === 'manga' ? analyzedPages : cachedSentences + cachedWords,
+      analysesCount: cachedSentences + cachedWords,
       analyzedPages,
       cachedSentences,
       cachedWords,
@@ -352,93 +372,29 @@ export class BookService {
     if (book.userId !== userId && !book.isPublic)
       throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied to book')
 
-    if (!isSync) {
-      // The reader persists the latest page through its coalesced PATCH queue.
-      // Keep the activity counter here, but avoid a second DB write for every
-      // page request and let offline page reads remain local-only.
-      await activityService.trackActivity(userId, 'pagesRead', 1)
-    }
-
     if (book.type === 'manga') {
-      const pageRow = await this.bookRepo.getMangaPage(bookId, pageNum)
+      const row = await this.bookRepo.getMangaPageMetadata(bookId, pageNum)
 
-      if (!pageRow) {
-        throw new AppError(
-          404,
-          ERROR_CODES.BOOK.MANGA_NOT_FOUND,
-          'Manga page not found',
-          { pageNum },
-        )
-      }
+      if (!row)
+        throw new AppError(404, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'Manga page not found')
 
-      let ocrBlocks = pageRow.ocrData ? JSON.parse(pageRow.ocrData) : null
-
-      if (ocrBlocks === null && pageRow.imageUrl) {
-        const ocrFlightKey = `ocr:${bookId}:${pageNum}:${config.isCustom ? `u:${userId}` : 'shared'}`
-        ocrBlocks = await singleflight.do(ocrFlightKey, async () => {
-          try {
-            const cleanKey = pageRow.imageUrl.replace(/^\/?(api\/)?uploads\//i, '').replace(/^\//, '')
-            const fileData = await storageService.getFile(cleanKey)
-
-            if (!fileData)
-              throw new Error('File not found')
-
-            const fileBuffer = Buffer.from(fileData.buffer)
-            let base64 = ''
-
-            const ext = path.extname(cleanKey).toLowerCase()
-            const isSupportedOCR = ['.jpg', '.jpeg', '.png', '.pdf'].includes(ext)
-            const isTooLarge = fileBuffer.byteLength > 9.5 * 1024 * 1024
-
-            if (!isSupportedOCR || isTooLarge) {
-              const optimizedBuffer = await sharp(fileBuffer)
-                .resize({ width: 3000, height: 4000, fit: 'inside', withoutEnlargement: true })
-                .jpeg({ quality: 80 })
-                .toBuffer()
-              base64 = optimizedBuffer.toString('base64')
-            }
-            else {
-              base64 = fileBuffer.toString('base64')
-            }
-
-            const recognized = await recognizeMangaPage(
-              userId,
-              base64,
-              bookLang,
-              book.textDirection || undefined,
-              config,
-            )
-            await this.bookRepo.updateMangaPageOcr(pageRow.id, JSON.stringify(recognized))
-
-            return recognized
-          }
-          catch (e: unknown) {
-            logger.error(e as Error, 'OCR Error:')
-
-            return []
-          }
-        })
-      }
-
-      if (ocrBlocks && ocrBlocks.length > 0) {
-        const { processedBlocks } = await runWorkerTask<{ processedBlocks: unknown[] }>('tokenizeOcrBlocks', { blocks: ocrBlocks, language: bookLang })
-        ocrBlocks = processedBlocks
-      }
-
-      const imagePath = `/api/books/${bookId}/page/${pageNum}/image`
+      const ocrVersion = mangaOcrVersion(book, { model: config.ocrModel, refinementModel: config.ocrRefinementModel })
 
       return {
         bookId,
         pageNum,
         totalPages: book.totalPages,
-        type: 'manga',
-        imageUrl: imagePath,
-        imageWidth: pageRow.imageWidth,
-        imageHeight: pageRow.imageHeight,
-        ocrBlocks: ocrBlocks || [],
+        type: 'manga' as const,
+        imageUrl: `/api/books/${bookId}/page/${pageNum}/image`,
+        imageWidth: row.imageWidth,
+        imageHeight: row.imageHeight,
+        ocrVersion: pageOcrVersion(ocrVersion, row.ocrVersion === ocrVersion ? row.ocrRevision : null),
         content: '',
       }
     }
+
+    if (!isSync)
+      await activityService.trackActivity(userId, 'pagesRead', 1)
 
     const cached = await this.bookRepo.getNlpCache(bookId, pageNum)
 
@@ -483,6 +439,120 @@ export class BookService {
     }
   }
 
+  async confirmMangaRead(bookId: number, pageNum: number, userId: number) {
+    const book = await this.bookRepo.getBookForPage(bookId)
+
+    if (!book || book.type !== 'manga' || (book.userId !== userId && !book.isPublic)
+      || !Number.isInteger(pageNum) || pageNum < 1 || pageNum > book.totalPages) {
+      throw new AppError(404, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'Manga page not found')
+    }
+
+    const page = await this.bookRepo.getMangaPageMetadata(bookId, pageNum)
+
+    if (!page?.imageUrl)
+      throw new AppError(404, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'Manga page not found')
+
+    await activityService.trackActivity(userId, 'pagesRead', 1)
+
+    return { success: true }
+  }
+
+  private async refreshMangaVocabulary(
+    bookId: number,
+    total: number,
+    owner: number | null,
+    version: string,
+  ) {
+    if (!owner)
+      return
+
+    try {
+      const pages = await this.bookRepo.getMangaPagesCount(bookId, version)
+
+      if (pages?.count === total) {
+        await singleflight.do(`manga-vocabulary:${bookId}:${total}:${version}`, () =>
+          bookAnalysisService.analyzeVocabulary(bookId, owner))
+      }
+    }
+    catch (error) {
+      logger.warn(error, 'Could not refresh manga vocabulary')
+    }
+  }
+
+  async getMangaOcr(
+    bookId: number,
+    pageNum: number,
+    userId: number,
+    config: LlmConfig,
+    refresh = false,
+  ) {
+    // Authorize each caller before sharing a recognition job.
+    const book = await this.bookRepo.getBookForPage(bookId)
+
+    if (!book || book.type !== 'manga' || (book.userId !== userId && !book.isPublic))
+      throw new AppError(404, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'Manga page not found')
+
+    if (refresh && book.userId !== userId)
+      throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Only the owner can replace OCR data')
+
+    const language = normalizeLanguageCode(book.language)
+    const ocrVersion = mangaOcrVersion(book, { model: config.ocrModel, refinementModel: config.ocrRefinementModel })
+
+    return singleflight.do(`ocr:${bookId}:${pageNum}:${ocrVersion}`, async () => {
+      const row = await this.bookRepo.getMangaPage(bookId, pageNum)
+
+      if (!row)
+        throw new AppError(404, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'Manga page not found')
+
+      try {
+        const cached = !refresh && row.ocrVersion === ocrVersion ? parseJsonField<unknown>(row.ocrData, null) : null
+        let blocks = Array.isArray(cached) ? cached : null
+        let revision = row.ocrRevision
+
+        if (!blocks) {
+          blocks = await recognizeMangaImage(
+            row,
+            userId,
+            language,
+            book.textDirection,
+            config,
+          )
+          const current = await this.bookRepo.getBookForPage(bookId)
+
+          if (!current || mangaOcrVersion(current, getAiConfig().ocr) !== ocrVersion)
+            throw new AppError(409, ERROR_CODES.OCR.PROCESSING_FAILED, 'OCR settings changed during recognition')
+
+          revision = crypto.randomUUID()
+          await this.bookRepo.updateMangaPageOcr(
+            row.id,
+            JSON.stringify(blocks),
+            ocrVersion,
+            revision,
+          )
+          void this.refreshMangaVocabulary(
+            bookId,
+            current.totalPages,
+            current.userId,
+            ocrVersion,
+          )
+        }
+
+        const { processedBlocks } = blocks.length
+          ? await runWorkerTask<{ processedBlocks: unknown[] }>('tokenizeOcrBlocks', { blocks, language })
+          : { processedBlocks: [] }
+
+        return { ocrVersion: pageOcrVersion(ocrVersion, revision), ocrBlocks: processedBlocks }
+      }
+      catch (error) {
+        if (error instanceof AppError)
+          throw error
+
+        logger.error(error, 'Manga OCR failed')
+        throw new AppError(502, ERROR_CODES.OCR.PROCESSING_FAILED, 'Could not recognize page')
+      }
+    })
+  }
+
   async getPageDictionary(
     bookId: number,
     pageNum: number,
@@ -502,7 +572,9 @@ export class BookService {
 
     if (book.type === 'manga') {
       const pageRow = await this.bookRepo.getMangaPageInfo(bookId, pageNum)
-      const ocrBlocks = pageRow?.ocrData ? JSON.parse(pageRow.ocrData) : []
+      const ocrBlocks = pageRow?.ocrData && pageRow.ocrVersion === mangaOcrVersion(book, getAiConfig().ocr)
+        ? JSON.parse(pageRow.ocrData)
+        : []
 
       if (ocrBlocks && ocrBlocks.length > 0) {
         const { uniqueWords: ocrWords } = await runWorkerTask<{ uniqueWords: string[] }>('tokenizeOcrBlocks', { blocks: ocrBlocks, language: bookLang })

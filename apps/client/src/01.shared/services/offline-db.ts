@@ -163,6 +163,7 @@ export interface HighlightCreatePayload {
     bookId: number
     text: string
     color: string
+    mangaAnchor?: string | null
     pageNum: number
     chapter?: string | null
     translation?: string | null

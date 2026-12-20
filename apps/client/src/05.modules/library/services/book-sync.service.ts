@@ -7,6 +7,7 @@ import { useRepos } from '~/00.plugins/di'
 import { i18n } from '~/00.plugins/i18n'
 import { useTracking } from '~/01.shared/composables/use-tracking'
 import { buildBookTtsCacheKey, DEFAULT_TTS_VOICE } from '~/01.shared/constants/tts'
+import { decodeMangaImage } from '~/01.shared/lib/manga-image'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { registerBookCoverUrl } from './book-cover.service'
 import { startBookSyncNotification } from './book-sync-notification.service'
@@ -37,6 +38,9 @@ export function isTokenLimitError(e: unknown): boolean {
 }
 
 export const syncProgress = ref({
+  bookId: 0,
+  missing: [] as number[],
+  unrecognized: [] as number[],
   pagesTotal: 0,
   pagesDone: 0,
   sentencesTotal: 0,
@@ -54,6 +58,7 @@ export const syncProgress = ref({
 
 export const syncOptions = ref({
   cachePages: true,
+  cacheOcr: false,
   analyzeSentences: false,
   analyzeWords: false,
   ttsSentences: false,
@@ -61,6 +66,7 @@ export const syncOptions = ref({
 })
 
 export interface SyncBook {
+  type?: string
   id: number
   language: string
   totalPages: number
@@ -69,6 +75,8 @@ export interface SyncBook {
 }
 
 export interface BookSyncOptions {
+  cacheOcr?: boolean
+  retryPages?: number[]
   cachePages: boolean
   analyzeSentences: boolean
   analyzeWords?: boolean
@@ -77,6 +85,7 @@ export interface BookSyncOptions {
 }
 
 interface AnalysisContext {
+  retryPages?: number[]
   bookId: number
   language: string
   totalPages: number
@@ -210,21 +219,21 @@ async function cachePageAssets(
   const repos = getRepos()
   const cachedImage = await repos.book.getLocalImage(bookId, pageNum)
 
-  if (cachedImage || signal.aborted)
-    return
+  if (cachedImage) {
+    try {
+      URL.revokeObjectURL(await decodeMangaImage(cachedImage, signal))
 
-  try {
-    const blob = await repos.book.fetchImageBlob(page.imageUrl, { signal })
-
-    if (!signal.aborted)
-      await repos.book.saveLocalImage(bookId, pageNum, blob)
+      return
+    }
+    catch {
+      signal.throwIfAborted()
+      await repos.book.discardImage(bookId, pageNum).catch(() => {})
+    }
   }
-  catch (e) {
-    if (signal.aborted)
-      throw e
 
-    console.warn(`Failed to cache image for page ${pageNum}`, e)
-  }
+  const blob = await repos.book.fetchImageBlob(page.imageUrl, { signal })
+  URL.revokeObjectURL(await decodeMangaImage(blob, signal))
+  await repos.book.saveLocalImage(bookId, pageNum, blob)
 }
 
 /**
@@ -461,6 +470,59 @@ async function processPageTts(
 }
 
 /** Обрабатывает одну страницу: кэширование, парсинг, анализ и TTS. */
+async function downloadPage(ctx: AnalysisContext, pageNum: number, cachePages: boolean) {
+  try {
+    const page = await getRepos().book.getPage(
+      ctx.bookId,
+      pageNum,
+      true,
+      { signal: ctx.signal },
+    )
+
+    if (!page)
+      throw new Error('Missing page metadata')
+
+    await cachePageAssets(
+      ctx.bookId,
+      page,
+      pageNum,
+      cachePages,
+      ctx.signal,
+    )
+
+    return page
+  }
+  catch (error) {
+    ctx.signal.throwIfAborted()
+    console.warn(`Failed to cache page ${pageNum}`, error)
+    syncProgress.value.missing.push(pageNum)
+
+    return null
+  }
+}
+
+async function recognizePage(page: PagePayload, ctx: AnalysisContext) {
+  try {
+    const repo = getRepos().book
+    const result = page.ocrVersion && page.ocrBlocks ? page : await repo.getMangaOcr(page, ctx.signal)
+
+    if (result.ocrBlocks?.length)
+      await repo.getPageDict(ctx.bookId, page.pageNum, ctx.signal).catch(() => {})
+
+    return result
+  }
+  catch (error) {
+    ctx.signal.throwIfAborted()
+
+    if (isTokenLimitError(error))
+      throw error
+
+    syncProgress.value.unrecognized.push(page.pageNum)
+
+    return null
+  }
+}
+
 async function processPage(
   book: SyncBook,
   pageNum: number,
@@ -476,38 +538,16 @@ async function processPage(
     total: book.totalPages,
   })
 
-  let page: PagePayload | null
+  let page = await downloadPage(ctx, pageNum, options.cachePages)
 
-  try {
-    page = await getRepos().book.getPage(
-      ctx.bookId,
-      pageNum,
-      true,
-      { signal: ctx.signal },
-    )
-  }
-  catch (e) {
-    if (ctx.signal.aborted)
-      throw e
-
-    console.warn(`Failed to fetch page ${pageNum}`, e)
-    syncProgress.value.pagesDone++
-
+  if (!page)
     return
-  }
 
-  await cachePageAssets(
-    ctx.bookId,
-    page ?? undefined,
-    pageNum,
-    options.cachePages,
-    ctx.signal,
-  )
+  if (page.type === 'manga' && needsOcr(options)) {
+    page = await recognizePage(page, ctx)
 
-  if (!page) {
-    syncProgress.value.pagesDone++
-
-    return
+    if (!page)
+      return
   }
 
   const { sentences, words: rawWords } = extractPageData(page, {
@@ -536,8 +576,14 @@ async function processPage(
   syncProgress.value.pagesDone++
 }
 
+function needsOcr(options: typeof syncOptions.value) {
+  return options.cacheOcr || options.analyzeSentences || options.analyzeWords || options.ttsSentences || options.ttsWords
+}
+
 async function processBookPages(book: SyncBook, options: typeof syncOptions.value, ctx: AnalysisContext): Promise<void> {
-  for (let pageNum = 1; pageNum <= book.totalPages; pageNum++) {
+  const pages = ctx.retryPages ?? Array.from({ length: book.totalPages }, (_, i) => i + 1)
+
+  for (const pageNum of pages) {
     await processPage(
       book,
       pageNum,
@@ -557,20 +603,75 @@ async function executeBookSync(book: SyncBook, options: typeof syncOptions.value
     await fetchAndHydrateServerCache(ctx)
   }
 
-  const needPageContent = options.cachePages || needAnalysis || options.ttsSentences || options.ttsWords
+  const needPageContent = options.cachePages || needsOcr(options)
 
   if (needPageContent) {
     await processBookPages(book, options, ctx)
   }
 
-  if (!ctx.signal.aborted) {
+  ctx.signal.throwIfAborted()
+  const progress = syncProgress.value
+
+  if (book.type === 'manga' && needPageContent) {
+    // Earlier pages can be evicted while the rest of the book is downloading.
+    const audit = await getRepos().book.checkMangaCache(book.id, book.totalPages, { images: options.cachePages, ocr: needsOcr(options) })
+    ctx.signal.throwIfAborted()
+    progress.missing = [...new Set([...progress.missing, ...audit.missing])]
+    progress.unrecognized = [...new Set([...progress.unrecognized, ...audit.unrecognized])].filter(num => !progress.missing.includes(num))
+  }
+
+  finishBookSync(book, ctx)
+}
+
+function finishBookSync(book: SyncBook, ctx: AnalysisContext) {
+  const progress = syncProgress.value
+
+  if (progress.missing.length || progress.unrecognized.length) {
+    progress.pagesDone = Math.max(0, book.totalPages - progress.missing.length - progress.unrecognized.length)
+    progress.pagesTotal = book.totalPages
+    syncState.value = 'error'
+    syncErrorCode.value = 'PARTIAL_SYNC'
+    progress.currentTask = [
+      progress.missing.length ? i18n.global.t('manga.partial', { pages: progress.missing.join(', ') }) : '',
+      progress.unrecognized.length ? i18n.global.t('manga.ocrMissing', { pages: progress.unrecognized.join(', ') }) : '',
+    ].filter(Boolean).join(' · ')
+  }
+  else {
+    if (ctx.retryPages) {
+      progress.pagesDone = book.totalPages
+      progress.pagesTotal = book.totalPages
+    }
+
     syncState.value = 'finished'
     syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.completed')
   }
 }
 
+function handleSyncFailure(e: unknown) {
+  const err = e as Error
+
+  if (err.message === 'Aborted' || err.name === 'AbortError') {
+    syncState.value = 'idle'
+    syncErrorCode.value = null
+  }
+  else {
+    syncState.value = 'error'
+
+    if (isTokenLimitError(err)) {
+      syncErrorCode.value = 'TOKEN_LIMIT_EXCEEDED'
+      syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.tokenLimitExceeded')
+    }
+    else {
+      syncErrorCode.value = (err as Error & { code?: string }).code || 'UNKNOWN_ERROR'
+      syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.error', {
+        message: err.message,
+      })
+    }
+  }
+}
+
 export async function startWholeBookSync(book: SyncBook | null | undefined, options: BookSyncOptions, notificationOptions?: SyncProgressNotificationOptions): Promise<void> {
-  if (!book)
+  if (!book || syncState.value === 'running')
     return
 
   const bookId = book.id
@@ -578,6 +679,7 @@ export async function startWholeBookSync(book: SyncBook | null | undefined, opti
   const { trackEvent } = useTracking()
   syncOptions.value = {
     cachePages: options.cachePages,
+    cacheOcr: book.type === 'manga' && !!options.cacheOcr,
     analyzeSentences: options.analyzeSentences,
     analyzeWords: !!options.analyzeWords,
     ttsSentences: !!options.ttsSentences,
@@ -595,7 +697,10 @@ export async function startWholeBookSync(book: SyncBook | null | undefined, opti
   const concurrencyLimit = settingsStore.useCustomLlm ? 1 : 5
 
   syncProgress.value = {
-    pagesTotal: book.totalPages,
+    bookId,
+    missing: [],
+    unrecognized: [],
+    pagesTotal: options.retryPages?.length ?? book.totalPages,
     pagesDone: 0,
     sentencesTotal: 0,
     sentencesDone: 0,
@@ -614,6 +719,7 @@ export async function startWholeBookSync(book: SyncBook | null | undefined, opti
   startSyncProgressNotification(notificationOptions)
 
   const ctx: AnalysisContext = {
+    retryPages: options.retryPages,
     bookId,
     language: book.language,
     totalPages: book.totalPages,
@@ -627,26 +733,7 @@ export async function startWholeBookSync(book: SyncBook | null | undefined, opti
     await executeBookSync(book, syncOptions.value, ctx)
   }
   catch (e) {
-    const err = e as Error
-
-    if (err.message === 'Aborted' || err.name === 'AbortError') {
-      syncState.value = 'idle'
-      syncErrorCode.value = null
-    }
-    else {
-      syncState.value = 'error'
-
-      if (isTokenLimitError(err)) {
-        syncErrorCode.value = 'TOKEN_LIMIT_EXCEEDED'
-        syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.tokenLimitExceeded')
-      }
-      else {
-        syncErrorCode.value = (err as Error & { code?: string }).code || 'UNKNOWN_ERROR'
-        syncProgress.value.currentTask = i18n.global.t('bookInfo.syncTask.error', {
-          message: err.message,
-        })
-      }
-    }
+    handleSyncFailure(e)
   }
   finally {
     syncAbortController = null

@@ -5,6 +5,7 @@ import { BOOKS_PATH, MAX_REQUEST_BODY_SIZE, MAX_REQUEST_BODY_SIZE_MB } from '../
 import { ERROR_CODES } from '../constants/error-codes'
 import { bookRepository } from '../repositories/book.repository'
 import { AppError } from '../utils/errors'
+import { commitOnce } from '../utils/idempotency'
 import { runWorkerTask } from '../workers/worker-client'
 import { unreadableBook } from './book-parsers/book-parser.utils'
 import { resolveBookUploadFormat } from './book-upload-format'
@@ -50,24 +51,26 @@ export class BookUploadService {
     return { success: true, book }
   }
 
-  async createCustomBook(userId: number, body: { title: string, text: string, targetLang: string, author?: string | null, collection?: string | null, coverBase64?: string, type?: string, language?: string }) {
-    await checkBookLimit(userId)
+  async createCustomBook(userId: number, body: { title: string, text: string, targetLang: string, author?: string | null, collection?: string | null, coverBase64?: string, type?: string, language?: string }, request: Request) {
+    return commitOnce({ userId, request, method: 'POST', path: '/api/books/custom' }, async (tx) => {
+      await checkBookLimit(userId)
 
-    const safeName = `${crypto.randomUUID()}_custom_manga`
-    const filePath = path.join(BOOKS_PATH, safeName)
+      const safeName = `${crypto.randomUUID()}_custom_manga`
+      const filePath = path.join(BOOKS_PATH, safeName)
 
-    const insertedBook = await bookRepository.createCustomBookWithProgress({
-      userId,
-      type: body.type,
-      title: body.title,
-      author: body.author || null,
-      filePath,
-      language: body.language ? normalizeLanguageCode(body.language) : 'en',
-      totalPages: 0,
-      toc: '[]',
-    }, userId)
+      const insertedBook = await bookRepository.createCustomBookWithProgress({
+        userId,
+        type: body.type,
+        title: body.title,
+        author: body.author || null,
+        filePath,
+        language: body.language ? normalizeLanguageCode(body.language) : 'en',
+        totalPages: 0,
+        toc: '[]',
+      }, userId, tx)
 
-    return { success: true, book: insertedBook }
+      return { success: true, book: insertedBook }
+    })
   }
 
   async appendMangaChapter(
@@ -75,6 +78,7 @@ export class BookUploadService {
     userId: number,
     chapterTitle: string,
     files: File[],
+    request: Request,
   ) {
     if (!files.length)
       throw new AppError(400, ERROR_CODES.BOOK.FILE_REQUIRED, 'Files are required')
@@ -88,7 +92,12 @@ export class BookUploadService {
       throw new AppError(400, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'The book is not a manga')
 
     const { appendMangaChapter } = await import('./book-parsers/manga.service')
-    await appendMangaChapter(book, chapterTitle, files)
+    await appendMangaChapter(
+      book,
+      chapterTitle,
+      files,
+      { userId, request, method: 'POST', path: `/api/books/${id}/manga-chapter` },
+    )
 
     const updatedBook = await bookRepository.findFirstBook(id)
 

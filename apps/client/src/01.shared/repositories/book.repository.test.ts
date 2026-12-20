@@ -248,6 +248,14 @@ describe('book repository', () => {
     warnSpy.mockRestore()
   })
 
+  it('keeps the image but suppresses unversioned OCR on offline reads', async () => {
+    setOnline(false)
+    const page = { ...pagePayload, type: 'manga', imageUrl: '/api/books/10/page/1/image' }
+    offlineMocks.getPage.mockResolvedValueOnce({ ...page, ocrBlocks: [{ id: 1, text: 'Old' }] })
+    const repo = new DefaultBookRepository()
+    expect(await repo.getPage(10, 1)).toEqual(page)
+  })
+
   it('loads page dictionary online, falls back offline, and returns empty dict when offline and uncached', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const controller = new AbortController()

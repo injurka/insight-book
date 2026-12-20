@@ -19,6 +19,7 @@ export class HighlightService {
     note?: string | null
     color?: string | null
     chapter?: string | null
+    mangaAnchor?: string | null
     pageNum: number
     analysisData?: LlmAnalysis | null
   }, database?: DatabaseExecutor) {
@@ -37,6 +38,7 @@ export class HighlightService {
       color: body.color ?? undefined,
       chapter: body.chapter,
       pageNum: body.pageNum,
+      mangaAnchor: body.mangaAnchor,
       analysisData: body.analysisData,
     }, database)
   }

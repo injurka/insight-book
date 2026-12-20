@@ -4,6 +4,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { i18n } from '~/00.plugins/i18n'
 import { useTracking } from '~/01.shared/composables/use-tracking'
+import { decodeMangaImage } from '~/01.shared/lib/manga-image'
 import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
 import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
 import { registerReaderAnalysisContext } from '~/01.shared/store/analysis/analysis-context'
@@ -32,6 +33,9 @@ export const useReaderStore = defineStore('reader', () => {
   })
 
   const isPageLoading = ref(false)
+  const failedMangaPage = ref<number | null>(null)
+  const mangaOcrState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  let session = 0
   const isParallelView = computed(() => useGlobalSettingsStore().parallelViewMode === 'split')
   const tocOpen = ref(false)
 
@@ -39,6 +43,7 @@ export const useReaderStore = defineStore('reader', () => {
   const pendingAutoTranslatePageNum = ref<number | null>(null)
 
   const unregisterSessionCleanup = registerSessionCleanup(() => {
+    closeReader()
     resetProgress()
     currentPage.value = null
     currentPageDictionary.value = {}
@@ -50,6 +55,9 @@ export const useReaderStore = defineStore('reader', () => {
   onScopeDispose(unregisterSessionCleanup)
 
   const displayPageNum = computed(() => {
+    if (currentPage.value?.type === 'manga')
+      return currentPage.value.pageNum
+
     if (targetPageNum.value !== null)
       return targetPageNum.value
 
@@ -91,10 +99,7 @@ export const useReaderStore = defineStore('reader', () => {
 
   watch(() => libraryStore.currentBookInfo, (newBook) => {
     if (!newBook) {
-      pageRequestController?.abort()
-      pageRequestController = null
-      pageDictionaryController?.abort()
-      pageDictionaryController = null
+      closeReader()
       currentPage.value = null
       currentPageDictionary.value = {}
       targetPageNum.value = null
@@ -108,12 +113,31 @@ export const useReaderStore = defineStore('reader', () => {
   watch(() => useGlobalSettingsStore().parallelViewMode, (mode) => {
     trackEvent('parallel_view_toggled', { mode })
 
-    if (mode !== 'none' && currentBook.value && currentPage.value)
-      void useAnalysisStore().hydratePageLocalTranslations(currentBook.value, currentPage.value)
+    if (mode !== 'none' && currentBook.value && currentPage.value) {
+      const analysis = useAnalysisStore()
+      void analysis.hydratePageLocalTranslations(currentBook.value, currentPage.value)
+
+      if (currentPage.value.type === 'manga' && mangaOcrState.value === 'ready' && !analysis.isAutoPageAnalysisActive)
+        triggerAutoAnalysis(useGlobalSettingsStore(), analysis)
+    }
   })
+
+  function updateMangaAnalysis(analysisStore: ReturnType<typeof useAnalysisStore>) {
+    if (analysisStore.isAutoPageAnalysisActive)
+      analysisStore.cancelPageAnalysis()
+
+    if (mangaOcrState.value === 'ready')
+      triggerAutoAnalysis(useGlobalSettingsStore(), analysisStore)
+  }
 
   watch(() => useGlobalSettingsStore().autoAnalyzePage, (isActive) => {
     const analysisStore = useAnalysisStore()
+
+    if (currentPage.value?.type === 'manga') {
+      updateMangaAnalysis(analysisStore)
+
+      return
+    }
 
     if (isActive) {
       if (currentPage.value && !analysisStore.isManualPageAnalysisActive && !analysisStore.isAutoPageAnalysisActive) {
@@ -234,6 +258,16 @@ export const useReaderStore = defineStore('reader', () => {
       && !useNetworkStore().effectiveOffline
   }
 
+  function analyzePage(settingsStore: ReturnType<typeof useGlobalSettingsStore>, analysisStore: ReturnType<typeof useAnalysisStore>, parallel: boolean) {
+    const auto = settingsStore.autoAnalyzePage
+    void analysisStore.analyzeWholePage({
+      sentences: parallel || (auto && settingsStore.autoAnalyzeSentences),
+      words: auto && settingsStore.autoAnalyzeWords,
+      ttsSentences: auto && settingsStore.autoAnalyzeTtsSentences,
+      ttsWords: auto && settingsStore.autoAnalyzeTtsWords,
+    }, true)
+  }
+
   function triggerAutoAnalysis(settingsStore: ReturnType<typeof useGlobalSettingsStore>, analysisStore: ReturnType<typeof useAnalysisStore>) {
     if (autoAnalysisTimer) {
       clearTimeout(autoAnalysisTimer)
@@ -242,12 +276,17 @@ export const useReaderStore = defineStore('reader', () => {
 
     pendingAutoTranslatePageNum.value = null
 
-    if (!settingsStore.autoAnalyzePage || analysisStore.isManualPageAnalysisActive)
+    const parallelManga = () => currentPage.value?.type === 'manga'
+      && currentBook.value?.language !== settingsStore.appLanguage
+      && settingsStore.parallelViewMode !== 'none'
+
+    if ((!settingsStore.autoAnalyzePage && !parallelManga()) || analysisStore.isManualPageAnalysisActive)
       return
 
     const scheduledBook = currentBook.value
     const scheduledBookId = scheduledBook?.id
     const scheduledPageNum = currentPage.value?.pageNum
+    const isStale = () => currentBook.value?.id !== scheduledBookId || currentPage.value?.pageNum !== scheduledPageNum
 
     if (shouldMarkPendingAutoTranslate(settingsStore, scheduledBook, scheduledPageNum))
       pendingAutoTranslatePageNum.value = scheduledPageNum
@@ -257,21 +296,16 @@ export const useReaderStore = defineStore('reader', () => {
       pendingAutoTranslatePageNum.value = null
 
       if (
-        !settingsStore.autoAnalyzePage
+        (!settingsStore.autoAnalyzePage && !parallelManga())
         || analysisStore.isManualPageAnalysisActive
-        || currentBook.value?.id !== scheduledBookId
-        || currentPage.value?.pageNum !== scheduledPageNum
+        || (currentPage.value?.type === 'manga' && useNetworkStore().effectiveOffline)
+        || isStale()
       ) {
         return
       }
 
-      analysisStore.analyzeWholePage({
-        sentences: settingsStore.autoAnalyzeSentences,
-        words: settingsStore.autoAnalyzeWords,
-        ttsSentences: settingsStore.autoAnalyzeTtsSentences,
-        ttsWords: settingsStore.autoAnalyzeTtsWords,
-      }, true)
-    }, 1000)
+      analyzePage(settingsStore, analysisStore, parallelManga())
+    }, parallelManga() ? 0 : 1000)
   }
 
   let activeMangaBlobUrl: string | null = null
@@ -283,36 +317,132 @@ export const useReaderStore = defineStore('reader', () => {
     }
   }
 
-  async function resolveMangaImage(page: PagePayload, signal?: AbortSignal) {
-    if (page.type !== 'manga' || !page.imageUrl)
-      return
+  async function resolveMangaImage(page: PagePayload, signal: AbortSignal) {
+    if (!page.imageUrl)
+      throw new Error('Missing manga image')
 
-    const cachedBlob = await repos.book.getLocalImage(Number(page.bookId), Number(page.pageNum))
+    const { bookId, pageNum } = page
+    const cached = await repos.book.getLocalImage(bookId, pageNum).catch(() => null)
 
-    if (cachedBlob) {
-      revokeActiveMangaBlobUrl()
-      activeMangaBlobUrl = URL.createObjectURL(cachedBlob)
-      page.localImageUrl = activeMangaBlobUrl
-
-      return
-    }
-
-    if (page.imageUrl.startsWith('/api/books/')) {
+    if (cached) {
       try {
-        const blob = await repos.book.fetchImageBlob(page.imageUrl, { signal })
-
-        if (signal?.aborted)
-          return
-
-        revokeActiveMangaBlobUrl()
-        activeMangaBlobUrl = URL.createObjectURL(blob)
-        page.localImageUrl = activeMangaBlobUrl
+        return await decodeMangaImage(cached, signal)
       }
-      catch (err) {
-        if (!signal?.aborted)
-          console.warn('[Reader] Failed to load protected manga image:', err)
+      catch {
+        signal.throwIfAborted()
+        await repos.book.discardImage(bookId, pageNum).catch(() => {})
       }
     }
+
+    signal.throwIfAborted()
+
+    if (useNetworkStore().effectiveOffline)
+      throw new Error('Image is not available offline')
+
+    const blob = await repos.book.fetchImageBlob(page.imageUrl, { signal })
+    const url = await decodeMangaImage(blob, signal)
+    void repos.book.saveLocalImage(bookId, pageNum, blob).catch(() => {})
+
+    return url
+  }
+
+  function closeReader() {
+    session++
+    loadPageSeq++
+    pageRequestController?.abort()
+    pageRequestController = null
+    pageDictionaryController?.abort()
+    pageDictionaryController = null
+
+    if (autoAnalysisTimer)
+      clearTimeout(autoAnalysisTimer)
+
+    isPageLoading.value = false
+    failedMangaPage.value = null
+    mangaOcrState.value = 'idle'
+    tocOpen.value = false
+
+    if (currentPage.value?.type === 'manga') {
+      currentPage.value = null
+      resetAnalysisState(useAnalysisStore())
+    }
+
+    revokeActiveMangaBlobUrl()
+  }
+
+  function loadDictionary(bookId: number, pageNum: number, signal: AbortSignal) {
+    void repos.book.getPageDict(bookId, pageNum, signal)
+      .then((dict) => {
+        if (!signal.aborted)
+          Object.assign(currentPageDictionary.value, dict)
+      })
+      .catch(() => {})
+  }
+
+  function loadMangaOcr(refresh = false) {
+    if (!isPageLoading.value)
+      return startMangaOcr(refresh)
+  }
+
+  function startMangaOcr(refresh = false) {
+    const page = currentPage.value
+    const book = currentBook.value
+    const signal = pageRequestController?.signal
+
+    if (!book || page?.type !== 'manga' || page.bookId !== book.id || !signal || signal.aborted || mangaOcrState.value === 'loading')
+      return
+
+    return recognizePage(
+      book,
+      page,
+      signal,
+      refresh,
+    )
+  }
+
+  async function recognizePage(
+    book: Book,
+    page: PagePayload,
+    signal: AbortSignal,
+    refresh: boolean,
+  ) {
+    mangaOcrState.value = 'loading'
+
+    try {
+      const result = !refresh && page.ocrVersion && page.ocrBlocks ? page : await repos.book.getMangaOcr(page, signal, refresh)
+
+      if (signal.aborted || currentPage.value !== page)
+        return
+
+      if (refresh)
+        currentPageDictionary.value = {}
+
+      currentPage.value = { ...result, localImageUrl: page.localImageUrl }
+      mangaOcrState.value = 'ready'
+      void prepareMangaAnalysis(book, result, signal).catch(console.warn)
+    }
+    catch {
+      if (!signal.aborted)
+        mangaOcrState.value = 'error'
+    }
+  }
+
+  async function prepareMangaAnalysis(book: Book, page: PagePayload, signal: AbortSignal) {
+    if (!page.ocrBlocks?.length)
+      return
+
+    loadDictionary(page.bookId, page.pageNum, signal)
+    const analysis = useAnalysisStore()
+    const settings = useGlobalSettingsStore()
+
+    if (settings.parallelViewMode !== 'none')
+      await analysis.hydratePageLocalTranslations(book, page, signal)
+
+    if (signal.aborted || useNetworkStore().effectiveOffline)
+      return
+
+    void analysis.prewarmPageAnalysis(book, page)
+    triggerAutoAnalysis(settings, analysis)
   }
 
   function resetAnalysisState(analysisStore: ReturnType<typeof useAnalysisStore>) {
@@ -325,6 +455,10 @@ export const useReaderStore = defineStore('reader', () => {
     analysisStore.cancelPageAnalysis()
     analysisStore.closePopover()
     analysisStore.closeSelectionTooltip()
+
+    if (analysisStore.grammarPopover)
+      analysisStore.closeGrammarPopover()
+
     analysisStore.sidebarOpen = false
   }
 
@@ -339,12 +473,8 @@ export const useReaderStore = defineStore('reader', () => {
     const dictionaryController = new AbortController()
     pageDictionaryController = dictionaryController
 
-    const dictionaryPromise = repos.book.getPageDict(bookId, pageNum, dictionaryController.signal)
-      .then((newDict) => {
-        if (!dictionaryController.signal.aborted)
-          Object.assign(currentPageDictionary.value, newDict)
-      })
-      .catch(() => { })
+    if (currentBook.value?.type !== 'manga')
+      loadDictionary(bookId, pageNum, dictionaryController.signal)
 
     const newPage = await repos.book.getPage(
       bookId,
@@ -357,12 +487,13 @@ export const useReaderStore = defineStore('reader', () => {
       throw new Error('Page not found')
 
     const page = { ...newPage }
-    await resolveMangaImage(page)
+    pageController.signal.throwIfAborted()
 
-    // A slow dictionary request must not keep the page spinner open. It is
-    // cancelled when another page starts loading and may fill the dictionary
-    // after the page content is already visible.
-    void dictionaryPromise
+    if (page.type === 'manga') {
+      page.localImageUrl = await resolveMangaImage(page, pageController.signal)
+
+      return page
+    }
 
     if (currentBook.value) {
       if (useGlobalSettingsStore().parallelViewMode !== 'none')
@@ -380,14 +511,27 @@ export const useReaderStore = defineStore('reader', () => {
 
     const page = await fetchPage(bookId, pageNum)
 
-    if (seq !== loadPageSeq)
-      return
+    if (seq !== loadPageSeq || currentBook.value?.id !== bookId) {
+      if (page.localImageUrl)
+        URL.revokeObjectURL(page.localImageUrl)
 
+      return
+    }
+
+    revokeActiveMangaBlobUrl()
+    activeMangaBlobUrl = page.localImageUrl ?? null
     currentPage.value = page
     updateReadingProgress(bookId, pageNum)
 
-    trackEvent('page_loaded', { bookId, pageNum, type: page?.type })
-    triggerAutoAnalysis(settingsStore, analysisStore)
+    trackEvent('page_loaded', { bookId, pageNum, type: page.type })
+
+    if (page.type === 'manga') {
+      void repos.book.confirmMangaRead(bookId, pageNum).catch(() => {})
+      void startMangaOcr()
+    }
+    else {
+      triggerAutoAnalysis(settingsStore, analysisStore)
+    }
   }
 
   function isAbortError(error: unknown): boolean {
@@ -403,14 +547,29 @@ export const useReaderStore = defineStore('reader', () => {
     toastStore.error(i18n.global.t('dictionary.pageOfflineError'))
   }
 
+  function handlePageFailure(pageNum: number, prevPageNum: number) {
+    if (currentBook.value?.type === 'manga') {
+      failedMangaPage.value = pageNum
+      targetPageNum.value = currentPage.value?.pageNum ?? currentBook.value.currentPage ?? 1
+
+      if (currentPage.value)
+        void startMangaOcr()
+    }
+    else {
+      revertFailedPageLoad(prevPageNum)
+    }
+  }
+
   async function loadPage(bookId: number, pageNum: number) {
     const analysisStore = useAnalysisStore()
 
     const seq = ++loadPageSeq
-    const prevPageNum = currentPage.value?.pageNum ?? targetPageNum.value ?? 1
+    const prevPageNum = targetPageNum.value ?? 1
     const prevDictionary = currentPageDictionary.value
 
     targetPageNum.value = pageNum
+    failedMangaPage.value = null
+    mangaOcrState.value = 'idle'
 
     resetAnalysisState(analysisStore)
 
@@ -429,7 +588,8 @@ export const useReaderStore = defineStore('reader', () => {
 
       if (seq === loadPageSeq) {
         currentPageDictionary.value = prevDictionary
-        revertFailedPageLoad(prevPageNum)
+
+        handlePageFailure(pageNum, prevPageNum)
       }
 
       throw e
@@ -441,6 +601,8 @@ export const useReaderStore = defineStore('reader', () => {
   }
 
   onScopeDispose(() => {
+    closeReader()
+
     if (autoAnalysisTimer)
       clearTimeout(autoAnalysisTimer)
 
@@ -491,6 +653,7 @@ export const useReaderStore = defineStore('reader', () => {
   }
 
   async function openBookById(id: number, startPage?: number) {
+    const opening = ++session
     const analysisStore = useAnalysisStore()
     const highlightsStore = useHighlightsStore()
 
@@ -500,7 +663,13 @@ export const useReaderStore = defineStore('reader', () => {
       if (libraryStore.books.length === 0)
         await libraryStore.fetchBooks()
 
+      if (opening !== session)
+        return
+
       const book = await resolveReaderBook(id)
+
+      if (opening !== session)
+        return
 
       if (!book)
         throw new Error(i18n.global.t('dictionary.bookNotFoundError'))
@@ -521,11 +690,16 @@ export const useReaderStore = defineStore('reader', () => {
       await loadPage(book.id, pageToLoad)
     }
     finally {
-      isPageLoading.value = false
+      if (opening === session)
+        isPageLoading.value = false
     }
   }
 
   return {
+    closeReader,
+    failedMangaPage,
+    mangaOcrState,
+    loadMangaOcr,
     currentBook,
     currentPage,
     currentPageDictionary,

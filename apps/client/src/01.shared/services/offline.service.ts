@@ -364,6 +364,44 @@ export const offlineService = {
     return row.payload
   },
 
+  async invalidateMangaOcr(bookId: number) {
+    const scope = getCacheScope()
+
+    if (!scope)
+      return
+
+    await offlineDb.transaction(
+      'rw',
+      offlineDb.bookPages,
+      offlineDb.bookPageDicts,
+      async () => {
+        await offlineDb.bookPages.where({ scope, bookId }).modify((row) => {
+          delete row.payload.ocrBlocks
+          delete row.payload.ocrVersion
+          row.sizeBytes = estimateValueBytes(row.payload)
+        })
+        await offlineDb.bookPageDicts.where({ scope, bookId }).delete()
+      },
+    )
+  },
+
+  async discardImage(bookId: number, pageNum: number) {
+    const scope = getCacheScope()
+
+    if (!scope)
+      return
+
+    const key = String(pageNum)
+    await offlineDb.mediaBlobs.delete([scope, 'image', bookId, key])
+    const cache = await getMediaCache()
+    await cache?.delete(buildMediaCachePath(
+      scope,
+      'image',
+      bookId,
+      key,
+    ))
+  },
+
   async saveImage(bookId: number, pageNum: number, blob: Blob) {
     const scope = getCacheScope()
 

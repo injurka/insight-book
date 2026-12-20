@@ -1,16 +1,19 @@
 import type { TocItem } from '../../types'
+import type { IdempotencyContext } from '../../utils/idempotency'
 import { unlink } from 'node:fs/promises'
 import path from 'node:path'
 import AdmZip from 'adm-zip'
 import * as cheerio from 'cheerio'
 import { eq } from 'drizzle-orm'
 import { createExtractorFromData } from 'node-unrar-js'
+import sharp from 'sharp'
 import { normalizeLanguageCode } from '~/utils/helpers'
 import { ERROR_CODES } from '../../constants/error-codes'
 import { db } from '../../db'
 import { bookSearchFields } from '../../db/book-search'
 import * as schema from '../../db/schema'
 import { AppError } from '../../utils/errors'
+import { commitOnce } from '../../utils/idempotency'
 import { logger } from '../../utils/logger'
 import { storageService } from '../storage.service'
 import { parseBookContent, unreadableBook } from './book-parser.utils'
@@ -171,7 +174,8 @@ export async function processCbz(filePath: string, filename: string, userId: num
 
     const coverEntry = imageEntries[0]
     const coverBuffer = coverEntry.getData()
-    const coverExt = path.extname(coverEntry.name).toLowerCase() || '.jpg'
+    const coverMetadata = await readImageMetadata(coverBuffer)
+    const coverExt = `.${coverMetadata.format}`
     coverKey = `covers/${crypto.randomUUID()}${coverExt}`
     await storageService.uploadFile(coverKey, coverBuffer, imageMime(coverExt))
     const coverUrl = `/api/uploads/${coverKey}`
@@ -185,9 +189,9 @@ export async function processCbz(filePath: string, filename: string, userId: num
     for (let idx = 0; idx < imageEntries.length; idx++) {
       const entry = imageEntries[idx]
       const pageNum = idx + 1
-      const ext = path.extname(entry.name).toLowerCase()
-      const buffer = entry.getData()
-      const dimensions = await readImageMetadata(buffer)
+      const buffer = idx === 0 ? coverBuffer : entry.getData()
+      const dimensions = idx === 0 ? coverMetadata : await readImageMetadata(buffer)
+      const ext = `.${dimensions.format}`
       const key = `${storageFolder}/page_${pageNum}${ext}`
       const imageUrl = await storageService.uploadFile(key, buffer, imageMime(ext))
 
@@ -251,9 +255,13 @@ function imageMime(extension: string): string {
 }
 
 async function readImageMetadata(bytes: Uint8Array) {
-  const { width, height, format } = await parseBookContent(() => new Bun.Image(bytes).metadata())
+  // Use the same decoder and EXIF orientation as OCR. Bun.Image needs
+  // a platform codec for AVIF even on machines where sharp supports it.
+  const metadata = await parseBookContent(() => sharp(bytes).metadata())
+  const { width, height } = metadata.autoOrient
+  const format = metadata.format === 'heif' && metadata.compression === 'av1' ? 'avif' : metadata.format
 
-  if (!width || !height)
+  if (!width || !height || !['jpeg', 'png', 'webp', 'avif'].includes(format))
     throw unreadableBook('The archive contains an unreadable image')
 
   return { width, height, format }
@@ -266,7 +274,12 @@ async function cleanupMangaAssets(folder: string, coverKey?: string) {
     await storageService.deleteFile(coverKey).catch(() => {})
 }
 
-export async function appendMangaChapter(book: { id: number, filePath: string }, chapterTitle: string, files: File[]) {
+export async function appendMangaChapter(
+  book: { id: number, filePath: string },
+  chapterTitle: string,
+  files: File[],
+  context: IdempotencyContext,
+) {
   const folder = `books/${path.basename(book.filePath)}/${crypto.randomUUID()}`
   let coverKey: string | undefined
 
@@ -298,7 +311,7 @@ export async function appendMangaChapter(book: { id: number, filePath: string },
       preUploadedCoverUrl = `/api/uploads/${coverKey}`
     }
 
-    await db.transaction(async (tx) => {
+    const committed = await commitOnce(context, async (tx) => {
       const currentBook = await tx.query.books.findFirst({ where: eq(schema.books.id, book.id) })
 
       if (!currentBook)
@@ -338,7 +351,15 @@ export async function appendMangaChapter(book: { id: number, filePath: string },
         coverUrl,
         updatedAt: new Date().toISOString(),
       }).where(eq(schema.books.id, book.id))
+
+      return { folder, coverUrl }
     })
+
+    // A replay or a concurrent writer may already have supplied these assets.
+    if (committed.folder !== folder)
+      await cleanupMangaAssets(folder, coverKey)
+    else if (coverKey && committed.coverUrl !== preUploadedCoverUrl)
+      await storageService.deleteFile(coverKey).catch(() => {})
   }
   catch (error) {
     await cleanupMangaAssets(folder, coverKey)

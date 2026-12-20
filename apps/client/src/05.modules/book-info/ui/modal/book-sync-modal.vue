@@ -37,6 +37,7 @@ const { createNotificationOptions } = useBookSyncNotification()
 
 const options = ref({
   cachePages: true,
+  cacheOcr: false,
   analyzeSentences: false,
   analyzeWords: false,
   ttsSentences: false,
@@ -72,6 +73,7 @@ const canStart = computed(() => {
 
   return (
     opts.cachePages
+    || (currentBook.value?.type === 'manga' && opts.cacheOcr)
     || opts.ttsSentences
     || opts.ttsWords
     || (!isAccountTokenLimitExceeded.value && (opts.analyzeSentences || opts.analyzeWords))
@@ -117,9 +119,13 @@ const syncStateClass = computed(() => {
 
 watch(visible, (val) => {
   if (val && syncState.value !== 'running') {
-    if (syncState.value !== 'error') {
-      syncState.value = 'idle'
+    if (syncState.value === 'error' && syncProgress.value.bookId === props.bookId) {
       options.value = { ...syncOptions.value }
+    }
+    else {
+      syncErrorCode.value = null
+      syncState.value = 'idle'
+      options.value = { ...syncOptions.value, cacheOcr: false }
     }
 
     if (isAccountTokenLimitExceeded.value) {
@@ -152,13 +158,14 @@ function resetToSetup() {
   syncErrorCode.value = null
   options.value.analyzeSentences = false
   options.value.analyzeWords = false
+  options.value.cacheOcr = false
   options.value.cachePages = true
 }
 function goToLimits() {
   visible.value = false
   router.push('/limits')
 }
-async function start() {
+async function start(retry = false) {
   if (networkStore.effectiveOffline) {
     toast.warn(t('network.needOnline'))
 
@@ -170,7 +177,8 @@ async function start() {
   if (isNativeSyncProgressNotificationSupported && !notificationPermissionGranted)
     toast.warn(t('bookInfo.syncNotificationPermissionDenied'))
 
-  libraryStore.startWholeBookSync(props.bookId, options.value, notificationPermissionGranted
+  const retryPages = retry ? [...syncProgress.value.missing, ...syncProgress.value.unrecognized] : undefined
+  libraryStore.startWholeBookSync(props.bookId, { ...options.value, retryPages }, notificationPermissionGranted
     ? createNotificationOptions(currentBook.value?.title, options.value)
     : undefined)
 }
@@ -228,6 +236,16 @@ useAppWakeLock(isRunning)
             </div>
           </div>
           <KitCheckbox :model-value="options.cachePages" style="pointer-events: none;" />
+        </div>
+
+        <div
+          v-if="currentBook?.type === 'manga'"
+          class="sync-option"
+          :class="{ 'is-active': options.cacheOcr }"
+          @click="options.cacheOcr = !options.cacheOcr"
+        >
+          <span class="option-title">{{ t('manga.cacheOcr') }}</span>
+          <KitCheckbox :model-value="options.cacheOcr" style="pointer-events: none;" />
         </div>
 
         <!-- Группа анализа текста -->
@@ -444,7 +462,7 @@ useAppWakeLock(isRunning)
         <KitBtn
           color="primary"
           :disabled="!canStart"
-          @click="start"
+          @click="start()"
         >
           {{ t('dictionary.start') }}
         </KitBtn>
@@ -461,6 +479,12 @@ useAppWakeLock(isRunning)
       </template>
 
       <template v-else>
+        <KitBtn v-if="hasError && !hasTokenLimitError" variant="text" @click="resetToSetup">
+          {{ t('bookInfo.changeSyncOptions') }}
+        </KitBtn>
+        <KitBtn v-if="syncErrorCode === 'PARTIAL_SYNC'" variant="tonal" @click="start(true)">
+          {{ t('manga.retryMissing') }}
+        </KitBtn>
         <KitBtn color="primary" @click="close">
           {{ t('dictWord.close') }}
         </KitBtn>

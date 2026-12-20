@@ -1,4 +1,5 @@
 import type { Book } from '../types/models'
+import type { BookPageRecord, MediaBlobRecord } from './offline-db'
 import { offlineDb } from './offline-db'
 import { buildMediaCachePath, deleteMediaCachePath, getMediaCache, isCacheLostError, safeCacheMatch } from './offline-media'
 
@@ -191,7 +192,18 @@ function recordUnindexedMediaPath(pathname: string, size: number, bookStats: Rec
     stat.imagesCount++
 }
 
-async function collectUnindexedMediaBytes(scope: string, indexedPaths: Set<string>, bookStats: Record<number, BookCacheStat>): Promise<number> {
+async function listMediaRequests() {
+  const cache = await getMediaCache()
+
+  return await cache?.keys().catch(() => []) ?? []
+}
+
+async function collectUnindexedMediaBytes(
+  scope: string,
+  indexedPaths: Set<string>,
+  bookStats: Record<number, BookCacheStat>,
+  requests: readonly Request[],
+): Promise<number> {
   const cache = await getMediaCache()
 
   if (!cache)
@@ -202,7 +214,7 @@ async function collectUnindexedMediaBytes(scope: string, indexedPaths: Set<strin
   try {
     const prefix = `/offline/${scope}/`
 
-    for (const req of await cache.keys()) {
+    for (const req of requests) {
       const pathname = decodeURIComponent(new URL(req.url).pathname)
 
       if (!pathname.startsWith(prefix) || indexedPaths.has(pathname))
@@ -235,7 +247,79 @@ function sumBookSizedRows(rows: Array<{ bookId: number, sizeBytes: number }>, bo
   return total
 }
 
-function sumPageAndDictRows(pages: Array<{ bookId: number, pageNum: number, sizeBytes: number }>, pageDicts: Array<{ bookId: number, sizeBytes: number }>, bookStats: Record<number, BookCacheStat>): number {
+function availableImages(scope: string, mediaRows: MediaBlobRecord[], requests: readonly Request[]) {
+  const keys = new Set<string>()
+  const paths = new Set(requests.map(request => decodeURIComponent(new URL(request.url).pathname)))
+
+  for (const row of mediaRows) {
+    if (row.kind !== 'image' || row.sizeBytes <= 0)
+      continue
+
+    const exists = row.storedInCacheApi
+      ? paths.has(buildMediaCachePath(
+          scope,
+          'image',
+          row.bookId,
+          row.key,
+        ))
+      : Boolean(row.data?.byteLength)
+
+    if (exists)
+      keys.add(`${row.bookId}:${row.key}`)
+  }
+
+  return keys
+}
+
+export interface MangaCacheRequirements {
+  images: boolean
+  ocr: boolean
+}
+
+async function cachedImageKeys(scope: string, bookId: number) {
+  const [images, requests] = await Promise.all([
+    offlineDb.mediaBlobs.where({ scope, bookId, kind: 'image' }).toArray(),
+    listMediaRequests(),
+  ])
+
+  return availableImages(scope, images, requests)
+}
+
+export async function missingMangaPages(
+  scope: string,
+  bookId: number,
+  total: number,
+  requirements: MangaCacheRequirements,
+) {
+  const [pages, ready] = await Promise.all([
+    offlineDb.bookPages.where({ scope, bookId }).toArray(),
+    requirements.images ? cachedImageKeys(scope, bookId) : null,
+  ])
+  const metadata = new Map(pages.map(({ pageNum, payload }) => [pageNum, {
+    image: Boolean(payload.imageUrl),
+    recognized: Boolean(payload.ocrVersion && payload.ocrBlocks),
+  }]))
+  const missing: number[] = []
+  const unrecognized: number[] = []
+
+  for (let num = 1; num <= total; num++) {
+    const page = metadata.get(num)
+
+    if (ready && (!page?.image || !ready.has(`${bookId}:${num}`)))
+      missing.push(num)
+    else if (requirements.ocr && !page?.recognized)
+      unrecognized.push(num)
+  }
+
+  return { missing, unrecognized }
+}
+
+function sumPageAndDictRows(
+  images: Set<string>,
+  pages: BookPageRecord[],
+  pageDicts: Array<{ bookId: number, sizeBytes: number }>,
+  bookStats: Record<number, BookCacheStat>,
+): number {
   let total = 0
 
   for (const row of pages) {
@@ -244,6 +328,9 @@ function sumPageAndDictRows(pages: Array<{ bookId: number, pageNum: number, size
 
     if (stat) {
       stat.sizeBytes += row.sizeBytes
+
+      if (row.payload.type === 'manga' && (!row.payload.imageUrl || !images.has(`${row.bookId}:${row.pageNum}`)))
+        continue
 
       if (!stat.cachedPages.includes(row.pageNum))
         stat.cachedPages.push(row.pageNum)
@@ -292,7 +379,7 @@ function sumIndexedMediaRows(mediaRows: Array<{ scope: string, kind: 'image' | '
 
 /**
  * Computes per-book and global cache statistics via indexed Dexie queries
- * (zero full key scans, accurate page-dict separation, accurate dictionary word count).
+ * and one Cache Storage key scan to detect evicted images.
  */
 export async function collectScopeCacheStats(scope: string): Promise<CacheStatsSummary> {
   const [
@@ -323,6 +410,9 @@ export async function collectScopeCacheStats(scope: string): Promise<CacheStatsS
     offlineDb.mediaBlobs.where('scope').equals(scope).toArray(),
   ])
 
+  const requests = await listMediaRequests()
+  const images = availableImages(scope, mediaRows, requests)
+  const storedMedia = mediaRows.filter(row => row.kind !== 'image' || images.has(`${row.bookId}:${row.key}`))
   const bookStats = initBookStatsMap(booksListRow?.books || [])
   const indexedMediaPaths = new Set<string>()
   const extraRowsBytes = [...analyses, ...dictSnapshots, ...dictWords, ...dictPages].reduce((sum, row) => sum + row.sizeBytes, 0)
@@ -330,10 +420,20 @@ export async function collectScopeCacheStats(scope: string): Promise<CacheStatsS
   const totalSize = (booksListRow?.sizeBytes || 0)
     + (decksRow?.sizeBytes || 0)
     + sumBookSizedRows([...books, ...tocs, ...highlights], bookStats)
-    + sumPageAndDictRows(pages, pageDicts, bookStats)
+    + sumPageAndDictRows(
+      images,
+      pages,
+      pageDicts,
+      bookStats,
+    )
     + extraRowsBytes
-    + sumIndexedMediaRows(mediaRows, indexedMediaPaths, bookStats)
-    + await collectUnindexedMediaBytes(scope, indexedMediaPaths, bookStats)
+    + sumIndexedMediaRows(storedMedia, indexedMediaPaths, bookStats)
+    + await collectUnindexedMediaBytes(
+      scope,
+      indexedMediaPaths,
+      bookStats,
+      requests,
+    )
 
   for (const stat of Object.values(bookStats))
     stat.cachedPages.sort((a, b) => a - b)

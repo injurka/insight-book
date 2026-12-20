@@ -30,9 +30,10 @@ function handlePageClick(pageNum?: number) {
       size="sm"
     >
       <div class="toc-list">
-        <div
+        <button
           v-for="item in readerStore.currentToc"
           :key="item.id"
+          type="button"
           class="toc-item"
           :style="{ paddingLeft: `${(item.level - 1) * 16}px` }"
           @click="handlePageClick(item.pageNum)"
@@ -40,7 +41,7 @@ function handlePageClick(pageNum?: number) {
           <span class="toc-title">{{ item.title }}</span>
           <span class="toc-dots" />
           <span class="toc-page">{{ item.pageNum || '-' }}</span>
-        </div>
+        </button>
       </div>
     </KitScrollArea>
     <KitScrollArea
@@ -49,14 +50,15 @@ function handlePageClick(pageNum?: number) {
       size="sm"
     >
       <div class="toc-grid">
-        <div
+        <button
           v-for="i in readerStore.currentBook.totalPages"
           :key="i"
+          type="button"
           class="toc-grid-item"
           @click="handlePageClick(i)"
         >
           {{ i }}
-        </div>
+        </button>
       </div>
     </KitScrollArea>
     <div v-else class="empty-state">
@@ -75,6 +77,15 @@ function handlePageClick(pageNum?: number) {
   flex-direction: column;
   gap: 6px;
   padding: 8px 0;
+}
+
+.toc-item,
+.toc-grid-item {
+  color: inherit;
+  background: transparent;
+  border: none;
+  font: inherit;
+  text-align: start;
 }
 
 .toc-item {

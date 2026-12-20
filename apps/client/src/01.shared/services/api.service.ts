@@ -109,7 +109,7 @@ export const api = {
     list: async () => request<Book[]>('/api/books'),
     getPublic: async (query: string, options?: ApiRequestOptions) => request<{ data: Book[], languages?: string[], total: number, page: number, limit: number }>(`/api/books/public?${query}`, { signal: options?.signal }),
 
-    getInfo: async (id: number, options?: ApiRequestOptions) => request<Book>(`/api/books/${id}/info`, { signal: options?.signal }),
+    getInfo: async (id: number, options?: ApiRequestOptions) => request<Book>(`/api/books/${id}/info`, { signal: options?.signal, cache: 'no-store' }),
     getSentenceCoverage: async (id: number, signal?: AbortSignal) =>
       request<unknown>(`/api/books/${id}/sentence-coverage`, { signal, silentErrors: true }),
 
@@ -160,10 +160,10 @@ export const api = {
       })
     },
 
-    createCustomBook: async (data: { title: string, author?: string | null, language: string, type: string }) =>
+    createCustomBook: async (data: { title: string, author?: string | null, language: string, type: string, requestId?: string }) =>
       request<{ success: boolean, book: Book }>('/api/books/custom', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(data.requestId && { 'Idempotency-Key': data.requestId }) },
         body: JSON.stringify(data),
       }),
 
@@ -171,6 +171,9 @@ export const api = {
       request<{ success: boolean, book: Book }>(`/api/books/${id}/manga-chapter`, {
         method: 'POST',
         body: fd,
+        headers: fd.has('requestId') ? { 'Idempotency-Key': String(fd.get('requestId')) } : {},
+        timeout: BOOK_UPLOAD_TIMEOUT_MS,
+        retry: 0,
       }),
 
     delete: async (id: number) => request<{ success: boolean }>(`/api/books/${id}`, {
@@ -180,7 +183,7 @@ export const api = {
       retry: 0,
     }),
 
-    getToc: async (bookId: number) => request<TocItem[]>(`/api/books/${bookId}/toc`),
+    getToc: async (bookId: number) => request<TocItem[]>(`/api/books/${bookId}/toc`, { cache: 'no-store' }),
 
     getPage: async (
       bookId: number,
@@ -188,12 +191,29 @@ export const api = {
       isSync?: boolean,
       options?: ApiRequestOptions,
     ) =>
-      request<PagePayload>(`/api/books/${bookId}/page/${page}${isSync ? '?sync=true' : ''}`, { signal: options?.signal }),
+      request<PagePayload>(`/api/books/${bookId}/page/${page}${isSync ? '?sync=true' : ''}`, { signal: options?.signal, cache: 'no-store' }),
+
+    getMangaOcr: (
+      id: number,
+      page: number,
+      signal: AbortSignal,
+      refresh = false,
+    ) =>
+      request<Pick<PagePayload, 'ocrVersion' | 'ocrBlocks'>>(`/api/books/${id}/page/${page}/ocr${refresh ? '?refresh=true' : ''}`, {
+        method: 'POST',
+        signal,
+        timeout: 360_000,
+        retry: 0,
+        silentErrors: true,
+      }),
+
+    confirmMangaRead: (id: number, page: number) =>
+      request(`/api/books/${id}/page/${page}/read`, { method: 'POST', retry: 0, silentErrors: true }),
 
     getPageDict: async (bookId: number, page: number, signal?: AbortSignal) => {
       const targetLanguage = providers.getAppLanguage() || 'ru'
 
-      return request<{ pageDictionary: Record<string, PageDictEntry> }>(`/api/books/${bookId}/page/${page}/dict?targetLang=${encodeURIComponent(targetLanguage)}`, { signal })
+      return request<{ pageDictionary: Record<string, PageDictEntry> }>(`/api/books/${bookId}/page/${page}/dict?targetLang=${encodeURIComponent(targetLanguage)}`, { signal, cache: 'no-store' })
     },
 
     lookupWord: async (
@@ -291,7 +311,9 @@ export const api = {
       // Защищённые страницы книг/манги (/api/books/...) требуют авторизации и идут на API, не на публичный CDN.
       if (path.startsWith('/api/books/')) {
         const apiUrl = getApiEndpointUrl(path as `/api/books/${string}`)
-        const res = await fetchWithSession(apiUrl, options?.signal ? { signal: options.signal } : undefined)
+        const timeout = AbortSignal.timeout(60_000)
+        const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout
+        const res = await fetchWithSession(apiUrl, { signal })
 
         if (!res.ok)
           throw new Error(`Failed to fetch image: ${res.statusText}`)
@@ -596,6 +618,7 @@ export const api = {
       note?: string | null
       color?: string
       chapter?: string | null
+      mangaAnchor?: string | null
       pageNum: number
       analysisData?: LlmAnalysis | null
     }, options?: { idempotencyKey?: string }) =>

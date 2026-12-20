@@ -140,6 +140,7 @@ export interface PagePayload {
   localImageUrl?: string
   imageWidth?: number
   imageHeight?: number
+  ocrVersion?: string
   ocrBlocks?: OcrBlock[]
 }
 
@@ -342,6 +343,7 @@ export interface UserData {
 }
 
 export interface Highlight {
+  mangaAnchor?: string | null
   id: number
   userId: number
   bookId: number

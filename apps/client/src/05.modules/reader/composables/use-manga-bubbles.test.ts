@@ -362,6 +362,32 @@ describe('useMangaBubbles', () => {
       })
     })
 
+    it('requires an explicit choice for repeated legacy quotes and uses the selected region for anchored quotes', () => {
+      const { bubbles, highlightsStore, readerStore } = setup()
+      const box = makeBox()
+      readerStore.currentPage = makePage({ ocrBlocks: [box, makeBox({ id: 2, x: 200 })] })
+      highlightsStore.highlights = [makeHighlight(), makeHighlight({ id: 2, bookId: 7 })]
+      bubbles.activeBubble.value = box
+      expect(bubbles.matchingQuote.value).toBeNull()
+      expect(bubbles.ambiguousQuotes.value).toHaveLength(1)
+      expect(bubbles.getBubbleHighlightStyle(box)).toEqual({})
+      highlightsStore.highlights.push(makeHighlight({ id: 3, mangaAnchor: '1:100:200:50:100' }))
+      expect(bubbles.matchingQuote.value?.id).toBe(3)
+      expect(bubbles.ambiguousQuotes.value).toEqual([])
+    })
+
+    it('does not match substrings, empty normalized punctuation or another book', () => {
+      const { bubbles, highlightsStore, readerStore } = setup()
+      readerStore.currentPage = makePage()
+      highlightsStore.highlights = [makeHighlight({ text: '…' }), makeHighlight({ text: 'こんに' }), makeHighlight({ bookId: 7 })]
+
+      for (const text of ['こんにちは', '…']) {
+        bubbles.activeBubble.value = makeBox({ text })
+        expect(bubbles.matchingQuote.value).toBeNull()
+        expect(bubbles.ambiguousQuotes.value).toEqual([])
+      }
+    })
+
     it('ignores highlights saved on other pages', () => {
       const { bubbles, highlightsStore, readerStore } = setup()
       readerStore.currentPage = makePage()

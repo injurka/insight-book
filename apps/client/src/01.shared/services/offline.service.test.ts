@@ -7,6 +7,7 @@ const onQuotaExceededMock = vi.hoisted(() => vi.fn())
 vi.mock('../store/settings.store', () => ({ useGlobalSettingsStore: vi.fn() }))
 
 const { acceptAuthSession, clearAuthSession } = await import('./auth-session.service')
+const { missingMangaPages } = await import('./offline-eviction')
 const { offlineDb } = await import('./offline-db')
 const { configureOfflineService, offlineService } = await import('./offline.service')
 
@@ -45,6 +46,71 @@ beforeEach(async () => {
   acceptAuthSession({ token: 'test' }, undefined, { broadcast: false })
   localStorage.setItem('insight_uid', '1')
   vi.stubGlobal('caches', { open: async () => cache, delete: vi.fn().mockResolvedValue(true) })
+})
+
+describe('manga cache', () => {
+  const page: PagePayload = {
+    bookId: 7,
+    pageNum: 1,
+    totalPages: 1,
+    type: 'manga',
+    imageUrl: '/api/books/7/page/1/image',
+    content: '',
+    ocrBlocks: [],
+    ocrVersion: 'v2',
+  }
+  it('requires both the metadata and the image and detects browser eviction', async () => {
+    await offlineService.saveBooksList([{ id: 7, title: 'Manga', type: 'manga', totalPages: 1 } as Book])
+    await offlineService.savePage(7, 1, page)
+    const ready = async () => (await offlineService.getCacheStats()).bookStats[7].cachedPages
+    expect(await ready()).toEqual([])
+    await offlineService.saveImage(7, 1, new Blob(['image']))
+    expect(await ready()).toEqual([1])
+    expect(await missingMangaPages(
+      'u1',
+      7,
+      1,
+      { images: true, ocr: true },
+    )).toEqual({ missing: [], unrecognized: [] })
+    media.clear()
+    expect(await ready()).toEqual([])
+    expect((await offlineService.getCacheStats()).bookStats[7].imagesCount).toBe(0)
+    expect(await missingMangaPages(
+      'u1',
+      7,
+      1,
+      { images: true, ocr: false },
+    )).toEqual({ missing: [1], unrecognized: [] })
+  })
+
+  it('checks text-only downloads without requiring images and counts omitted pages', async () => {
+    await offlineService.savePage(7, 1, page)
+    await offlineService.savePage(7, 2, { ...page, pageNum: 2, ocrBlocks: undefined })
+    expect(await missingMangaPages(
+      'u1',
+      7,
+      3,
+      { images: false, ocr: true },
+    )).toEqual({ missing: [], unrecognized: [2, 3] })
+  })
+
+  it('invalidates OCR and the dictionary without evicting an IndexedDB image', async () => {
+    vi.stubGlobal('caches', { open: async () => null })
+    await offlineService.savePage(7, 1, page)
+    await offlineService.saveImage(7, 1, new Blob(['image']))
+    await offlineService.savePageDictionary(7, 1, { hello: { transcription: '', translation: 'привет' } })
+    await offlineService.invalidateMangaOcr(7)
+    expect(await offlineService.getPageDictionary(7, 1)).toBeNull()
+    expect((await offlineService.getPage(7, 1))?.ocrBlocks).toBeUndefined()
+    expect(await missingMangaPages(
+      'u1',
+      7,
+      1,
+      { images: true, ocr: true },
+    )).toEqual({ missing: [], unrecognized: [1] })
+    await offlineService.discardImage(7, 1)
+    expect(await offlineService.getImage(7, 1)).toBeNull()
+  })
 })
 
 describe('tTS offline persistence', () => {

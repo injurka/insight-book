@@ -15,6 +15,7 @@ export interface IHighlightsRepository {
     bookId: number
     text: string
     color: string
+    mangaAnchor?: string | null
     pageNum: number
     chapter?: string | null
     translation?: string | null
@@ -66,6 +67,7 @@ export class DefaultHighlightsRepository implements IHighlightsRepository {
         text: data.text,
         color: data.color,
         pageNum: data.pageNum,
+        mangaAnchor: data.mangaAnchor,
         chapter: data.chapter ?? null,
         translation: data.translation ?? null,
         note: data.note ?? null,

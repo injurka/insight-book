@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
+import { v4 as uuidv4 } from 'uuid'
 import { computed, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
@@ -28,6 +29,9 @@ const archiveAccept = /android/i.test(navigator.userAgent)
 const activeTab = ref<'file' | 'images'>('file')
 const isUploading = ref(false)
 const uploadProgressText = ref('')
+const uploadId = ref(uuidv4())
+const createdBookId = ref<number>()
+const nextChapter = ref(0)
 const customManga = ref({
   title: '',
   author: '',
@@ -83,7 +87,7 @@ async function onArchiveSelected(e: Event) {
       toast.success(t('library.uploadSuccess'))
       visible.value = false
 
-      if (book && book.id)
+      if (book?.id && book.type !== 'manga')
         store.analyzeVocabulary(book.id).catch(e => console.error('Auto vocab analysis failed', e))
     }
     catch (err) {
@@ -124,38 +128,51 @@ async function submitCustomManga() {
 
   try {
     uploadProgressText.value = t('library.creatingBook')
-    const newBook = await store.createCustomManga(customManga.value.title, customManga.value.author, customManga.value.language)
+
+    if (!createdBookId.value) {
+      const book = await store.createCustomManga(
+        customManga.value.title,
+        customManga.value.author,
+        customManga.value.language,
+        uploadId.value,
+      )
+      createdBookId.value = book.id
+    }
 
     const totalChapters = customManga.value.chapters.length
 
-    for (let i = 0; i < totalChapters; i++) {
+    for (let i = nextChapter.value; i < totalChapters; i++) {
       const chapter = customManga.value.chapters[i]
 
       if (chapter.files.length === 0)
         continue
 
       uploadProgressText.value = t('library.uploadingChapter', { current: i + 1, total: totalChapters, pages: chapter.files.length })
-      await store.uploadMangaChapter(newBook.id, chapter.title, chapter.files)
+      await store.uploadMangaChapter(
+        createdBookId.value,
+        chapter.title,
+        chapter.files,
+        `${uploadId.value}:${i}`,
+      )
+      nextChapter.value = i + 1
     }
 
     void authStore.checkAuth().catch(error => console.warn('Could not refresh account after book upload', error))
 
-    if (newBook && newBook.id)
-      store.analyzeVocabulary(newBook.id).catch(e => console.error('Auto vocab analysis failed', e))
-
-    uploadProgressText.value = t('analysis.done')
-    setTimeout(() => {
-      visible.value = false
-      customManga.value = {
-        title: '',
-        author: '',
-        language: 'ja',
-        chapters: [{ id: Date.now(), title: `${t('library.chapter')} 1`, files: [] }],
-      }
-    }, 1000)
+    toast.success(t('library.uploadSuccess'))
+    uploadId.value = uuidv4()
+    createdBookId.value = undefined
+    nextChapter.value = 0
+    visible.value = false
+    customManga.value = {
+      title: '',
+      author: '',
+      language: 'ja',
+      chapters: [{ id: Date.now(), title: `${t('library.chapter')} 1`, files: [] }],
+    }
   }
   catch (err) {
-    uploadProgressText.value = `Ошибка: ${err instanceof Error ? err.message : 'Неизвестная ошибка'}`
+    toast.error(err instanceof Error ? err.message : t('manga.chapterError'))
   }
   finally {
     isUploading.value = false
@@ -209,18 +226,18 @@ async function submitCustomManga() {
             <div class="form-row">
               <div class="form-group flex-2">
                 <label>{{ t('library.mangaTitle') }}</label>
-                <KitInput v-model="customManga.title" :placeholder="t('library.mangaTitlePlaceholder')" />
+                <KitInput v-model="customManga.title" :disabled="!!createdBookId" :placeholder="t('library.mangaTitlePlaceholder')" />
               </div>
             </div>
 
             <div class="form-row">
               <div class="form-group flex-1">
                 <label>{{ t('library.authorOptional') }}</label>
-                <KitInput v-model="customManga.author" :placeholder="t('library.authorName')" />
+                <KitInput v-model="customManga.author" :disabled="!!createdBookId" :placeholder="t('library.authorName')" />
               </div>
               <div class="form-group flex-1">
                 <label>{{ t('library.originalLanguage') }}</label>
-                <KitSelect v-model="customManga.language" :options="langOptions" />
+                <KitSelect v-model="customManga.language" :disabled="!!createdBookId" :options="langOptions" />
               </div>
             </div>
 
@@ -239,11 +256,16 @@ async function submitCustomManga() {
               </div>
 
               <div class="chapters-list">
-                <div v-for="(chapter, idx) in customManga.chapters" :key="chapter.id" class="chapter-card">
+                <div
+                  v-for="(chapter, idx) in customManga.chapters"
+                  :key="chapter.id"
+                  class="chapter-card"
+                  :inert="idx < nextChapter"
+                >
                   <div class="chapter-header">
                     <KitInput v-model="chapter.title" :placeholder="t('library.chapterTitlePlaceholder')" class="chapter-input" />
                     <KitBtn
-                      v-if="customManga.chapters.length > 1"
+                      v-if="!createdBookId && customManga.chapters.length > 1"
                       size="sm"
                       variant="text"
                       color="error"
@@ -257,7 +279,7 @@ async function submitCustomManga() {
                       :id="`file-${chapter.id}`"
                       type="file"
                       multiple
-                      accept="image/jpeg, image/png, image/webp"
+                      accept="image/jpeg, image/png, image/webp, image/avif"
                       class="hidden-file-input"
                       @change="handleChapterFiles(idx, $event)"
                     >
@@ -280,7 +302,7 @@ async function submitCustomManga() {
         {{ t('dictionary.cancel') }}
       </KitBtn>
       <KitBtn color="primary" :disabled="!canSubmitManga" @click="submitCustomManga">
-        {{ t('library.saveAndUpload') }}
+        {{ createdBookId ? t('manga.resume', { chapter: nextChapter + 1 }) : t('library.saveAndUpload') }}
       </KitBtn>
     </template>
   </KitDialog>

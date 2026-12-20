@@ -26,6 +26,13 @@ export function collectOfflineShell(files: Set<string>): Plugin {
         for (const dep of chunk.imports)
           add(dep)
 
+        // Shared providers are dynamic imports of the host's federation map.
+        // On first install the worker may not yet control the tab that fetched them.
+        if (/^_virtual_mf[-_]/.test(chunk.name)) {
+          for (const dep of chunk.dynamicImports)
+            add(dep)
+        }
+
         for (const css of chunk.viteMetadata?.importedCss ?? [])
           files.add(css)
       }
@@ -37,8 +44,7 @@ export function collectOfflineShell(files: Set<string>): Plugin {
         if (chunk.type !== 'chunk')
           continue
 
-        // Module Federation imports the host and shared runtimes dynamically.
-        if (chunk.isEntry || /^(?:remoteEntry|_virtual_mf_|library|07\.views|reader|book(?:-|$)|manga-reader-view|pwa\.service|(?:ru|en|zh)$)/.test(chunk.name))
+        if (chunk.isEntry || /^(?:remoteEntry|_virtual_mf[-_]|library|07\.views|reader|book(?:-|$)|manga-reader-view|bubble-popover|grammar-popover|pwa\.service|(?:ru|en|zh)$)/.test(chunk.name))
           add(chunk.fileName)
       }
 

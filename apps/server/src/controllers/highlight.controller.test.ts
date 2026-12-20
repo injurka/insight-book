@@ -30,7 +30,13 @@ const payload = {
   },
 }
 const userId = 991
-const highlight = { ...payload, id: 1, userId, createdAt: '2026-12-02T00:00:00.000Z' }
+const highlight = {
+  ...payload,
+  mangaAnchor: null,
+  id: 1,
+  userId,
+  createdAt: '2026-12-02T00:00:00.000Z',
+}
 
 describe('Highlight Router', () => {
   it('requires authentication to create a highlight', async () => {

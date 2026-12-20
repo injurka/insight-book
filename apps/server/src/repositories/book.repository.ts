@@ -3,9 +3,11 @@ import type { DatabaseExecutor } from '../db'
 import type { IBookRepository } from './interfaces'
 import { normalizeBookSearch } from '@injurka/insight-book-language-utils'
 import { and, desc, eq, exists, getTableColumns, inArray, isNotNull, like, or, sql } from 'drizzle-orm'
+import { getAiConfig } from '~/utils/ai-config'
 import { compressData, decompressData } from '~/utils/compression'
 import { isOldFormatAnalysis } from '~/utils/helpers'
 import { logger } from '~/utils/logger'
+import { mangaOcrVersion } from '~/utils/manga-ocr-version'
 import { db } from '../db'
 import { bookSearchFields } from '../db/book-search'
 import * as schema from '../db/schema'
@@ -181,10 +183,10 @@ export class BookRepository implements IBookRepository {
       ))
   }
 
-  async getMangaPagesCount(id: number) {
+  async getMangaPagesCount(id: number, version: string) {
     return db.select({ count: sql<number>`count(*)` })
       .from(schema.mangaPages)
-      .where(and(eq(schema.mangaPages.bookId, id), isNotNull(schema.mangaPages.ocrData)))
+      .where(and(eq(schema.mangaPages.bookId, id), eq(schema.mangaPages.ocrVersion, version), isNotNull(schema.mangaPages.ocrData)))
       .get()
   }
 
@@ -256,7 +258,17 @@ export class BookRepository implements IBookRepository {
   }
 
   async getMangaOcrPages(bookId: number) {
-    return db.select({ content: schema.mangaPages.ocrData }).from(schema.mangaPages).where(and(eq(schema.mangaPages.bookId, bookId), isNotNull(schema.mangaPages.ocrData)))
+    const book = await this.getBookForPage(bookId)
+
+    if (!book)
+      return []
+
+    const version = mangaOcrVersion(book, getAiConfig().ocr)
+
+    return db.select({ content: schema.mangaPages.ocrData })
+      .from(schema.mangaPages)
+      .where(and(eq(schema.mangaPages.bookId, bookId), eq(schema.mangaPages.ocrVersion, version), isNotNull(schema.mangaPages.ocrData)))
+      .orderBy(schema.mangaPages.pageNum)
   }
 
   async getOldBookForCover(id: number) {
@@ -269,17 +281,15 @@ export class BookRepository implements IBookRepository {
     })
   }
 
-  async createCustomBookWithProgress(data: typeof schema.books.$inferInsert, userId: number) {
-    return db.transaction(async (tx) => {
-      const [book] = await tx.insert(schema.books).values({ ...data, ...bookSearchFields({ ...data, author: data.author ?? null }) }).returning()
-      await tx.insert(schema.readingProgress).values({
-        bookId: book.id,
-        userId,
-        currentPage: 1,
-      }).onConflictDoNothing()
+  async createCustomBookWithProgress(data: typeof schema.books.$inferInsert, userId: number, tx: DatabaseExecutor) {
+    const [book] = await tx.insert(schema.books).values({ ...data, ...bookSearchFields({ ...data, author: data.author ?? null }) }).returning()
+    await tx.insert(schema.readingProgress).values({
+      bookId: book.id,
+      userId,
+      currentPage: 1,
+    }).onConflictDoNothing()
 
-      return book
-    })
+    return book
   }
 
   async getBookForDeletion(id: number) {
@@ -330,8 +340,13 @@ export class BookRepository implements IBookRepository {
     return db.select().from(schema.mangaPages).where(and(eq(schema.mangaPages.bookId, bookId), eq(schema.mangaPages.pageNum, pageNum))).get()
   }
 
-  async updateMangaPageOcr(id: number, ocrData: string) {
-    return db.update(schema.mangaPages).set({ ocrData }).where(eq(schema.mangaPages.id, id))
+  async updateMangaPageOcr(
+    id: number,
+    ocrData: string,
+    ocrVersion: string,
+    ocrRevision: string,
+  ) {
+    return db.update(schema.mangaPages).set({ ocrData, ocrVersion, ocrRevision }).where(eq(schema.mangaPages.id, id))
   }
 
   async getNlpCache(bookId: number, pageNum: number) {
@@ -358,7 +373,13 @@ export class BookRepository implements IBookRepository {
   async getBookLangAndType(id: number) {
     return db.query.books.findFirst({
       where: eq(schema.books.id, id),
-      columns: { language: true, type: true, userId: true, isPublic: true },
+      columns: {
+        language: true,
+        type: true,
+        userId: true,
+        isPublic: true,
+        textDirection: true,
+      },
     })
   }
 
@@ -386,8 +407,22 @@ export class BookRepository implements IBookRepository {
     return db.query.users.findFirst({ where: eq(schema.users.id, userId), columns: { role: true } })
   }
 
-  async getMangaPageImageUrl(bookId: number, pageNum: number) {
-    return db.select({ imageUrl: schema.mangaPages.imageUrl })
+  async getMangaPageMetadata(bookId: number, pageNum: number) {
+    const {
+      imageUrl,
+      imageWidth,
+      imageHeight,
+      ocrVersion,
+      ocrRevision,
+    } = schema.mangaPages
+
+    return db.select({
+      imageUrl,
+      imageWidth,
+      imageHeight,
+      ocrVersion,
+      ocrRevision,
+    })
       .from(schema.mangaPages)
       .where(and(eq(schema.mangaPages.bookId, bookId), eq(schema.mangaPages.pageNum, pageNum)))
       .get()

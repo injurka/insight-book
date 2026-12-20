@@ -57,7 +57,7 @@ const localizedTags = computed(() => {
 })
 
 watch(syncState, (val) => {
-  if (val === 'finished') {
+  if (val === 'finished' || val === 'error') {
     cacheStore.loadStats()
 
     // После успешной синхронизации (которая могла перевести фразы) обновляем текущую инфу о книге
@@ -80,6 +80,9 @@ onMounted(() => {
       {{ libraryStore.currentBookInfo.author || t('bookStats.authorNotSpecified') }}
     </p>
 
+    <p v-if="libraryStore.currentBookInfo.type === 'manga'" class="book-author">
+      {{ t('manga.ocrPages') }} {{ libraryStore.currentBookInfo.analyzedPages ?? 0 }} / {{ libraryStore.currentBookInfo.totalPages }}
+    </p>
     <div class="progress-section">
       <div class="progress-header">
         <div class="progress-text">

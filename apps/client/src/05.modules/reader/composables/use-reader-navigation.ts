@@ -6,54 +6,41 @@ export function useReaderNavigation(setScrollIntent: (bookId: number, pageNum: n
   const router = useRouter()
   const route = useRoute()
 
-  async function prevPage() {
-    if (!readerStore.currentBook || readerStore.isPageLoading)
-      return
-
-    const current = readerStore.currentBook.currentPage || 1
-
-    if (current > 1) {
-      const newPage = current - 1
-
-      try {
-        setScrollIntent(readerStore.currentBook.id, newPage, 'bottom')
-        router.replace({ query: { ...route.query, page: newPage } })
-        await readerStore.loadPage(readerStore.currentBook.id, newPage)
-      }
-      catch { }
-    }
+  function isCurrentPage(bookId: number, pageNum: number) {
+    return readerStore.currentPage?.bookId === bookId && readerStore.currentPage.pageNum === pageNum && Number(route.query.bookId) === bookId
   }
 
-  async function nextPage() {
-    if (!readerStore.currentBook || readerStore.isPageLoading)
-      return
+  async function navigate(pageNum: number, position: 'top' | 'bottom') {
+    const book = readerStore.currentBook
 
-    const current = readerStore.currentBook.currentPage || 1
-
-    if (current < readerStore.currentBook.totalPages) {
-      const newPage = current + 1
-
-      try {
-        setScrollIntent(readerStore.currentBook.id, newPage, 'top')
-        router.replace({ query: { ...route.query, page: newPage } })
-        await readerStore.loadPage(readerStore.currentBook.id, newPage)
-      }
-      catch { }
-    }
-  }
-
-  async function goToPage(pageNum?: number) {
-    if (!pageNum || !readerStore.currentBook || readerStore.isPageLoading)
+    if (!book || readerStore.isPageLoading || !Number.isInteger(pageNum) || pageNum < 1 || pageNum > book.totalPages)
       return
 
     readerStore.tocOpen = false
 
     try {
-      setScrollIntent(readerStore.currentBook.id, pageNum, 'top')
-      router.replace({ query: { ...route.query, page: pageNum } })
-      await readerStore.loadPage(readerStore.currentBook.id, pageNum)
+      setScrollIntent(book.id, pageNum, position)
+      await readerStore.loadPage(book.id, pageNum)
+
+      if (isCurrentPage(book.id, pageNum))
+        await router.replace({ query: { ...route.query, page: pageNum } })
     }
-    catch { }
+    catch {
+      // The store keeps the last committed page and exposes a retry action.
+    }
+  }
+
+  function prevPage() {
+    return navigate((readerStore.currentBook?.currentPage || 1) - 1, 'bottom')
+  }
+
+  function nextPage() {
+    return navigate((readerStore.currentBook?.currentPage || 1) + 1, 'top')
+  }
+
+  function goToPage(pageNum?: number) {
+    if (pageNum)
+      return navigate(pageNum, 'top')
   }
 
   return { prevPage, nextPage, goToPage }

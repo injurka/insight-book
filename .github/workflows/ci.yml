@@ -102,8 +102,8 @@ jobs:
       - name: Install Chromium
         run: bunx playwright install --with-deps chromium
 
-      - name: Exercise production navigation, deletion and offline restart
-        run: bun run test:e2e release-smoke.spec.ts
+      - name: Exercise production navigation, manga reading, deletion and offline restart
+        run: bun run test:e2e release-smoke.spec.ts manga-reader.spec.ts
         env:
           E2E_PREVIEW: '1'
 

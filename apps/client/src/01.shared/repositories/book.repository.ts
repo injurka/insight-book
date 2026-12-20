@@ -1,5 +1,6 @@
 import type { BookSentenceCoverage } from '@injurka/insight-book-contracts'
 import type { ApiRequestOptions } from '~/01.shared/services/api.service'
+import type { MangaCacheRequirements } from '~/01.shared/services/offline-eviction'
 import type { Book, BookStats, PageDictEntry, PagePayload, TocItem } from '~/01.shared/types/models'
 import { BookSentenceCoverageSchema } from '@injurka/insight-book-contracts'
 import { z } from 'zod'
@@ -9,6 +10,7 @@ import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
 import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
 import { api } from '~/01.shared/services/api.service'
 import { markRemoval, pendingRemovals } from '~/01.shared/services/offline-book'
+import { missingMangaPages } from '~/01.shared/services/offline-eviction'
 import { getCacheScope, offlineService } from '~/01.shared/services/offline.service'
 import { outboxService } from '~/01.shared/services/outbox.service'
 import {
@@ -33,7 +35,7 @@ export interface IBookRepository {
   updateCover: (id: number, file: File) => Promise<{ success: boolean, coverUrl: string }>
   updateStats: (id: number, data: Partial<BookStats>) => Promise<{ success: boolean, stats: BookStats }>
   upload: (file: File) => Promise<{ success: boolean, book: Book }>
-  createCustomManga: (params: { title: string, author?: string | null, language: string, type: string }) => Promise<{ success: boolean, book: Book }>
+  createCustomManga: (params: { title: string, author?: string | null, language: string, type: string, requestId?: string }) => Promise<{ success: boolean, book: Book }>
   appendMangaChapter: (bookId: number, fd: FormData) => Promise<{ success: boolean, book: Book }>
   delete: (id: number) => Promise<{ success: boolean }>
 
@@ -42,8 +44,13 @@ export interface IBookRepository {
 
   getToc: (id: number) => Promise<TocItem[]>
   getPage: (id: number, num: number, isSync?: boolean, options?: ApiRequestOptions) => Promise<PagePayload | null>
+  checkMangaCache: (id: number, total: number, requirements: MangaCacheRequirements) => Promise<{ missing: number[], unrecognized: number[] }>
+  getMangaOcr: (page: PagePayload, signal: AbortSignal, refresh?: boolean) => Promise<PagePayload>
+  confirmMangaRead: (id: number, page: number) => Promise<void>
   getPageDict: (id: number, num: number, signal?: AbortSignal) => Promise<Record<string, PageDictEntry>>
   saveLocalPageDictionary: (id: number, num: number, data: Record<string, PageDictEntry>) => Promise<void>
+  invalidateMangaOcr: (bookId: number) => Promise<void>
+  discardImage: (bookId: number, pageNum: number) => Promise<void>
   getLocalImage: (bookId: number, pageNum: number) => Promise<Blob | null | undefined>
   saveLocalPage: (id: number, num: number, data: PagePayload) => Promise<void>
   fetchImageBlob: (url: string, options?: ApiRequestOptions) => Promise<Blob>
@@ -264,12 +271,15 @@ export class DefaultBookRepository implements IBookRepository {
     return api.books.upload(file)
   }
 
-  async createCustomManga(params: { title: string, author?: string | null, language: string, type: string }) {
+  async createCustomManga(params: { title: string, author?: string | null, language: string, type: string, requestId?: string }) {
     return api.books.createCustomBook(params)
   }
 
   async appendMangaChapter(bookId: number, fd: FormData) {
-    return api.books.appendMangaChapter(bookId, fd)
+    const result = await api.books.appendMangaChapter(bookId, fd)
+    const toc = BookSchema.shape.toc.parse(result.book.toc)
+
+    return { ...result, book: { ...result.book, toc } }
   }
 
   async delete(id: number) {
@@ -337,6 +347,17 @@ export class DefaultBookRepository implements IBookRepository {
         )
         const data = raw ? applyAcl(PagePayloadSchema, raw, `book.getPage(${id}, ${num})`) : null
 
+        options?.signal?.throwIfAborted()
+
+        if (data?.type === 'manga' && data.ocrVersion) {
+          const cached = await offlineService.getPage(id, num).catch(() => null)
+
+          if (cached?.ocrVersion === data.ocrVersion && cached.ocrBlocks)
+            data.ocrBlocks = cached.ocrBlocks
+        }
+
+        options?.signal?.throwIfAborted()
+
         if (data)
           await offlineService.savePage(id, num, data).catch(() => { })
 
@@ -353,8 +374,15 @@ export class DefaultBookRepository implements IBookRepository {
     try {
       const cached = await offlineService.getPage(id, num)
 
-      if (cached)
-        return applyAcl(PagePayloadSchema, cached, `book.getPage(${id}, ${num}) [offline]`)
+      if (cached) {
+        const data = applyAcl(PagePayloadSchema, cached, `book.getPage(${id}, ${num}) [offline]`)
+
+        // Legacy OCR used the resized image coordinates, so its boxes cannot be trusted.
+        if (data.type === 'manga' && !data.ocrVersion)
+          delete data.ocrBlocks
+
+        return data
+      }
     }
     catch (err) {
       console.warn('[Repository] Failed to retrieve from offline cache:', err)
@@ -381,6 +409,52 @@ export class DefaultBookRepository implements IBookRepository {
       await offlineService.savePage(id, num, data).catch(() => { })
 
     return data
+  }
+
+  async checkMangaCache(id: number, total: number, requirements: MangaCacheRequirements) {
+    const scope = getCacheScope()
+
+    if (!scope)
+      throw new Error('Local cache unavailable')
+
+    return missingMangaPages(
+      scope,
+      id,
+      total,
+      requirements,
+    )
+  }
+
+  async getMangaOcr(page: PagePayload, signal: AbortSignal, refresh = false) {
+    if (isEffectivelyOffline())
+      throw new Error('Recognition requires a connection')
+
+    const scope = getCacheScope()
+    const { bookId, pageNum } = page
+    const result = await api.books.getMangaOcr(
+      bookId,
+      pageNum,
+      signal,
+      refresh,
+    )
+    signal.throwIfAborted()
+
+    if (scope !== getCacheScope())
+      throw new DOMException('Session changed', 'AbortError')
+
+    const updated = PagePayloadSchema.parse({ ...page, ...result, localImageUrl: undefined })
+
+    if (!updated.ocrBlocks || !updated.ocrVersion)
+      throw new Error('Missing OCR data')
+
+    await offlineService.savePage(bookId, pageNum, updated).catch(() => {})
+
+    return updated
+  }
+
+  async confirmMangaRead(id: number, page: number) {
+    if (!isEffectivelyOffline())
+      await api.books.confirmMangaRead(id, page)
   }
 
   async getPageDict(id: number, num: number, signal?: AbortSignal): Promise<Record<string, PageDictEntry>> {
@@ -428,6 +502,14 @@ export class DefaultBookRepository implements IBookRepository {
 
   async saveLocalPageDictionary(id: number, num: number, data: Record<string, PageDictEntry>) {
     await offlineService.savePageDictionary(id, num, data)
+  }
+
+  invalidateMangaOcr(bookId: number) {
+    return offlineService.invalidateMangaOcr(bookId)
+  }
+
+  discardImage(bookId: number, pageNum: number) {
+    return offlineService.discardImage(bookId, pageNum)
   }
 
   async getLocalImage(bookId: number, pageNum: number) {

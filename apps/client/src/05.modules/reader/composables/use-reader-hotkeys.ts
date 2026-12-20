@@ -45,8 +45,12 @@ export function useReaderHotkeys(prevPage: () => void, nextPage: () => void) {
     return false
   }
 
+  function shouldIgnore(event: KeyboardEvent) {
+    return event.defaultPrevented || isTyping() || event.ctrlKey || event.metaKey || event.altKey
+  }
+
   function handleKeydown(event: KeyboardEvent) {
-    if (isTyping() || event.ctrlKey || event.metaKey || event.altKey)
+    if (shouldIgnore(event))
       return
 
     if (event.key === 'Escape') {
@@ -55,6 +59,9 @@ export function useReaderHotkeys(prevPage: () => void, nextPage: () => void) {
 
       return
     }
+
+    if (readerStore.tocOpen || document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]'))
+      return
 
     const nextKeys = ['ArrowRight', 'PageDown', 'd', 'l']
     const prevKeys = ['ArrowLeft', 'PageUp', 'a', 'h']

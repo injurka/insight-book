@@ -20,7 +20,8 @@ async function initBookSession(bookId: number, page?: number) {
       await store.openBookById(bookId, page)
     }
     catch {
-      router.replace(AppRoutePaths.Home)
+      if (!store.failedMangaPage && route.path === AppRoutePaths.Reader)
+        router.replace(AppRoutePaths.Home)
     }
 
     return
@@ -32,14 +33,15 @@ async function initBookSession(bookId: number, page?: number) {
   const targetPage = page || store.currentBook.currentPage || 1
 
   if (!store.currentPage || store.currentPage.pageNum !== targetPage)
-    store.loadPage(bookId, targetPage)
+    await store.loadPage(bookId, targetPage).catch(() => {})
 }
 
 useHead({
   title: computed(() => store.currentBook ? `${store.currentBook.title} — ${t('routes.reader')}` : t('routes.reader')),
 })
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
+  store.closeReader()
   void store.flushReadingProgress()
 })
 

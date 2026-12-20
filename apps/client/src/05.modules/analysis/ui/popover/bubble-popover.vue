@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import type { LlmAnalysis } from '~/01.shared/types/models'
+import type { Highlight, LlmAnalysis } from '~/01.shared/types/models'
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { useRepos } from '~/00.plugins/di'
 import { useTts } from '~/01.shared/composables/use-tts'
-import { normalizeString } from '~/01.shared/lib/helpers'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { QuoteModal } from '~/04.features/quote-modal'
@@ -16,9 +15,11 @@ export interface BubbleBox {
   text: string
   html?: string
 }
-
 interface Props {
   box: BubbleBox | null
+  anchor: string | null
+  highlightId?: number
+  ambiguousQuotes: Highlight[]
   referenceEl: HTMLElement | null
 }
 
@@ -40,6 +41,7 @@ const {
   currentText,
 } = useTts()
 
+const selectedId = ref<number | null>(null)
 const highlightColors = ['#fde047', '#86efac', '#f472b6', '#93c5fd', '#c4b5fd']
 const isSaveModalOpen = ref(false)
 const modalInitialData = ref<{
@@ -57,7 +59,7 @@ const modalInitialData = ref<{
 })
 const isFetchingTranslation = ref(false)
 const isSavingHighlight = ref(false)
-const analysisData = ref<LlmAnalysis | null>(null)
+const draft = shallowRef<{ bookId: number, pageNum: number, anchor: string } | null>(null)
 const floating = ref<HTMLElement | null>(null)
 
 const { x, y, strategy } = useFloating(toRef(props, 'referenceEl'), floating, {
@@ -67,21 +69,10 @@ const { x, y, strategy } = useFloating(toRef(props, 'referenceEl'), floating, {
   whileElementsMounted: autoUpdate,
 })
 
+const removableId = computed(() => props.highlightId ?? props.ambiguousQuotes.find(q => q.id === selectedId.value)?.id)
 const bubbleText = computed(() => props.box?.text?.replace(/\n+/g, '') || '')
 const isBubblePlaying = computed(() => isPlaying.value && currentText.value === bubbleText.value)
 const isBubbleLoading = computed(() => isLoading.value && currentText.value === bubbleText.value)
-const matchingHighlight = computed(() => {
-  if (!props.box?.text || !readerStore.currentBook)
-    return null
-
-  const rawNorm = normalizeString(props.box.text)
-
-  return highlightsStore.highlights.find((item) => {
-    const hNorm = normalizeString(item.text)
-
-    return Number(item.bookId) === Number(readerStore.currentBook?.id) && (rawNorm === hNorm || (hNorm.length >= 2 && (rawNorm.includes(hNorm) || hNorm.includes(rawNorm))))
-  })
-})
 const style = computed(() => {
   const isPositioned = x.value != null && y.value != null
 
@@ -93,11 +84,49 @@ const style = computed(() => {
   }
 })
 
+watch(() => props.anchor, () => {
+  selectedId.value = null
+})
+watch(isSaveModalOpen, (open) => {
+  if (!open)
+    draft.value = null
+})
+watch(() => readerStore.currentPage?.localImageUrl, () => {
+  isSaveModalOpen.value = false
+})
+
+async function translateDraft(active: NonNullable<typeof draft.value>, text: string, language: string) {
+  try {
+    const cached = await repos.analysis.getLocalAnalysis(text, language)
+
+    if (draft.value !== active)
+      return
+
+    const result = cached?.translation ? cached : await repos.analysis.analyze(active.bookId, text, language)
+
+    if (draft.value === active) {
+      modalInitialData.value.translation = result.translation || ''
+      modalInitialData.value.analysisData = result
+    }
+  }
+  catch (error) {
+    console.warn('Translation failed', error)
+  }
+  finally {
+    if (draft.value === active)
+      isFetchingTranslation.value = false
+  }
+}
 async function openSaveModal() {
-  if (!props.box?.text || !readerStore.currentBook)
+  const book = readerStore.currentBook
+  const page = readerStore.currentPage
+
+  if (!props.box?.text || !book || !page || !props.anchor)
     return
 
-  const text = props.box.text.replace(/\n+/g, '')
+  const active = { bookId: book.id, pageNum: page.pageNum, anchor: props.anchor }
+  draft.value = active
+  const text = bubbleText.value
   modalInitialData.value = {
     text,
     translation: '',
@@ -108,29 +137,7 @@ async function openSaveModal() {
   isSaveModalOpen.value = true
   isFetchingTranslation.value = true
 
-  try {
-    const language = readerStore.currentBook.language
-    const cached = await repos.analysis.getLocalAnalysis(text, language)
-
-    if (cached && cached.translation) {
-      modalInitialData.value.translation = cached.translation
-      modalInitialData.value.analysisData = cached
-      analysisData.value = cached
-    }
-    else {
-      const res = await repos.analysis.analyze(readerStore.currentBook.id, text, language)
-      // Save isn't explicitly needed here because analyze() saves automatically, but it doesn't hurt.
-      modalInitialData.value.translation = res.translation || ''
-      modalInitialData.value.analysisData = res
-      analysisData.value = res
-    }
-  }
-  catch (e) {
-    console.error('Translation failed:', e)
-  }
-  finally {
-    isFetchingTranslation.value = false
-  }
+  await translateDraft(active, text, book.language)
 }
 function getChapterTitle(pageNum: number): string | null {
   if (!readerStore.currentToc || !readerStore.currentToc.length)
@@ -148,11 +155,10 @@ function getChapterTitle(pageNum: number): string | null {
   return currentItem ? currentItem.title : null
 }
 async function handleSaveQuote(data: { text: string, translation: string, note: string, color: string, analysisData?: LlmAnalysis | null }) {
-  if (!readerStore.currentBook || !readerStore.currentPage || isSavingHighlight.value)
+  if (!draft.value || isSavingHighlight.value)
     return
 
-  const bookId = readerStore.currentBook.id
-  const pageNum = readerStore.currentPage.pageNum
+  const { bookId, pageNum, anchor } = draft.value
   const chapter = getChapterTitle(pageNum)
 
   isSavingHighlight.value = true
@@ -166,7 +172,8 @@ async function handleSaveQuote(data: { text: string, translation: string, note: 
       chapter,
       translation: data.translation,
       note: data.note || null,
-      analysisData: data.analysisData || analysisData.value,
+      mangaAnchor: anchor,
+      analysisData: data.text === modalInitialData.value.text ? data.analysisData || modalInitialData.value.analysisData : null,
     })
 
     isSaveModalOpen.value = false
@@ -235,6 +242,20 @@ onUnmounted(() => {
       :style="style"
       v-bind="$attrs"
     >
+      <select
+        v-if="ambiguousQuotes.length"
+        v-model="selectedId"
+        class="quote-choice"
+        :aria-label="t('manga.chooseQuote')"
+        @click.stop
+      >
+        <option :value="null">
+          {{ t('manga.chooseQuote') }}
+        </option>
+        <option v-for="quote in ambiguousQuotes" :key="quote.id" :value="quote.id">
+          #{{ quote.id }} — {{ quote.note || quote.translation || quote.text }}
+        </option>
+      </select>
       <div class="bubble-actions" @mousedown.stop @touchstart.stop>
         <button class="action-btn" :title="t('analysis.aiAnalysis')" @click.stop="analyzeSentence">
           <Icon icon="mdi:text-search" />
@@ -247,10 +268,10 @@ onUnmounted(() => {
         </button>
 
         <button
-          v-if="matchingHighlight"
+          v-if="removableId !== undefined"
           class="action-btn delete-btn"
           :title="t('analysis.removeHighlight')"
-          @click.stop="deleteHighlight(matchingHighlight.id)"
+          @click.stop="deleteHighlight(removableId)"
         >
           <Icon icon="mdi:marker-cancel" />
         </button>
@@ -289,6 +310,12 @@ onUnmounted(() => {
 </template>
 
 <style lang="scss" scoped>
+.quote-choice {
+  max-width: 100%;
+  color: var(--fg-primary-color);
+  background: var(--bg-primary-color);
+}
+
 .bubble-popover-container {
   position: fixed;
   z-index: var(--z-modal, 1250);

@@ -1,4 +1,26 @@
 {
+  "manga": {
+    "chooseQuote": "Choose a quote to remove",
+    "transcript": "All lines",
+    "refresh": "Recognize page again",
+    "page": "{title}, page {page}",
+    "imageError": "Could not open page {page}",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "reset": "Reset zoom",
+    "width": "Fit width",
+    "recognizing": "Reading text…",
+    "retryOcr": "Retry OCR",
+    "empty": "No text found",
+    "partial": "Pages not saved: {pages}",
+    "retryMissing": "Retry missing pages",
+    "ocrPages": "Pages recognized",
+    "resume": "Resume at chapter {chapter}",
+    "added": "Added {count} pages",
+    "chapterError": "Could not add pages",
+    "cacheOcr": "Recognize text for offline reading",
+    "ocrMissing": "Pages missing OCR: {pages}"
+  },
   "app": {
     "description": "InsightBook - Your smart library for language learning",
     "alternateName1": "Notebook",

@@ -393,35 +393,30 @@ export function useReaderContent(pageSource?: Ref<PagePayload | null | undefined
     showGrammar: settingsStore.parallelShowGrammar,
   }))
 
-  const parallelTranslations = computed(() => {
-    if (settingsStore.parallelViewMode === 'none' || !currentPage.value?.ocrBlocks)
+  // Keep the parsed skeletons for the duration of a page. Updating one
+  // translation does not require reparsing every other bubble.
+  const mangaTemplates = computed(() => {
+    if (settingsStore.parallelViewMode === 'none')
       return []
 
-    const map = translationMap.value
-    const patchOpts: PatchTranslationOptions = {
-      blur: settingsStore.parallelBlurTranslation,
-      showGrammar: settingsStore.parallelShowGrammar,
-    }
     const parser = new DOMParser()
 
-    return currentPage.value.ocrBlocks.map((box) => {
-      let resultHtml = ''
+    return (currentPage.value?.ocrBlocks ?? []).map((box) => {
+      const doc = parser.parseFromString(sanitizeHtml(box.html || escapeHtml(box.text), 'manga'), 'text/html')
+      decorateRightSkeleton(doc)
 
-      if (box.html) {
-        const doc = parser.parseFromString(sanitizeHtml(box.html, 'manga'), 'text/html')
-        decorateRightSkeleton(doc)
-        patchTranslationsInContainer(doc.body, map, patchOpts)
-        resultHtml = doc.body.innerHTML
-      }
-      else {
-        resultHtml = `<span class="untranslated-text">${escapeHtml(box.text.replace(/\n+/g, ''))}</span>`
-      }
+      return { box, root: doc.body }
+    })
+  })
 
-      return {
-        id: box.id,
-        text: box.text,
-        html: resultHtml,
-      }
+  const parallelTranslations = computed(() => {
+    const map = translationMap.value
+    const options = { blur: settingsStore.parallelBlurTranslation, showGrammar: settingsStore.parallelShowGrammar }
+
+    return mangaTemplates.value.map(({ box, root }) => {
+      patchTranslationsInContainer(root, map, options)
+
+      return { id: box.id, text: box.text, html: root.innerHTML }
     })
   })
 

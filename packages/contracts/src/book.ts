@@ -154,6 +154,7 @@ export const PagePayloadSchema = z.object({
   localImageUrl: z.string().optional(),
   imageWidth: z.number().nullish().transform(v => v ?? undefined),
   imageHeight: z.number().nullish().transform(v => v ?? undefined),
+  ocrVersion: z.string().optional(),
   ocrBlocks: z.array(OcrBlockSchema).optional(),
 })
 

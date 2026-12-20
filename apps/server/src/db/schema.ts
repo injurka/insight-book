@@ -183,6 +183,8 @@ export const mangaPages = sqliteTable('manga_pages', {
   imageWidth: integer('imageWidth').notNull(),
   imageHeight: integer('imageHeight').notNull(),
   ocrData: text('ocrData'),
+  ocrVersion: text('ocrVersion'),
+  ocrRevision: text('ocrRevision'),
 }, t => [
   unique().on(t.bookId, t.pageNum),
 ])
@@ -432,6 +434,7 @@ export const highlights = sqliteTable('highlights', {
   note: text('note'),
   color: text('color').notNull().default('#fde047'),
   chapter: text('chapter'),
+  mangaAnchor: text('mangaAnchor'),
   pageNum: integer('pageNum').notNull(),
   analysisData: text('analysisData', { mode: 'json' }),
   createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),

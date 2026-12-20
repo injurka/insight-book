@@ -41,7 +41,7 @@ const pageMetrics = computed(() => {
   return [{
     key: 'pages',
     icon: 'mdi:file-check-outline',
-    label: t('bookStats.analyzedPages'),
+    label: t(libraryStore.currentBookInfo?.type === 'manga' ? 'manga.ocrPages' : 'bookStats.analyzedPages'),
     count: analyzedPages,
     total: totalPages,
   }]

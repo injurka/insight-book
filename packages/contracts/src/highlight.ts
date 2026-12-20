@@ -10,6 +10,7 @@ export const HighlightSchema = z.object({
   note: z.string().nullable().default(null),
   color: z.string().default('yellow'),
   chapter: z.string().nullable().default(null),
+  mangaAnchor: z.string().nullish(),
   pageNum: z.coerce.number().default(0),
   analysisData: LlmAnalysisSchema.nullish(),
   createdAt: z.string(),
@@ -22,6 +23,7 @@ export const CreateHighlightRequestSchema = z.object({
   note: z.string().nullable().optional(),
   color: z.string().nullable().optional(),
   chapter: z.string().nullable().optional(),
+  mangaAnchor: z.string().max(160).nullish(),
   pageNum: z.coerce.number().int().min(1, 'Номер страницы должен быть больше 0'),
   analysisData: LlmAnalysisSchema.nullable().optional(),
 })

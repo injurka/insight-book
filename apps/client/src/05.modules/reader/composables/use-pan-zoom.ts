@@ -27,6 +27,35 @@ export function usePanZoom(containerRef: Ref<HTMLElement | null>, wrapperRef: Re
     dragDist.value = 0
   }
 
+  function clampPan() {
+    const wrapper = wrapperRef.value
+    const container = containerRef.value
+
+    if (!wrapper || !container || !wrapper.offsetWidth || !wrapper.offsetHeight)
+      return
+
+    // Scale is relative to the top-left. Keep at least the unscaled
+    // rectangle covered, even while the CSS transform is transitioning.
+    panX.value = Math.max(wrapper.offsetWidth * (1 - scale.value), Math.min(0, panX.value))
+    panY.value = Math.max(wrapper.offsetHeight * (1 - scale.value), Math.min(0, panY.value))
+  }
+
+  function zoomBy(factor: number) {
+    const wrapper = wrapperRef.value
+
+    if (!wrapper)
+      return
+
+    const next = Math.min(maxScale, Math.max(minScale, scale.value * factor))
+    const ratio = next / scale.value
+    const rect = wrapper.getBoundingClientRect()
+    const centerY = (Math.max(0, rect.top) + Math.min(window.innerHeight, rect.bottom)) / 2
+    panX.value -= (wrapper.offsetWidth / 2 - panX.value) * (ratio - 1)
+    panY.value -= (centerY - rect.top) * (ratio - 1)
+    scale.value = next
+    clampPan()
+  }
+
   function handleWheel(e: WheelEvent) {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault()
@@ -54,6 +83,8 @@ export function usePanZoom(containerRef: Ref<HTMLElement | null>, wrapperRef: Re
       panX.value -= e.deltaX
       panY.value -= e.deltaY
     }
+
+    clampPan()
   }
 
   function handleTouchStart(e: TouchEvent) {
@@ -84,6 +115,9 @@ export function usePanZoom(containerRef: Ref<HTMLElement | null>, wrapperRef: Re
       const dy = e.touches[0].clientY - e.touches[1].clientY
       const dist = Math.sqrt(dx * dx + dy * dy)
 
+      if (!initialPinchDist)
+        return
+
       let newScale = initialPinchScale * (dist / initialPinchDist)
       newScale = Math.min(Math.max(minScale, newScale), maxScale)
 
@@ -95,8 +129,8 @@ export function usePanZoom(containerRef: Ref<HTMLElement | null>, wrapperRef: Re
       if (wrapperRef.value) {
         const rect = wrapperRef.value.getBoundingClientRect()
         const scaleRatio = newScale / scale.value
-        panX.value -= (currentPinchCenter.x - rect.left) * (scaleRatio - 1)
-        panY.value -= (currentPinchCenter.y - rect.top) * (scaleRatio - 1)
+        panX.value -= (initialPinchCenter.x - rect.left) * (scaleRatio - 1)
+        panY.value -= (initialPinchCenter.y - rect.top) * (scaleRatio - 1)
       }
 
       panX.value += (currentPinchCenter.x - initialPinchCenter.x)
@@ -122,6 +156,8 @@ export function usePanZoom(containerRef: Ref<HTMLElement | null>, wrapperRef: Re
       panX.value = newPanX
       panY.value = newPanY
     }
+
+    clampPan()
   }
 
   function handleTouchEnd(e: TouchEvent) {
@@ -177,6 +213,7 @@ export function usePanZoom(containerRef: Ref<HTMLElement | null>, wrapperRef: Re
 
       panX.value = newPanX
       panY.value = newPanY
+      clampPan()
     }
   }
 
@@ -209,6 +246,14 @@ export function usePanZoom(containerRef: Ref<HTMLElement | null>, wrapperRef: Re
     window.removeEventListener('mouseup', handleMouseUp)
   }
 
+  const observer = new ResizeObserver(clampPan)
+  watch(wrapperRef, (wrapper) => {
+    observer.disconnect()
+
+    if (wrapper)
+      observer.observe(wrapper)
+  })
+
   let attachedEl: HTMLElement | null = null
 
   watch(containerRef, (el, oldEl) => {
@@ -222,6 +267,8 @@ export function usePanZoom(containerRef: Ref<HTMLElement | null>, wrapperRef: Re
   })
 
   onUnmounted(() => {
+    observer.disconnect()
+
     if (attachedEl)
       detachListeners(attachedEl)
 
@@ -237,5 +284,6 @@ export function usePanZoom(containerRef: Ref<HTMLElement | null>, wrapperRef: Re
     isPinching,
     dragDist,
     resetZoom,
+    zoomBy,
   }
 }

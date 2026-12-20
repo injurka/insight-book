@@ -135,9 +135,9 @@ async function getOcrLayout(
   const blocks: OcrBlock[] = []
   const glmDetail = data.choices?.[0]?.glm_ocr_detail
 
-  if (glmDetail && glmDetail.layout_details && glmDetail.layout_details[0]) {
-    const layoutDetails = glmDetail.layout_details[0]
+  const layoutDetails = glmDetail?.layout_details?.[0]
 
+  if (Array.isArray(layoutDetails)) {
     layoutDetails.forEach((item: GlmOcrLayoutDetail, index: number) => {
       const text = cleanOcrText(item.content)
 
@@ -156,10 +156,17 @@ async function getOcrLayout(
       })
     })
 
-    return blocks
+    if (blocks.length)
+      return blocks
   }
 
   const content = data.choices?.[0]?.message?.content
+
+  if (content == null && (Array.isArray(layoutDetails) || glmDetail?.layout_details?.length === 0))
+    return []
+
+  if (typeof content !== 'string')
+    throw new TypeError('Missing OCR layout and text')
 
   if (content && content.trim() !== '') {
     const lines = content.split('\n')
@@ -256,6 +263,9 @@ async function refineOcrText(
       },
     ]
 
+    // Both refinement attempts share one deadline. Together with the 90 s
+    // layout request this stays within the server's 255 s idle timeout.
+    const refinementSignal = AbortSignal.timeout(120000)
     let response = await fetch(`${apiUrl}/chat/completions`, {
       method: 'POST',
       headers,
@@ -264,7 +274,7 @@ async function refineOcrText(
         messages,
         temperature: 0.1,
       }),
-      signal: AbortSignal.timeout(120000),
+      signal: refinementSignal,
     })
 
     if (response.ok) {
@@ -327,7 +337,7 @@ async function refineOcrText(
             messages: retryMessages,
             temperature: 0.1,
           }),
-          signal: AbortSignal.timeout(120000),
+          signal: refinementSignal,
         })
 
         if (response.ok) {

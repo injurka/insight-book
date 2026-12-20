@@ -1,10 +1,14 @@
-import type { OcrBlock } from '~/01.shared/types/models'
-import { ref } from 'vue'
+import type { Highlight, OcrBlock } from '~/01.shared/types/models'
+import { computed, ref } from 'vue'
 import { hexToRgba, normalizeString } from '~/01.shared/lib/helpers'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useHighlightsStore } from '../store/highlights.store'
 import { useReaderStore } from '../store/reader.store'
+
+function mangaAnchor(box: OcrBlock) {
+  return [box.id, box.x, box.y, box.w, box.h].map(Math.round).join(':')
+}
 
 export function useMangaBubbles(onPointerDown: (e: MouseEvent | TouchEvent, t: string) => void, onWordClick: (e: MouseEvent) => void) {
   const settingsStore = useGlobalSettingsStore()
@@ -27,7 +31,7 @@ export function useMangaBubbles(onPointerDown: (e: MouseEvent | TouchEvent, t: s
     if (analysisStore.wordPopover)
       analysisStore.closePopover()
 
-    if (settingsStore.mangaOcrDisplayMode === 'popover') {
+    if (settingsStore.mangaOcrDisplayMode === 'popover' || (event.detail === 0 && event.currentTarget instanceof HTMLButtonElement) || !box.w || !box.h) {
       event.stopPropagation()
       activeBubble.value = box
       bubbleReference.value = event.currentTarget as HTMLElement
@@ -88,18 +92,73 @@ export function useMangaBubbles(onPointerDown: (e: MouseEvent | TouchEvent, t: s
     }
   }
 
+  function repeatedTexts(blocks: OcrBlock[]) {
+    const repeated = new Set<string>()
+    const seen = new Set<string>()
+
+    for (const box of blocks) {
+      const key = normalizeString(box.text)
+
+      if (seen.has(key))
+        repeated.add(key)
+
+      seen.add(key)
+    }
+
+    return repeated
+  }
+
+  const quoteIndex = computed(() => {
+    const page = readerStore.currentPage
+    const quotes = new Map<string, Highlight[]>()
+
+    if (page) {
+      for (const quote of highlightsStore.highlights) {
+        if (quote.bookId !== page.bookId || quote.pageNum !== page.pageNum)
+          continue
+
+        const text = normalizeString(quote.text)
+
+        if (!quote.mangaAnchor && !text)
+          continue
+
+        const key = quote.mangaAnchor ? `box:${quote.mangaAnchor}` : `text:${text}`
+        const list = quotes.get(key) ?? []
+        list.push(quote)
+        quotes.set(key, list)
+      }
+    }
+
+    return quotes
+  })
+  const repeated = computed(() => repeatedTexts(readerStore.currentPage?.ocrBlocks ?? []))
+
+  function candidates(box: OcrBlock) {
+    const index = quoteIndex.value
+
+    return index.get(`box:${mangaAnchor(box)}`) ?? index.get(`text:${normalizeString(box.text)}`) ?? []
+  }
+
+  function findQuote(box: OcrBlock) {
+    const quotes = candidates(box)
+
+    if (quotes.length !== 1)
+      return null
+
+    const quote = quotes[0]
+
+    return quote.mangaAnchor || !repeated.value.has(normalizeString(box.text)) ? quote : null
+  }
+
+  const matchingQuote = computed(() => activeBubble.value ? findQuote(activeBubble.value) : null)
+  const ambiguousQuotes = computed(() => activeBubble.value && !matchingQuote.value ? candidates(activeBubble.value) : [])
+  const activeAnchor = computed(() => activeBubble.value ? mangaAnchor(activeBubble.value) : null)
+
   function getBubbleHighlightStyle(box: OcrBlock) {
     if (!box?.text || !settingsStore.highlightSavedQuotes)
       return {}
 
-    const rawNorm = normalizeString(box.text)
-    const pageNum = Number(readerStore.currentPage?.pageNum)
-    const pageHighlights = highlightsStore.highlights.filter(h => Number(h.pageNum) === pageNum)
-    const matching = pageHighlights.find((h) => {
-      const hNorm = normalizeString(h.text)
-
-      return rawNorm === hNorm || (hNorm.length >= 2 && (rawNorm.includes(hNorm) || hNorm.includes(rawNorm)))
-    })
+    const matching = findQuote(box)
 
     if (matching) {
       return {
@@ -113,6 +172,9 @@ export function useMangaBubbles(onPointerDown: (e: MouseEvent | TouchEvent, t: s
 
   return {
     activeBubble,
+    activeAnchor,
+    matchingQuote,
+    ambiguousQuotes,
     bubbleReference,
     handleBubbleClick,
     handleBubblePointerDown,

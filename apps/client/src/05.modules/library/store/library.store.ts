@@ -2,6 +2,7 @@ import type { SyncProgressNotificationOptions } from '../model'
 import type { BookSyncOptions } from '../services/book-sync.service'
 import type { Book, BookStats } from '~/01.shared/types/models'
 import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
+import { v4 as uuidv4 } from 'uuid'
 import { useRepos } from '~/00.plugins/di'
 import { useTracking } from '~/01.shared/composables/use-tracking'
 import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
@@ -289,11 +290,24 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   // --- MUTATION: Update Book Info ---
+  async function invalidateChangedOcr(id: number, listBook: Book | undefined, data: Partial<Book>) {
+    const previous = currentBookInfo.value?.id === id ? currentBookInfo.value : listBook
+
+    if (previous?.type === 'manga' && (
+      (data.language !== undefined && data.language !== previous.language)
+      || (data.textDirection !== undefined && data.textDirection !== previous.textDirection)
+    )) {
+      await repos.book.invalidateMangaOcr(id).catch(() => {})
+      previous.analyzedPages = 0
+    }
+  }
+
   const { mutateAsync: updateBookInfoMutation, isLoading: isUpdatingInfo } = useMutation({
     mutation: async ({ id, data }: { id: number, data: Partial<Book> }) => repos.book.updateInfo(id, data),
     async onSuccess(_, { id, data }) {
       // Keep the draft in the dialog until the server confirms the change.
       const listBook = books.value.find(b => b.id === id)
+      await invalidateChangedOcr(id, listBook, data)
 
       if (listBook) {
         Object.assign(listBook, data)
@@ -459,7 +473,7 @@ export const useLibraryStore = defineStore('library', () => {
 
   // --- MUTATION: Create Custom Manga ---
   const { mutateAsync: createCustomMangaMutation, isLoading: isCreatingManga } = useMutation({
-    mutation: async (params: { title: string, author: string, language: string }) =>
+    mutation: async (params: { title: string, author: string, language: string, requestId: string }) =>
       repos.book.createCustomManga({ ...params, type: 'manga' }),
     async onSuccess(res, params) {
       const booksKey = scopedQueryKey(queryKeys.books.all)
@@ -474,8 +488,13 @@ export const useLibraryStore = defineStore('library', () => {
     },
   })
 
-  async function createCustomManga(title: string, author: string, language: string) {
-    const res = await createCustomMangaMutation({ title, author, language })
+  async function createCustomManga(
+    title: string,
+    author: string,
+    language: string,
+    requestId: string = uuidv4(),
+  ) {
+    const res = await createCustomMangaMutation({ title, author, language, requestId })
 
     return res.book
   }
@@ -483,32 +502,37 @@ export const useLibraryStore = defineStore('library', () => {
   // --- MUTATION: Upload Manga Chapter ---
   const { mutateAsync: uploadMangaChapterMutation, isLoading: isUploadingChapter } = useMutation({
     mutation: async ({ bookId, fd }: { bookId: number, fd: FormData }) => repos.book.appendMangaChapter(bookId, fd),
-    onSuccess(res, { bookId }) {
-      const index = books.value.findIndex(b => b.id === bookId)
+    async onSuccess(res, { bookId }) {
+      const appended = res.book
+      const toc = appended.toc ?? []
+      const existing = books.value.find(b => b.id === bookId)
 
-      if (index !== -1)
-        Object.assign(books.value[index], res.book)
+      if (existing)
+        Object.assign(existing, appended)
 
       if (currentBookInfo.value?.id === bookId) {
-        Object.assign(currentBookInfo.value, res.book)
-
-        if (typeof res.book.toc === 'string') {
-          try {
-            currentBookInfo.value.toc = JSON.parse(res.book.toc)
-          }
-          catch { }
-        }
+        Object.assign(currentBookInfo.value, appended)
+        await repos.book.saveLocalBookInfo(bookId, currentBookInfo.value).catch(() => {})
       }
 
-      queryCache.invalidateQueries({ key: queryKeys.books.all })
-      queryCache.invalidateQueries({ key: queryKeys.books(bookId) })
+      const tocKey = scopedQueryKey(queryKeys.toc(bookId))
+      queryCache.cancelQueries({ key: tocKey })
+      queryCache.setQueryData(tocKey, toc)
+      await repos.book.saveLocalToc(bookId, toc).catch(() => {})
+      await queryCache.invalidateQueries({ key: queryKeys.books.all })
 
       return res.book
     },
   })
 
-  async function uploadMangaChapter(bookId: number, chapterTitle: string, files: File[]) {
+  async function uploadMangaChapter(
+    bookId: number,
+    chapterTitle: string,
+    files: File[],
+    requestId: string = uuidv4(),
+  ) {
     const fd = new FormData()
+    fd.append('requestId', requestId)
     fd.append('chapterTitle', chapterTitle)
     files.forEach(f => fd.append('files', f))
 
@@ -571,7 +595,7 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   async function startWholeBookSync(bookId: number, options: BookSyncOptions, notificationOptions?: SyncProgressNotificationOptions): Promise<void> {
-    const book = books.value.find(b => b.id === bookId) || currentBookInfo.value
+    const book = currentBookInfo.value?.id === bookId ? currentBookInfo.value : books.value.find(b => b.id === bookId)
 
     await runWholeBookSync(book, options, notificationOptions)
 
