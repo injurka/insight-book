@@ -107,6 +107,7 @@ async function refreshPendingCountForScope(scope: string | null): Promise<number
       .count()
     const failed = await offlineDb.outboxMutations.where('[scope+status]')
       .equals([scope, 'failed'])
+      .filter(row => row.type !== 'activity.heartbeat')
       .toArray()
 
     if (scope !== getCacheScope())

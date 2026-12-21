@@ -147,6 +147,22 @@ describe('outboxService', () => {
     expect(failedByType.value.size).toBe(0)
   })
 
+  it('hides failed activity intervals while surfacing user changes', async () => {
+    await outboxService.enqueueHeartbeat({ seconds: 14, section: 'srs', occurredAt: new Date().toISOString() }, 'interval')
+    await offlineDb.outboxMutations.toCollection().modify({ status: 'failed', conflictedChange: true })
+    await outboxService.refreshPendingCount()
+    expect(failedOutboxCount.value).toBe(0)
+    expect(failedByType.value.size).toBe(0)
+    expect(conflictedChangesCount.value).toBe(0)
+
+    await outboxService.enqueueDictionaryReview(41, 1)
+    await offlineDb.outboxMutations.toCollection().modify({ status: 'failed' })
+    await outboxService.refreshPendingCount()
+    expect(failedOutboxCount.value).toBe(1)
+    expect([...failedByType.value]).toEqual([['dictionary.submitReview', 1]])
+    expect(await offlineDb.outboxMutations.count()).toBe(2)
+  })
+
   it('retains offline training intervals with their original date until acknowledged', async () => {
     const { activityRepository } = await import('../repositories/activity.repository')
     setNavigatorOnline(false)
