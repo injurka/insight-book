@@ -60,7 +60,12 @@ self.onmessage = async (event: MessageEvent) => {
         result = await processMobi(payload.filePath, payload.filename, payload.userId)
         break
       case 'processCbz':
-        result = await processCbz(payload.filePath, payload.filename, payload.userId)
+        result = await processCbz(
+          payload.filePath,
+          payload.filename,
+          payload.userId,
+          (saved, total) => self.postMessage({ id, progress: { saved, total } }),
+        )
         break
       case 'tokenizeHtmlPage':
         result = await tokenizeHtmlPage(payload.html, payload.language)

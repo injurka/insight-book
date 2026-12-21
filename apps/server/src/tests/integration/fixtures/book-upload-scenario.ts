@@ -92,11 +92,11 @@ function multipart(endpoint: string, form: FormData) {
   return fetch(new URL(`/api/books/${endpoint}`, server.url), { method: 'POST', body: form })
 }
 
-function upload(name: string, content: string | Uint8Array<ArrayBufferLike>) {
+function upload(name: string, content: string | Uint8Array<ArrayBufferLike>, background = false) {
   const form = new FormData()
   form.append('file', new File([typeof content === 'string' ? content : Uint8Array.from(content)], name, { type: 'application/octet-stream' }))
 
-  return multipart('upload', form)
+  return multipart(background ? 'upload?background=1' : 'upload', form)
 }
 
 async function successfulBook(response: Response, label: string) {
@@ -199,7 +199,20 @@ async function verifyText(
 }
 
 async function verifyUpload(fixture: (typeof uploadFixtures)[number], name: string) {
-  const book = await successfulBook(await upload(name, fixture.bytes), name)
+  const background = name.endsWith('.cbz')
+  let response = await upload(name, fixture.bytes, background)
+
+  if (background) {
+    const { jobId } = await response.json() as { jobId: string }
+    assert(jobId)
+    do {
+      await Bun.sleep(20)
+      response = await fetch(new URL(`/api/books/upload/${jobId}`, server.url))
+      assert.equal(response.status, 200)
+    } while ('jobId' in (await response.clone().json() as object))
+  }
+
+  const book = await successfulBook(response, name)
   assert.equal(book.type, fixture.type, name)
   assert.equal(book.language, fixture.language, name)
 

@@ -121,11 +121,16 @@ export const bookController = new Elysia({ prefix: '/api/books' })
     requireAuth: true,
     body: t.Object({ file: t.File() }),
   })
-  .post('/upload', async ({ userId, body, request }) => {
+  .get('/upload/:jobId', ({ userId, params, set }) => {
+    set.headers['cache-control'] = 'no-store'
+
+    return bookUploadService.getImport(userId!, params.jobId)
+  }, { requireAuth: true })
+  .post('/upload', async ({ userId, body, request, query }) => {
     bookUploadLimiter(`book-upload:${userId}:${getClientIp(request)}`)
     const file = body.file as File
 
-    return bookUploadService.uploadBook(userId!, file)
+    return bookUploadService.uploadBook(userId!, file, query.background === '1')
   }, {
     requireAuth: true,
     body: t.Object({ file: t.File() }),

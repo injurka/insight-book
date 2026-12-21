@@ -1,4 +1,4 @@
-import type { MangaConfig, VolumeConfig } from '../types'
+import type { CatalogBook, MangaConfig, VolumeConfig } from '../types'
 
 export function parseMangaConfig(content: string): MangaConfig {
   let parsed: any
@@ -38,7 +38,6 @@ export function parseMangaConfig(content: string): MangaConfig {
   })
 
   return {
-    legacy: parsed.legacy,
     url: typeof parsed.url === 'string' ? parsed.url : undefined,
     series: typeof parsed.series === 'string' ? parsed.series : undefined,
     groups: Array.isArray(parsed.groups) ? parsed.groups.filter((g: any) => typeof g === 'string') : undefined,
@@ -54,17 +53,17 @@ export function bookId(url: string) {
   return id
 }
 
-export function parseCatalog(content: string): MangaConfig[] {
+export function parseCatalog(content: string): CatalogBook[] {
   const data = JSON.parse(content)
   if (!Array.isArray(data?.books) || !data.books.length)
     throw new Error('Нужен непустой массив books')
-  return data.books.map((item: MangaConfig) => {
+  return data.books.map((item: CatalogBook) => {
     if (!item?.url)
       throw new Error('Укажите url для каждой книги')
     bookId(item.url)
-    if (item.legacy !== undefined && (!Array.isArray(item.legacy) || item.legacy.some(p => typeof p !== 'string' || !p || p.split(/[\\/]/).includes('..') || p.startsWith('/'))))
-      throw new Error('В legacy нужны пути внутри downloads')
-    return parseMangaConfig(JSON.stringify({ ...item, volumes: item.volumes ?? [] }))
+    if (typeof item.series !== 'string' || !item.series.trim())
+      throw new Error('Укажите название series для каждой книги')
+    return { series: item.series.trim(), url: item.url }
   })
 }
 

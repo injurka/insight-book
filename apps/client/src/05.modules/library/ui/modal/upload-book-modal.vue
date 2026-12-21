@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { v4 as uuidv4 } from 'uuid'
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { useAuthStore } from '~/01.shared/store/auth.store'
@@ -33,6 +33,10 @@ const archiveAccept = /android/i.test(navigator.userAgent)
 const activeTab = ref<'file' | 'images'>('file')
 const isUploading = ref(false)
 const archiveName = ref('')
+const elapsed = ref(0)
+const idle = ref(0)
+let lastProgress = 0
+const pages = ref<{ saved: number, total: number }>()
 const sent = ref(0)
 const total = ref(0)
 const uploadProgressText = ref('')
@@ -48,6 +52,7 @@ const customManga = ref({
   ],
 })
 
+const pagePercent = computed(() => pages.value?.total ? Math.floor(100 * pages.value.saved / pages.value.total) : 0)
 const percent = computed(() => total.value ? Math.min(100, Math.floor(sent.value * 100 / total.value)) : 0)
 const tabItems = computed(() => [
   { id: 'file', label: t('library.readyFile') },
@@ -63,6 +68,21 @@ const canSubmitManga = computed(() => {
   return customManga.value.title.trim().length > 0
     && customManga.value.chapters.some(c => c.files.length > 0)
 })
+
+watch(archiveName, (name, _, onCleanup) => {
+  if (!name)
+    return
+
+  const started = Date.now()
+  lastProgress = started
+  elapsed.value = 0
+  idle.value = 0
+  const timer = setInterval(() => {
+    elapsed.value = Math.floor((Date.now() - started) / 1000)
+    idle.value = Math.floor((Date.now() - lastProgress) / 1000)
+  }, 1000)
+  onCleanup(() => clearInterval(timer))
+}, { flush: 'sync' })
 
 function triggerArchiveUpload() {
   if (networkStore.effectiveOffline) {
@@ -127,12 +147,20 @@ async function uploadArchive(file: File) {
   }
 
   isUploading.value = true
+  pages.value = undefined
   archiveName.value = file.name
   sent.value = 0
   total.value = file.size
 
   try {
     const book = await store.uploadBook(file, (progress) => {
+      pages.value = progress.pages
+
+      if (progress.loaded > sent.value) {
+        lastProgress = Date.now()
+        idle.value = 0
+      }
+
       sent.value = progress.loaded
       total.value = progress.total || file.size
     })
@@ -247,13 +275,30 @@ async function submitCustomManga() {
       <Icon icon="mdi:cloud-upload-outline" class="spin-icon pulse" />
       <template v-if="archiveName">
         <h3 role="status">
-          {{ t(percent === 100 ? 'library.processingArchive' : 'library.sendingArchive') }}
+          <template v-if="pages">
+            {{ t(!pages.total ? 'library.preparingPages' : pages.saved === pages.total ? 'library.finishingImport' : 'library.savingPages') }}
+          </template>
+          <template v-else>
+            {{ t(percent === 100 ? 'library.processingArchive' : 'library.sendingArchive') }}
+          </template>
         </h3>
         <p class="archive-name">
           {{ archiveName }}
         </p>
-        <KitProgress :value="percent" :label="t('library.sendingArchive')" />
-        <p>{{ percent }}% · {{ (sent / 1_048_576).toFixed(1) }} / {{ (total / 1_048_576).toFixed(1) }} {{ t('library.uploadUnit') }}</p>
+        <template v-if="pages">
+          <template v-if="pages.total">
+            <KitProgress :value="pagePercent" :label="t('library.savingPages')" />
+            <p><strong>{{ pagePercent }}%</strong> · {{ t('library.savedPages', pages) }}</p>
+          </template>
+        </template>
+        <template v-else>
+          <KitProgress :value="percent" :label="t('library.sendingArchive')" />
+          <p><strong>{{ percent }}%</strong> · {{ (sent / 1_048_576).toFixed(1) }} / {{ (total / 1_048_576).toFixed(1) }} {{ t('library.uploadUnit') }}</p>
+        </template>
+        <p>{{ t('library.uploadElapsed', { seconds: elapsed }) }}</p>
+        <p v-if="percent < 100 && idle >= 15" role="status">
+          {{ t('library.uploadIdle', { seconds: idle }) }}
+        </p>
       </template>
       <template v-else>
         <h3>{{ t('library.uploadingWait') }}</h3>
@@ -552,6 +597,10 @@ async function submitCustomManga() {
   text-align: center;
   padding: 48px 16px;
 
+  strong {
+    color: var(--fg-primary-color);
+    font-size: 1.4rem;
+  }
   .archive-name {
     overflow-wrap: anywhere;
     max-width: 100%;

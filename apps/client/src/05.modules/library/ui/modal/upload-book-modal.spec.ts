@@ -184,7 +184,16 @@ describe('upload-book-modal.vue', () => {
       writable: false,
     })
 
-    await fileInput.trigger('change')
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+
+    try {
+      await fileInput.trigger('change')
+      await vi.advanceTimersByTimeAsync(15000)
+      expect(wrapper.text()).toContain('library.uploadIdle')
+    }
+    finally {
+      vi.useRealTimers()
+    }
 
     const dialog = wrapper.findComponent(KitDialogStub)
     expect(dialog.props('closable')).toBe(false)
@@ -195,9 +204,14 @@ describe('upload-book-modal.vue', () => {
     report({ loaded: 3, total: 10 })
     await flushPromises()
     expect(wrapper.text()).toContain('30%')
+    expect(wrapper.text()).not.toContain('library.uploadIdle')
     report({ loaded: 10, total: 10 })
     await flushPromises()
     expect(wrapper.text()).toContain('library.processingArchive')
+    report({ loaded: 10, total: 10, pages: { saved: 40, total: 185 } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('library.savingPages')
+    expect(wrapper.text()).toContain('21%')
 
     // Finish upload
     resolveUpload({ id: 1 })

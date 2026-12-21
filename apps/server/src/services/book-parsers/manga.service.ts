@@ -114,7 +114,12 @@ export async function extractArchiveEntries(filePath: string, filename: string):
   }))
 }
 
-export async function processCbz(filePath: string, filename: string, userId: number): Promise<number> {
+export async function processCbz(
+  filePath: string,
+  filename: string,
+  userId: number,
+  report?: (saved: number, total: number) => void,
+): Promise<number> {
   const mangaDir = filePath.replace(/\.(cbz|cbr|zip|rar)$/i, '')
   const storageFolder = `books/${path.basename(mangaDir)}`
   let coverKey: string | undefined
@@ -175,6 +180,8 @@ export async function processCbz(filePath: string, filename: string, userId: num
     let chapter: TocItem | undefined
     const coverEntry = imageEntries[0]
     const coverBuffer = coverEntry.getData()
+    let saved = 0
+    report?.(saved, imageEntries.length)
     const coverMetadata = await readImageMetadata(coverBuffer)
     const coverExt = `.${coverMetadata.format}`
     coverKey = `covers/${crypto.randomUUID()}${coverExt}`
@@ -197,6 +204,8 @@ export async function processCbz(filePath: string, filename: string, userId: num
         const ext = `.${dimensions.format}`
         const key = `${storageFolder}/page_${pageNum}${ext}`
         const imageUrl = await storageService.uploadFile(key, buffer, imageMime(ext))
+
+        report?.(++saved, imageEntries.length)
 
         return {
           imageBytes: buffer.byteLength,

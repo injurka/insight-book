@@ -154,12 +154,23 @@ export const api = {
       const fd = new FormData()
       fd.append('file', file)
 
-      return request<{ success: boolean, book: Book }>('/api/books/upload', {
+      type UploadResult = { success: boolean, book: Book } | { jobId: string, saved: number, total: number }
+      let result = await request<UploadResult>('/api/books/upload', {
+        query: { background: '1' },
         method: 'POST',
         body: fd,
         onUploadProgress,
         timeout: 15 * 60_000,
       })
+
+      while (result && 'jobId' in result) {
+        const { jobId, saved, total } = result
+        onUploadProgress?.({ loaded: file.size, total: file.size, pages: { saved, total } })
+        await new Promise(resolve => setTimeout(resolve, 1500))
+        result = await request<UploadResult>(`/api/books/upload/${encodeURIComponent(jobId)}`, { cache: 'no-store' })
+      }
+
+      return result
     },
 
     createCustomBook: async (data: { title: string, author?: string | null, language: string, type: string, requestId?: string }) =>

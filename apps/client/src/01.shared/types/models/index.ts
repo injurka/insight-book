@@ -392,6 +392,7 @@ export interface CatalogPluginRecord {
 }
 
 export interface UploadProgress {
+  pages?: { saved: number, total: number }
   loaded: number
   total: number
 }

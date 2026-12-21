@@ -1,4 +1,4 @@
-import type { MangaConfig } from './types'
+import type { CatalogBook, MangaConfig } from './types'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -25,7 +25,7 @@ async function main() {
 
   let target = process.argv[2] || (existsSync('manga-config.json') ? 'manga-config.json' : '')
   let autoConfig: MangaConfig | undefined
-  let catalogBook: MangaConfig | undefined
+  let catalogBook: CatalogBook | undefined
   while (true) {
     if (target.endsWith('.json')) {
       const content = readFileSync(target, 'utf8')
@@ -34,7 +34,7 @@ async function main() {
         const choice = await select({
           message: 'Что открыть?',
           options: [
-            ...books.map((book, i) => ({ value: i, label: book.series || book.url!, hint: book.url })),
+            ...books.map((book, i) => ({ value: i, label: book.series, hint: book.url })),
             { value: -1, label: 'Другая манга или JSON-файл' },
           ],
         })
@@ -42,7 +42,7 @@ async function main() {
           return
         if (choice >= 0) {
           catalogBook = books[choice]
-          target = catalogBook.url!
+          target = catalogBook.url
           break
         }
         target = ''
@@ -61,6 +61,16 @@ async function main() {
   }
   const targetUrl = target
   const id = bookId(target)
+  if (!catalogBook && !autoConfig && existsSync('manga-config.json')) {
+    try {
+      const content = readFileSync('manga-config.json', 'utf8')
+      if (JSON.parse(content)?.books)
+        catalogBook = parseCatalog(content).find(book => bookId(book.url) === id)
+    }
+    catch {
+      log.warn('Локальный каталог недоступен, продолжаем по URL')
+    }
+  }
   const preset = catalogBook || autoConfig
   const s = spinner()
   s.start('Запуск браузера и обход защиты...')
@@ -84,8 +94,8 @@ async function main() {
     let selectedGroups: typeof mangaInfo.groups = []
 
     // Автоматический выбор групп на основе конфига
-    if (preset?.groups?.length) {
-      const filters = preset.groups
+    if (autoConfig?.groups?.length) {
+      const filters = autoConfig.groups
       selectedGroups = mangaInfo.groups.filter(g =>
         filters.some(filter => g.name.toLowerCase().includes(filter.toLowerCase())),
       )
@@ -102,7 +112,7 @@ async function main() {
     if (selectedGroups.length === 0) {
       const groupOptions = mangaInfo.groups.map((g, idx) => ({
         value: idx,
-        label: `${g.name} (${g.chapters.length} глав)`,
+        label: `${g.name.replace('单行本', 'Тома').replace('单话', 'Главы').replace('番外篇', 'Бонусы')} · ${g.chapters.length}`,
       }))
 
       const selectedIndices = await multiselect({
@@ -116,14 +126,14 @@ async function main() {
         return
       }
 
-      selectedGroups = (selectedIndices as number[]).map(i => mangaInfo.groups[i])
+      selectedGroups = mangaInfo.groups.filter((_, i) => selectedIndices.includes(i))
     }
 
     const all = selectedGroups.flatMap(g => g.chapters).filter(c => c.pages > 0)
     const chaptersToDownload = [...new Map(all.map(c => [c.url, c])).values()]
     if (!chaptersToDownload.length)
       throw new Error('В выбранных группах нет доступных глав')
-    const local = scanLibrary(DOWNLOADS_DIR, id, chaptersToDownload, catalogBook?.legacy || [], msg => log.warn(msg))
+    const local = scanLibrary(DOWNLOADS_DIR, id, chaptersToDownload, msg => log.warn(msg))
     const pending = chaptersToDownload.filter(c => !local.get(c.url)?.ready)
     const missing = chaptersToDownload.filter(c => !local.has(c.url))
     const ranges = (list: typeof all) => {
@@ -151,7 +161,8 @@ async function main() {
           options: [
             ...(pending.length ? [{ value: 'resume', label: `Продолжить — ${pending.length} глав, из сети ${missing.length}` }] : [{ value: 'exit', label: 'Всё скачано · выйти' }]),
             ...(pending.length !== missing.length && missing.length ? [{ value: 'missing', label: 'Только отсутствующие отдельным файлом' }] : []),
-            ...(catalogBook?.volumes.length ? [{ value: 'volumes', label: 'Выбрать тома из каталога' }] : []),
+            { value: 'items', label: 'Выбрать тома или главы по названию · отдельный файл на каждый' },
+            ...(selectedGroups.length > 1 ? [{ value: 'tabs', label: 'Отдельный файл на каждую выбранную группу' }] : []),
             { value: 'single', label: 'Все главы или свои диапазоны' },
             { value: 'split', label: 'Разбить по другому JSON' },
             ...(pending.length ? [{ value: 'exit', label: 'Выйти' }] : []),
@@ -164,8 +175,32 @@ async function main() {
       const chapters = mode === 'resume' ? pending : missing
       batches.push({ title: `Главы ${ranges(chapters).slice(0, 60)}`, chapters })
     }
-    else if (mode === 'split' || mode === 'volumes') {
-      let config = mode === 'volumes' ? catalogBook : autoConfig
+    else if (mode === 'items') {
+      const selected = await multiselect({
+        message: 'Выберите тома или главы пробелом',
+        options: chaptersToDownload.map(({ url, title, pages }) => ({
+          value: url,
+          label: `${title} · ${pages} стр.`,
+          hint: local.has(url) ? 'на диске' : 'скачать',
+        })),
+        required: true,
+      })
+      if (isCancel(selected))
+        return
+      for (const chapter of chaptersToDownload) {
+        if (selected.includes(chapter.url))
+          batches.push({ title: chapter.title, chapters: [chapter] })
+      }
+    }
+    else if (mode === 'tabs') {
+      for (const group of selectedGroups) {
+        const chapters = group.chapters.filter(c => c.pages > 0)
+        if (chapters.length)
+          batches.push({ title: group.name, chapters })
+      }
+    }
+    else if (mode === 'split') {
+      let config = autoConfig
       if (!config) {
         const configPath = await text({
           message: 'Укажите путь к JSON-файлу конфига (например, config.json):',
@@ -207,21 +242,7 @@ async function main() {
 
       log.info(`✅ Успешно распарсено томов: ${config.volumes.length}`)
 
-      let volumes = config.volumes
-      if (mode === 'volumes') {
-        const selected = await multiselect({
-          message: 'Выберите тома для сборки',
-          options: volumes.map((vol, value) => {
-            const chapters = chaptersToDownload.slice(vol.start - 1, vol.end)
-            return { value, label: vol.title, hint: `локально ${chapters.filter(c => local.has(c.url)).length}/${chapters.length}` }
-          }),
-          required: true,
-        })
-        if (isCancel(selected))
-          return
-        volumes = volumes.filter((_, i) => selected.includes(i))
-      }
-      for (const vol of volumes) {
+      for (const vol of config.volumes) {
         const startIdx = vol.start - 1
         const endIdx = vol.end
         const volChapters = chaptersToDownload.slice(Math.max(0, startIdx), Math.min(chaptersToDownload.length, endIdx))

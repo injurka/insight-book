@@ -7,6 +7,7 @@ interface Task {
   id: number
   type: string
   payload: unknown
+  onProgress?: (saved: number, total: number) => void
   timeoutMs: number
   timer?: ReturnType<typeof setTimeout>
   resolve: (value: unknown) => void
@@ -116,6 +117,12 @@ function createWorker(): Worker {
       return
 
     const task = taskCallbacks.get(id)
+
+    if (task && event.data.progress) {
+      task.onProgress?.(event.data.progress.saved, event.data.progress.total)
+
+      return
+    }
 
     if (task) {
       clearTaskTimer(task)
@@ -257,7 +264,12 @@ export function terminatePool(): void {
   }
 }
 
-export function runWorkerTask<T = unknown>(type: string, payload: unknown, timeoutMs = DEFAULT_TASK_TIMEOUT_MS): Promise<T> {
+export function runWorkerTask<T = unknown>(
+  type: string,
+  payload: unknown,
+  timeoutMs = DEFAULT_TASK_TIMEOUT_MS,
+  onProgress?: Task['onProgress'],
+): Promise<T> {
   if (isTerminated) {
     return Promise.reject(new Error('Worker pool has been terminated'))
   }
@@ -273,6 +285,7 @@ export function runWorkerTask<T = unknown>(type: string, payload: unknown, timeo
       type,
       payload,
       timeoutMs,
+      onProgress,
       resolve: resolve as (value: unknown) => void,
       reject,
     })

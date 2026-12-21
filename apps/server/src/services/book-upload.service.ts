@@ -11,8 +11,34 @@ import { unreadableBook } from './book-parsers/book-parser.utils'
 import { resolveBookUploadFormat } from './book-upload-format'
 import { checkBookLimit } from './limits.service'
 
+// Leave room for the response within the 255-second HTTP idle timeout.
+const MANGA_IMPORT_TIMEOUT_MS = 240_000
+
 export class BookUploadService {
-  async uploadBook(userId: number, file: File) {
+  private readonly imports = new Map<string, {
+    userId: number
+    saved: number
+    total: number
+    bookId?: number
+    error?: Error
+  }>()
+
+  async getImport(userId: number, jobId: string) {
+    const job = this.imports.get(jobId)
+
+    if (!job || job.userId !== userId)
+      throw new AppError(404, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'Import not found')
+
+    if (job.error)
+      throw job.error
+
+    if (job.bookId)
+      return { success: true, book: await bookRepository.findFirstBook(job.bookId) }
+
+    return { jobId, saved: job.saved, total: job.total }
+  }
+
+  async uploadBook(userId: number, file: File, background = false) {
     await checkBookLimit(userId)
 
     if (file.size === 0)
@@ -39,7 +65,32 @@ export class BookUploadService {
 
     try {
       await Bun.write(filePath, file)
-      bookId = await runWorkerTask(worker, { filePath, filename, userId })
+
+      if (background && worker === 'processCbz') {
+        const jobId = crypto.randomUUID()
+        const job = { userId, saved: 0, total: 0 }
+        this.imports.set(jobId, job)
+        void runWorkerTask<number>(
+          worker,
+          { filePath, filename, userId },
+          15 * 60_000,
+          (saved, total) => {
+            Object.assign(job, { saved, total })
+          },
+        ).then((id) => {
+          Object.assign(job, { bookId: id })
+        }).catch(async (error) => {
+          Object.assign(job, { error })
+          await unlink(filePath).catch(() => {})
+        }).finally(() => {
+          setTimeout(() => this.imports.delete(jobId), 10 * 60_000).unref()
+        })
+
+        return { jobId, saved: 0, total: 0 }
+      }
+
+      const timeoutMs = worker === 'processCbz' ? MANGA_IMPORT_TIMEOUT_MS : undefined
+      bookId = await runWorkerTask(worker, { filePath, filename, userId }, timeoutMs)
     }
     catch (err) {
       await unlink(filePath).catch(() => {})
