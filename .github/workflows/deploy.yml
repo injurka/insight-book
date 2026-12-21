@@ -463,7 +463,7 @@ jobs:
           bunx tauri icon ../client/public/logo.png
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Build Android APK
         run: bun run --cwd apps/native tauri:android:build
