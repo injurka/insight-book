@@ -29,12 +29,12 @@
     "typecheck": "bunx tsc --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1182.0",
+    "@aws-sdk/client-s3": "^3.1193.0",
     "@clack/prompts": "^1.9.0",
     "@injurka/insight-book-contracts": "workspace:*",
     "@injurka/insight-book-language-utils": "workspace:*",
     "@libsql/client": "^0.18.0",
-    "@sentry/bun": "^11.22.0",
+    "@sentry/bun": "^11.28.0",
     "adm-zip": "^0.6.1",
     "az": "^0.2.3",
     "cheerio": "^1.2.0",
@@ -44,7 +44,7 @@
     "epub2": "^3.0.2",
     "jsonwebtoken": "^9.0.3",
     "kuromoji": "^0.1.2",
-    "node-html-parser": "^9.0.7",
+    "node-html-parser": "^9.0.22",
     "node-unrar-js": "^2.0.2",
     "nodejieba": "^3.5.8",
     "pino": "^10.4.0",
