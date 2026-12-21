@@ -132,6 +132,41 @@ describe('upload-book-modal.vue', () => {
     expect(wrapper.get('input[type="file"]').element.hasAttribute('accept')).toBe(hasFilter)
   })
 
+  it('highlights the pane and uploads one dropped book', async () => {
+    uploadBookMock.mockResolvedValue({ id: 1 })
+    const wrapper = mountUploadModal()
+    const pane = wrapper.get('.archive-pane')
+    const file = new File(['contents'], 'book.EPUB')
+    const dataTransfer = { types: ['Files'], files: [file] }
+    await pane.trigger('dragover', { dataTransfer })
+    expect(pane.classes()).toContain('drag-active')
+    await pane.get('h4').trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(uploadBookMock.mock.calls).toEqual([[file]])
+    expect(wrapper.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('rejects multiple books and unsupported files', async () => {
+    const pane = mountUploadModal().get('.archive-pane')
+    const book = new File([], 'book.epub')
+
+    for (const files of [[book, book], [new File([], 'other.exe')]])
+      await pane.trigger('drop', { dataTransfer: { files } })
+
+    expect(uploadBookMock).not.toHaveBeenCalled()
+    expect(toastError).toHaveBeenCalledTimes(2)
+  })
+
+  it('selects dropped pages and preserves them after an invalid drop', async () => {
+    const area = mountUploadModal().get('.file-drop-area')
+    const files = ['1.png', '2.png'].map(name => new File([], name, { type: 'image/png' }))
+    await area.trigger('drop', { dataTransfer: { files } })
+    expect(area.classes()).toContain('has-files')
+    await area.trigger('drop', { dataTransfer: { files: [new File([], 'book.pdf')] } })
+    expect(toastError).toHaveBeenCalledWith('library.dropImagesError')
+    expect(area.classes()).toContain('has-files')
+  })
+
   it('hides close button and sets closable=false while uploading is in progress', async () => {
     let resolveUpload!: (value: unknown) => void
     const uploadPromise = new Promise((resolve) => {

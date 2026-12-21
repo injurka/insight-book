@@ -22,9 +22,12 @@ const { t } = useI18n()
 const authStore = useAuthStore()
 const archiveInputRef = useTemplateRef<HTMLInputElement>('archiveInputRef')
 // Android's picker can report books without a known extension as generic binary files.
+const archiveExtensions = '.epub,.fb2,.docx,.txt,.md,.markdown,.srt,.vtt,.ass,.ssa,.html,.htm,.pdf,.mobi,.azw,.azw3,.prc,.cbz,.cbr,.zip,.rar'
+const imageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/avif']
+const dropTarget = ref<'book' | number>()
 const archiveAccept = /android/i.test(navigator.userAgent)
   ? undefined
-  : '.epub,.fb2,.docx,.txt,.md,.markdown,.srt,.vtt,.ass,.ssa,.html,.htm,.pdf,.mobi,.azw,.azw3,.prc,.cbz,.cbr,.zip,.rar'
+  : archiveExtensions
 
 const activeTab = ref<'file' | 'images'>('file')
 const isUploading = ref(false)
@@ -65,37 +68,80 @@ function triggerArchiveUpload() {
 
   archiveInputRef.value?.click()
 }
-async function onArchiveSelected(e: Event) {
+function onDragOver(event: DragEvent, target: 'book' | number) {
+  if (!event.dataTransfer?.types.includes('Files'))
+    return
+
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'copy'
+  dropTarget.value = target
+}
+
+function onDragLeave(event: DragEvent) {
+  if (!(event.relatedTarget instanceof Node && (event.currentTarget as HTMLElement).contains(event.relatedTarget)))
+    dropTarget.value = undefined
+}
+
+function onDrop(event: DragEvent, idx?: number) {
+  dropTarget.value = undefined
+  const files = Array.from(event.dataTransfer?.files ?? [])
+
+  if (!files.length || isUploading.value)
+    return
+
+  if (idx !== undefined) {
+    if (idx < nextChapter.value)
+      return
+
+    if (files.some(file => !imageTypes.includes(file.type)))
+      return toast.error(t('library.dropImagesError'))
+
+    customManga.value.chapters[idx].files = files
+
+    return
+  }
+
+  const file = files[0]
+
+  if (files.length !== 1 || !archiveExtensions.split(',').some(ext => file.name.toLowerCase().endsWith(ext)))
+    return toast.error(t('library.dropBookError'))
+
+  void uploadArchive(file)
+}
+
+function onArchiveSelected(e: Event) {
+  const target = e.target as HTMLInputElement
+  const file = target.files?.[0]
+  target.value = ''
+
+  if (file)
+    void uploadArchive(file)
+}
+
+async function uploadArchive(file: File) {
   if (networkStore.effectiveOffline) {
     toast.warn(t('network.needOnline'))
 
     return
   }
 
-  const target = e.target as HTMLInputElement
+  isUploading.value = true
+  uploadProgressText.value = t('library.uploadingAndProcessing')
 
-  if (target.files && target.files.length > 0) {
-    const file = target.files[0]
-    target.value = ''
+  try {
+    const book = await store.uploadBook(file)
+    void authStore.checkAuth().catch(error => console.warn('Could not refresh account after book upload', error))
+    toast.success(t('library.uploadSuccess'))
+    visible.value = false
 
-    isUploading.value = true
-    uploadProgressText.value = t('library.uploadingAndProcessing')
-
-    try {
-      const book = await store.uploadBook(file)
-      void authStore.checkAuth().catch(error => console.warn('Could not refresh account after book upload', error))
-      toast.success(t('library.uploadSuccess'))
-      visible.value = false
-
-      if (book?.id && book.type !== 'manga')
-        store.analyzeVocabulary(book.id).catch(e => console.error('Auto vocab analysis failed', e))
-    }
-    catch (err) {
-      toast.error(err instanceof Error ? err.message : t('library.uploadError'))
-    }
-    finally {
-      isUploading.value = false
-    }
+    if (book?.id && book.type !== 'manga')
+      store.analyzeVocabulary(book.id).catch(e => console.error('Auto vocab analysis failed', e))
+  }
+  catch (err) {
+    toast.error(err instanceof Error ? err.message : t('library.uploadError'))
+  }
+  finally {
+    isUploading.value = false
   }
 }
 function addChapter() {
@@ -199,7 +245,13 @@ async function submitCustomManga() {
     <div v-else class="upload-modal-content">
       <KitTabs v-model="activeTab" :items="tabItems" :cache="false">
         <template #file>
-          <div class="tab-pane archive-pane">
+          <div
+            class="tab-pane archive-pane"
+            :class="{ 'drag-active': dropTarget === 'book' }"
+            @dragover="onDragOver($event, 'book')"
+            @dragleave="onDragLeave"
+            @drop.prevent="onDrop($event)"
+          >
             <Icon icon="mdi:file-document-multiple-outline" class="pane-icon" />
             <h4>EPUB, FB2, DOCX, TXT, MD, PDF, MOBI, SRT, HTML, CBZ, CBR, ZIP</h4>
             <p>{{ t('library.uploadReadyBook') }}</p>
@@ -279,14 +331,21 @@ async function submitCustomManga() {
                       :id="`file-${chapter.id}`"
                       type="file"
                       multiple
-                      accept="image/jpeg, image/png, image/webp, image/avif"
+                      :accept="imageTypes.join(',')"
                       class="hidden-file-input"
                       @change="handleChapterFiles(idx, $event)"
                     >
 
-                    <label :for="`file-${chapter.id}`" class="file-drop-area" :class="{ 'has-files': chapter.files.length > 0 }">
+                    <label
+                      :for="`file-${chapter.id}`"
+                      class="file-drop-area"
+                      :class="{ 'has-files': chapter.files.length > 0, 'drag-active': dropTarget === idx }"
+                      @dragover="onDragOver($event, idx)"
+                      @dragleave="onDragLeave"
+                      @drop.prevent="onDrop($event, idx)"
+                    >
                       <Icon :icon="chapter.files.length > 0 ? 'mdi:check-circle' : 'mdi:image-multiple-outline'" />
-                      <span>{{ chapter.files.length > 0 ? t('library.selectedCount', { count: chapter.files.length }) : t('library.clickToSelect') }}</span>
+                      <span>{{ chapter.files.length > 0 ? t('library.selectedCount', { count: chapter.files.length }) : t('library.dropImages') }}</span>
                     </label>
                   </div>
                 </div>
@@ -314,6 +373,12 @@ async function submitCustomManga() {
   flex-direction: column;
   gap: 20px;
   margin-top: 16px;
+}
+
+.drag-active {
+  outline: 2px dashed var(--fg-accent-color);
+  outline-offset: -2px;
+  border-radius: 12px;
 }
 
 .archive-pane {
