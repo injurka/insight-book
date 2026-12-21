@@ -23,6 +23,7 @@ export interface ArchiveEntry {
   getData: () => Buffer
 }
 
+const PAGE_UPLOAD_CONCURRENCY = 8
 const MAX_ARCHIVE_ENTRIES = 2000
 const MAX_ARCHIVE_ENTRY_BYTES = 30 * 1024 * 1024 // 30 MB
 const MAX_ARCHIVE_TOTAL_BYTES = 500 * 1024 * 1024 // 500 MB
@@ -186,26 +187,39 @@ export async function processCbz(filePath: string, filename: string, userId: num
     // so large manga archives never hold a database write lock while uploading.
     const uploadedPages: { pageNum: number, imageUrl: string, imageWidth: number, imageHeight: number }[] = []
 
-    for (let idx = 0; idx < imageEntries.length; idx++) {
-      const entry = imageEntries[idx]
-      const pageNum = idx + 1
-      const buffer = idx === 0 ? coverBuffer : entry.getData()
-      const dimensions = idx === 0 ? coverMetadata : await readImageMetadata(buffer)
-      const ext = `.${dimensions.format}`
-      const key = `${storageFolder}/page_${pageNum}${ext}`
-      const imageUrl = await storageService.uploadFile(key, buffer, imageMime(ext))
+    for (let start = 0; start < imageEntries.length; start += PAGE_UPLOAD_CONCURRENCY) {
+      const batch = imageEntries.slice(start, start + PAGE_UPLOAD_CONCURRENCY)
+      // Wait for every write before cleanup, even if a sibling fails.
+      const results = await Promise.allSettled(batch.map(async (entry, offset) => {
+        const pageNum = start + offset + 1
+        const buffer = pageNum === 1 ? coverBuffer : entry.getData()
+        const dimensions = pageNum === 1 ? coverMetadata : await readImageMetadata(buffer)
+        const ext = `.${dimensions.format}`
+        const key = `${storageFolder}/page_${pageNum}${ext}`
+        const imageUrl = await storageService.uploadFile(key, buffer, imageMime(ext))
 
-      chapter = chapters.get(pageNum) ?? chapter
+        return {
+          imageBytes: buffer.byteLength,
+          pageNum,
+          imageUrl,
+          imageWidth: dimensions.width,
+          imageHeight: dimensions.height,
+        }
+      }))
 
-      if (chapter)
-        chapter.imageBytes = (chapter.imageBytes ?? 0) + buffer.byteLength
+      // allSettled preserves input order across chapter boundaries.
+      for (const result of results) {
+        if (result.status === 'rejected')
+          throw result.reason
 
-      uploadedPages.push({
-        pageNum,
-        imageUrl,
-        imageWidth: dimensions.width,
-        imageHeight: dimensions.height,
-      })
+        const { imageBytes, ...page } = result.value
+        chapter = chapters.get(page.pageNum) ?? chapter
+
+        if (chapter)
+          chapter.imageBytes = (chapter.imageBytes ?? 0) + imageBytes
+
+        uploadedPages.push(page)
+      }
     }
 
     const bookId = await db.transaction(async (tx) => {
