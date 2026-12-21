@@ -31,6 +31,7 @@ interface Props {
   card: UserDictItem | null
   isSubmittingGrade: boolean
   modes?: Record<string, boolean>
+  silent?: boolean
 }
 type SrsMode = 'standard' | 'audio' | 'writing' | 'typing' | 'choice' | 'choice-reverse' | 'scramble' | 'collocations' | 'radicals'
 
@@ -375,7 +376,7 @@ function initCard() {
 function flip() {
   isFlipped.value = true
 
-  if (currentMode.value !== 'audio' && props.card?.word)
+  if (!props.silent && currentMode.value !== 'audio' && props.card?.word)
     speak(props.card.word, props.card.language)
 }
 function submitTyping() {

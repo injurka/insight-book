@@ -594,6 +594,14 @@ export const userQuizProgressRelations = relations(userQuizProgress, ({ one }) =
   user: one(users, { fields: [userQuizProgress.userId], references: [users.id] }),
 }))
 
+export const learningRecords = sqliteTable('learning_records', {
+  userId: integer('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  plugin: text('plugin').notNull(),
+  targetLanguage: text('targetLanguage').notNull(),
+  revision: integer('revision').notNull(),
+  data: text('data').notNull(),
+}, t => [primaryKey({ columns: [t.userId, t.plugin, t.targetLanguage] })])
+
 export const userPlugins = sqliteTable('user_plugins', {
   userId: integer('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
   pluginId: text('pluginId').notNull(),

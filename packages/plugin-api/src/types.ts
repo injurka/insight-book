@@ -1,7 +1,13 @@
 import type { Component } from 'vue'
+import type { LearningApi } from './learning'
 
 export type UIPosition
   = | 'dictionary:training-modes'
+    | 'library:summary'
+    | 'book-info:statistics'
+    | 'book-info:toc-item'
+    | 'reader:toc-item'
+    | 'reader:chapter-start'
     | 'reader:header-actions'
     | 'reader:sentence-analysis-actions'
     | 'settings:custom-tab'
@@ -110,6 +116,7 @@ export interface InsightBookPluginApiFacade {
 }
 
 export interface InsightBookPluginContext {
+  learning?: LearningApi
   /** Уникальный идентификатор плагина, которому выдан этот контекст */
   pluginId?: string
   /** Показать уведомление пользователю */

@@ -68,7 +68,7 @@ export async function setCachedBookLanguage(scope: string, bookId: number, langu
 export async function purgeBook(scope: string, bookId: number, removeFromShelf: boolean) {
   const db = offlineDb
   await getTrackedScopeBytes(scope)
-  const tables = [db.cacheUsage, db.books, db.bookPages, db.bookPageDicts, db.bookTocs, db.bookHighlights, db.mediaBlobs]
+  const tables = [db.learningCache, db.cacheUsage, db.books, db.bookPages, db.bookPageDicts, db.bookTocs, db.bookHighlights, db.mediaBlobs]
 
   await db.transaction('rw', removeFromShelf ? [...tables, db.booksList, db.outboxMutations] : tables, async () => {
     let bytes = 0
@@ -81,6 +81,7 @@ export async function purgeBook(scope: string, bookId: number, removeFromShelf: 
 
     await adjustUsage(scope, -bytes)
     await Promise.all([
+      db.learningCache.where('scope').equals(scope).and(row => row.key.endsWith(`:profile:${bookId}`) || (removeFromShelf && row.key.includes(':feed:'))).delete(),
       db.books.delete([scope, bookId]),
       db.bookPages.where('[scope+bookId]').equals([scope, bookId]).delete(),
       db.bookPageDicts.where('[scope+bookId]').equals([scope, bookId]).delete(),

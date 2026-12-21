@@ -12,6 +12,7 @@ import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { useTextSelection } from '~/04.features/analysis'
+import { PluginSlot } from '~/04.features/plugin-slot'
 import { useMangaBubbles } from '../composables/use-manga-bubbles'
 import { usePanZoom } from '../composables/use-pan-zoom'
 import { useQuoteHighlights } from '../composables/use-quote-highlights'
@@ -347,6 +348,13 @@ onUnmounted(() => {
       @pointerout="onSentenceOut"
     />
 
+    <PluginSlot
+      v-if="readerStore.currentBook && readerStore.currentPage"
+      position="reader:chapter-start"
+      :book="readerStore.currentBook"
+      :page="readerStore.currentPage.pageNum"
+      :toc="readerStore.currentToc"
+    />
     <ReaderTocDialog @go-to="goToPage" />
     <WordPopover />
     <SelectionTooltip />

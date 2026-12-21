@@ -21,6 +21,7 @@ import { defaultRepositories } from '~/00.plugins/di'
 import { i18n } from '~/00.plugins/i18n'
 import { currentAccountId, scopedQueryKey } from '~/01.shared/lib/query-keys'
 import { api, BASE_API_URL, request } from '~/01.shared/services/api.service'
+import { createLearningHub } from './learning'
 import { getCachedPlugin, removeCachedPlugin, saveCachedPlugin } from './plugin-storage'
 
 export interface PluginNavItem {
@@ -150,11 +151,12 @@ function executePluginRequest<T = unknown>(endpoint: string, options?: PluginHtt
 
 export function usePluginManager(): PluginManager {
   const plugins = reactive<InsightBookPlugin[]>([])
+  const learning = createLearningHub()
   const navItems = reactive<PluginNavItem[]>([])
   const navItemsByPlugin = new Map<string, PluginNavItem[]>()
   const eventListenersByPlugin = new Map<string, Array<{ event: string, callback: (data: unknown) => void }>>()
   const styleElementsByPlugin = new Map<string, Set<HTMLLinkElement>>()
-  const translationLocalesByPlugin = new Map<string, Set<string>>()
+  const translationLocalesByPlugin = new Map<string, Map<string, Record<string, unknown> | undefined>>()
   const installingPluginIds = new Set<string>()
   const remotePluginIds = new Set<string>()
   const uiWidgets = reactive<ManagedUIWidget[]>([])
@@ -362,13 +364,18 @@ export function usePluginManager(): PluginManager {
     if (!locales)
       return
 
-    for (const lang of locales) {
+    for (const [lang, original] of locales) {
       const currentMessages = i18n.global.getLocaleMessage(lang) as Record<string, unknown>
       const currentPlugins = currentMessages.plugins
 
       if (currentPlugins && typeof currentPlugins === 'object' && pluginId in currentPlugins) {
         const nextPlugins = { ...(currentPlugins as Record<string, unknown>) }
-        delete nextPlugins[pluginId]
+
+        if (original)
+          nextPlugins[pluginId] = original
+        else
+          delete nextPlugins[pluginId]
+
         i18n.global.setLocaleMessage(lang, {
           ...currentMessages,
           plugins: nextPlugins,
@@ -404,6 +411,7 @@ export function usePluginManager(): PluginManager {
         navItems.splice(index, 1)
     }
 
+    learning.remove(pluginId)
     navItemsByPlugin.delete(pluginId)
     removePluginEventListeners(pluginId)
     removePluginTranslations(pluginId)
@@ -422,6 +430,7 @@ export function usePluginManager(): PluginManager {
 
       const ctx: InsightBookPluginContext = {
         pluginId: plugin.id,
+        learning: learning.forPlugin(plugin.id, router),
         notify: logPluginNotification,
         addNavigationItem: (item: PluginNavItem) => {
           const items = navItemsByPlugin.get(plugin.id) ?? []
@@ -451,10 +460,15 @@ export function usePluginManager(): PluginManager {
         events: createScopedEventBus(plugin.id),
         locale: i18n.global.locale.value,
         registerTranslations: (messages) => {
-          const locales = translationLocalesByPlugin.get(plugin.id) ?? new Set<string>()
+          const locales = translationLocalesByPlugin.get(plugin.id) ?? new Map<string, Record<string, unknown> | undefined>()
 
           for (const [lang, msgs] of Object.entries(messages)) {
-            locales.add(lang)
+            if (!locales.has(lang)) {
+              const before = i18n.global.getLocaleMessage(lang) as { plugins?: Record<string, Record<string, unknown>> }
+              const original = before.plugins?.[plugin.id]
+              locales.set(lang, original && { ...original })
+            }
+
             i18n.global.mergeLocaleMessage(lang, {
               plugins: {
                 [plugin.id]: msgs as Record<string, unknown>,
@@ -529,6 +543,9 @@ export function usePluginManager(): PluginManager {
     catch (err) {
       console.error(`[Plugin Manager] Error during deactivation of plugin "${pluginId}":`, err)
     }
+
+    if (router.currentRoute?.value.name === `plugin-${pluginId}-index`)
+      await router.replace('/')
 
     removePluginRegistrations(pluginId)
     removePluginRoutes(plugin, router)

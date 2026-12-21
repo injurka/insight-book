@@ -7,6 +7,7 @@ import { METRICS_TOKEN } from './config'
 import { activityRouter } from './controllers/activity.controller'
 import { adminRouter } from './controllers/admin.controller'
 import { authRouter, authUploadsRouter } from './controllers/auth.controller'
+import { learningController } from './controllers/learning.controller'
 import { bookController, ttsController, uploadsController } from './controllers/book.controller'
 import { catalogRouter } from './controllers/catalog.controller'
 import { dictionaryController } from './controllers/dictionary.controller'
@@ -55,6 +56,7 @@ async function checkReadiness() {
 export const app = new Elysia()
   .onError(handleElysiaError)
   .use(bookController)
+  .use(learningController)
   .use(subscriptionRouter)
   .use(ttsController)
   .use(uploadsController)

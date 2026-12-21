@@ -2,7 +2,7 @@
 import type { Rule, SupportedLanguage } from '../../../shared/types'
 import { computed, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { KitBtn, KitSelect, KitTabs } from '~/02.kit'
 import { useGrammarCatalog } from '../composables/use-grammar-catalog'
 import { useGrammarSrs } from '../composables/use-grammar-srs'
@@ -36,7 +36,8 @@ const currentLangRef = toRef(currentLanguage)
 const srs = useGrammarSrs(filteredRules, currentLangRef)
 
 const { getRuleSrs, rulesDueForReview } = srs
-const activeTab = ref<'rules' | 'test'>('rules')
+const assigned = useRoute().query.today
+const activeTab = ref<'rules' | 'test'>(assigned ? 'test' : 'rules')
 const targetRuleForTest = ref<Rule | null>(null)
 
 const tabItems = computed(() => [
@@ -84,6 +85,9 @@ function onPracticeRule(rule: Rule) {
 function onClearTargetRule() {
   targetRuleForTest.value = null
 }
+
+if (assigned === 'zh' || assigned === 'en')
+  setLanguage(assigned)
 </script>
 
 <template>

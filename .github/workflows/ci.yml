@@ -107,6 +107,11 @@ jobs:
         env:
           E2E_PREVIEW: '1'
 
+      - name: Exercise optional learning plugins, offline progress and sync
+        run: bun run test:e2e learning-plugins.spec.ts
+        env:
+          E2E_PREVIEW: '1'
+
   quickshell-tests:
     name: Quickshell Python Tests
     runs-on: ubuntu-latest

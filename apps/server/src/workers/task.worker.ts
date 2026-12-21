@@ -20,6 +20,7 @@ import {
   tokenizeOcrBlocks,
   tokenizePlainText,
 } from '../services/nlp.service'
+import { extractReadingVocabulary } from '../services/reading-vocabulary'
 import { AppError } from '../utils/errors'
 
 declare let self: DedicatedWorkerGlobalScope
@@ -72,6 +73,9 @@ self.onmessage = async (event: MessageEvent) => {
         break
       case 'extractBookDeckWords':
         result = await extractBookDeckWords(payload.bookId, payload.language)
+        break
+      case 'extractReadingVocabulary':
+        result = await extractReadingVocabulary(payload)
         break
       case 'analyzeBookVocabulary':
         result = await analyzeBookVocabulary(payload.bookId, payload.language)

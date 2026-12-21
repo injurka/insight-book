@@ -2,6 +2,7 @@ import type { InsightBookPlugin, InsightBookPluginContext } from '@injurka/insig
 import { setPluginApi, setPluginContext } from '@injurka/insight-book-plugin-api'
 import { registerDialogueTrainerIcons } from './shared/icons'
 import { setPluginApi as setLocalApi } from './shared/lib/api'
+import { setPendingTopic } from './shared/lib/daily-topic'
 import en from './shared/locales/en'
 import ru from './shared/locales/ru'
 import zh from './shared/locales/zh'
@@ -26,6 +27,24 @@ const plugin: InsightBookPlugin = {
       setLocalApi(ctx.api)
     }
 
+    ctx.learning?.registerProvider({
+      getTasks: ({ language }) => ['zh', 'en', 'ru'].includes(language)
+        ? [{
+            id: 'dialogue',
+            title: '',
+            category: 'speaking',
+            minutes: 5,
+            total: 3,
+            offline: false,
+            usesAi: true,
+          }]
+        : [],
+      startTask: (_, context) => {
+        setPendingTopic(context.topic ?? '')
+
+        return ctx.learning?.openPlugin({ today: context.language })
+      },
+    })
     registerDialogueTrainerIcons()
     ctx.registerTranslations({ ru, en, zh })
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { UserDictItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
 import { useFullscreen } from '@vueuse/core'
 import { computed, onScopeDispose, ref, watch } from 'vue'
@@ -15,6 +16,12 @@ import SrsModeMatch from './srs-training-views/srs-mode-match.vue'
 import SrsSetupView from './srs-training-views/srs-setup-view.vue'
 import SrsSummaryView from './srs-training-views/srs-summary-view.vue'
 
+interface Props {
+  plannedCards?: UserDictItem[]
+}
+
+const props = defineProps<Props>()
+const emit = defineEmits<{ recorded: [id: number, grade: number] }>()
 const visible = defineModel<boolean>('visible', { required: true })
 
 const repos = useRepos()
@@ -38,6 +45,8 @@ const {
   reset: resetSession,
 } = useSrsSession()
 
+const plannedQueue = ref<UserDictItem[]>([])
+const previousMode = trainingStore.trainingMode
 const isLocalFullscreen = ref(false)
 const isSubmittingGrade = ref(false)
 const activeModes = ref<Record<string, boolean>>({
@@ -52,12 +61,13 @@ const activeModes = ref<Record<string, boolean>>({
   'radicals': false,
 })
 
+const reviewQueue = computed(() => props.plannedCards ? plannedQueue.value : trainingStore.reviewQueue)
 const isFullscreen = computed(() => isNativeFullscreen.value || isLocalFullscreen.value)
-const remainingQueue = computed(() => trainingStore.reviewQueue.slice(currentIndex.value))
+const remainingQueue = computed(() => reviewQueue.value.slice(currentIndex.value))
 const newCount = computed(() => remainingQueue.value.filter(c => new Flashcard(c).isNew()).length)
 const reviewCount = computed(() => remainingQueue.value.filter(c => new Flashcard(c).isReview() || new Flashcard(c).isLearning()).length)
-const currentCard = computed(() => trainingStore.reviewQueue[currentIndex.value])
-const isFinished = computed(() => currentIndex.value >= trainingStore.reviewQueue.length)
+const currentCard = computed(() => reviewQueue.value[currentIndex.value])
+const isFinished = computed(() => currentIndex.value >= reviewQueue.value.length)
 const activeView = computed(() => {
   if (sessionState.value === 'setup')
     return SrsSetupView
@@ -73,12 +83,20 @@ const activeView = computed(() => {
 
 watch(() => visible.value && sessionState.value === 'active', setTrainingActive, { flush: 'sync' })
 watch(visible, (val) => {
-  if (val)
+  if (val) {
     resetSession()
 
-  else
+    if (props.plannedCards?.length) {
+      trainingStore.trainingMode = 'srs'
+      plannedQueue.value = [...props.plannedCards]
+      activeModes.value.standard = true
+      _startSession()
+    }
+  }
+  else if (!props.plannedCards) {
     trainingStore.fetchTrainingQueue({ mode: 'srs', deckId: ['all'], difficulty: ['all'] })
-})
+  }
+}, { immediate: Boolean(props.plannedCards) })
 watch(currentIndex, () => {
   if (isFinished.value && sessionState.value === 'active')
     finishSession()
@@ -113,7 +131,7 @@ async function startSession(options: {
       difficulty: options.difficulty,
     })
 
-    if (trainingStore.reviewQueue.length === 0) {
+    if (reviewQueue.value.length === 0) {
       toast.info(t('dictionary.emptySearch'))
 
       return
@@ -143,7 +161,7 @@ async function handleGrade(grade: number) {
     recordAnswer(isNew, grade)
 
     if (grade === 1 && trainingStore.trainingMode === 'cram')
-      trainingStore.reviewQueue.push({ ...currentCard.value, state: CardState.Learning })
+      reviewQueue.value.push({ ...currentCard.value, state: CardState.Learning })
 
     currentIndex.value++
 
@@ -155,6 +173,7 @@ async function handleGrade(grade: number) {
   try {
     const cardRef = currentCard.value
     await repos.dictionary.submitReview(cardRef.id, grade)
+    emit('recorded', cardRef.id, grade)
 
     if (!isCurrentReview(cardRef))
       return
@@ -162,7 +181,7 @@ async function handleGrade(grade: number) {
     recordAnswer(isNew, grade)
 
     if (grade === 1) {
-      trainingStore.reviewQueue.push({ ...cardRef, state: isNew ? CardState.Learning : CardState.Relearning })
+      reviewQueue.value.push({ ...cardRef, state: isNew ? CardState.Learning : CardState.Relearning })
     }
 
     currentIndex.value++
@@ -178,7 +197,12 @@ function handleClose() {
   visible.value = false
 }
 
-onScopeDispose(() => setTrainingActive(false))
+onScopeDispose(() => {
+  setTrainingActive(false)
+
+  if (props.plannedCards)
+    trainingStore.trainingMode = previousMode
+})
 </script>
 
 <template>
@@ -237,6 +261,7 @@ onScopeDispose(() => setTrainingActive(false))
           :time-spent-ms="timeSpentMs"
           :is-submitting-grade="isSubmittingGrade"
           :modes="activeModes"
+          :silent="plannedCards ? true : undefined"
           @start="startSession"
           @grade="handleGrade"
           @close="handleClose"

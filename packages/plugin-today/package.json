@@ -1,0 +1,31 @@
+{
+  "name": "@injurka/insight-book-plugin-today",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "vite build && cp manifest.json dist/manifest.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "@iconify/vue": "catalog:",
+    "@injurka/insight-book-plugin-api": "workspace:*",
+    "pinia": "catalog:",
+    "vue": "catalog:",
+    "vue-i18n": "catalog:",
+    "vue-router": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@injurka/insight-book-eslint-config": "workspace:*",
+    "@injurka/insight-book-postcss-hover": "workspace:*",
+    "@module-federation/vite": "catalog:",
+    "@vitejs/plugin-vue": "catalog:",
+    "eslint": "catalog:",
+    "sass": "catalog:",
+    "vite": "catalog:"
+  }
+}

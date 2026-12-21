@@ -1,6 +1,8 @@
 import type { InjectionKey } from 'vue'
 import type { InsightBookPluginApiFacade, InsightBookPluginContext } from './types'
 
+export * from './learning'
+export * from './learning-record'
 export * from './types'
 
 export const PluginContextInjectionKey: InjectionKey<InsightBookPluginContext> = Symbol('InsightBookPluginContext')

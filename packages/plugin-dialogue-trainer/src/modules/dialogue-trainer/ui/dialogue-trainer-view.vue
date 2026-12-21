@@ -3,10 +3,12 @@ import type { DialogueMessage, DialogueSettings } from '../../../shared/types/di
 import { Icon } from '@iconify/vue'
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { KitBtn, KitDialog } from '~/02.kit'
 import WordPopover from '~/05.modules/analysis/ui/popover/word-popover.vue'
 import SentenceAnalysis from '~/05.modules/analysis/ui/sentence-analysis.vue'
+import { takePendingTopic } from '../../../shared/lib/daily-topic'
 import { useDialogueRecorder } from '../composables/use-dialogue-recorder'
 import { useDialogueSession } from '../composables/use-dialogue-session'
 import DialogueHeader from './partials/dialogue-header.vue'
@@ -48,6 +50,7 @@ const isConfirmDeleteDialogOpen = ref(false)
 const isHandsFreeMode = ref(false)
 const playingCorrectionId = ref<string | null>(null)
 let handsFreeRestartTimer: ReturnType<typeof setTimeout> | null = null
+const assigned = useRoute().query.today
 
 // Auto-scroll chat to bottom
 watch(() => [activeMessages.value.length, isGenerating.value, isAiStarting.value], async () => {
@@ -200,6 +203,16 @@ async function handlePlaySentence(msg: DialogueMessage, idx: number, text: strin
 
 onMounted(async () => {
   await initSession()
+
+  if (assigned === 'en' || assigned === 'ru' || assigned === 'zh') {
+    const topic = takePendingTopic()
+    const previous = currentSession.value
+
+    if (!previous?.messages.length)
+      updateSettings({ targetLanguage: assigned, topic })
+    else if (previous.settings.targetLanguage !== assigned || previous.settings.topic !== topic)
+      createNewSession({ targetLanguage: assigned, topic })
+  }
 })
 onUnmounted(() => {
   analysisStore.activeLanguage = null

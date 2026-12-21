@@ -1,0 +1,8 @@
+{
+  "id": "reading-insights",
+  "name": "Reading Insights",
+  "version": "1.0.0",
+  "description": "Explore chapter difficulty and practise vocabulary before reading.",
+  "icon": "mdi:chart-box-outline",
+  "entryUrl": "./remoteEntry.js"
+}

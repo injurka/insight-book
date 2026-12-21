@@ -4,6 +4,7 @@ import type {
   ProductionEvaluation,
   SrsWord,
 } from '@/shared/types'
+import { getPluginContext } from '@injurka/insight-book-plugin-api'
 import { computed, reactive } from 'vue'
 import { getActiveApi } from '@/shared/api'
 import {
@@ -361,6 +362,7 @@ export function useDetectiveGame() {
     if (suspectId === state.gameCase.culpritId) {
       state.response.accusationFeedback = 'Вы раскрыли дело.'
       state.screen = 'complete'
+      getPluginContext('detective-case')?.learning?.report('case', 'en', state.words.map(word => word.id).join('-'))
     }
     else {
       state.response.accusationFeedback = 'Это не сходится с уликами. Пересмотрите записи и попробуйте ещё раз.'

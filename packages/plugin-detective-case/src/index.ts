@@ -1,4 +1,5 @@
 import type { InsightBookPlugin } from '@injurka/insight-book-plugin-api'
+import { setPluginContext } from '@injurka/insight-book-plugin-api'
 import { defineAsyncComponent } from 'vue'
 import DetectiveCasePage from './pages/detective-case-page.vue'
 import { setActiveApi } from './shared/api'
@@ -21,6 +22,21 @@ const plugin: InsightBookPlugin = {
   },
   activate(ctx) {
     setActiveApi(ctx.api)
+    setPluginContext(ctx, plugin.id)
+    ctx.learning?.registerProvider({
+      getTasks: ({ language, due }) => language === 'en' && ctx.locale === 'ru' && due
+        ? [{
+            id: 'case',
+            title: plugin.name,
+            category: 'vocabulary',
+            total: 1,
+            minutes: 10,
+            offline: false,
+            usesAi: true,
+          }]
+        : [],
+      startTask: () => ctx.learning?.openPlugin(),
+    })
     ctx.addNavigationItem({
       title: 'Detective English',
       icon: 'mdi:magnify',

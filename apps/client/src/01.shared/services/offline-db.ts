@@ -238,6 +238,7 @@ export interface CachedPluginRecord {
 }
 
 export class InsightBookOfflineDB extends Dexie {
+  learningCache!: Table<{ scope: string, key: string, updatedAt: number, data: unknown }, [string, string]>
   booksList!: Table<BooksListRecord, string>
   books!: Table<BookInfoRecord, [string, number]>
   cacheUsage!: Table<{ scope: string, sizeBytes: number }, string>
@@ -280,6 +281,7 @@ export class InsightBookOfflineDB extends Dexie {
     this.version(4).stores({ decks: null })
     this.version(5).stores({ decks: '[scope+targetLang], scope' })
     this.version(6).stores({ cacheUsage: 'scope' })
+    this.version(7).stores({ learningCache: '[scope+key], scope, [scope+updatedAt]' })
   }
 }
 

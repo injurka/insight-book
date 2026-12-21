@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   error: vi.fn(),
 }))
 
+vi.mock('~/04.features/plugin-slot', () => ({ PluginSlot: { name: 'PluginSlot', template: '<div />' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => ({ user: { id: 1 }, isSingleMode: false, isAuthRefreshing: false }) }))

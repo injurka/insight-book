@@ -14,7 +14,9 @@ import { useProductEventsSync } from '~/01.shared/composables/use-product-events
 import { isTauri } from '~/01.shared/lib/env'
 import { lazyComponent } from '~/01.shared/lib/lazy-component'
 import { applyPendingMainScroll } from '~/01.shared/lib/router'
+import { getAccessToken } from '~/01.shared/services/auth-session.service'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { useAuthStore } from '~/01.shared/store/auth.store'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { usePwaStore } from '~/01.shared/store/pwa.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
@@ -33,6 +35,7 @@ const readerStore = useReaderStore()
 const route = useRoute()
 const analysisStore = useAnalysisStore()
 const settingsStore = useGlobalSettingsStore()
+const authStore = useAuthStore()
 const networkStore = useNetworkStore()
 const { locale, t, te } = useI18n()
 const router = useRouter()
@@ -143,7 +146,11 @@ useHead({
 })
 
 onMounted(async () => {
-  networkStore.initListeners()
+  networkStore.initListeners(async () => {
+    // An offline cold start restores the cached identity, but has no in-memory access token.
+    if (authStore.user && !authStore.isSingleMode && !getAccessToken())
+      await authStore.checkAuth()
+  })
   const pwaStore = usePwaStore()
   pwaStore.checkPushStatus()
 

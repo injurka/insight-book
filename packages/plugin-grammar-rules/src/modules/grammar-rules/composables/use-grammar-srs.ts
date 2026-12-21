@@ -1,6 +1,6 @@
 import type { Ref } from 'vue'
 import type { GrammarMasteryLevel, GrammarSrsItem, Rule } from '../../../shared/types'
-import { getPluginApi } from '@injurka/insight-book-plugin-api'
+import { getPluginApi, getPluginContext } from '@injurka/insight-book-plugin-api'
 import { computed, onScopeDispose, ref, watchEffect } from 'vue'
 
 const SRS_STORAGE_KEY = 'plugin_grammar_rules_srs_v1'
@@ -10,6 +10,32 @@ const INTERVALS_DAYS: Record<GrammarMasteryLevel, number> = {
   learning: 1,
   review: 4,
   mastered: 21,
+}
+
+export function getDueGrammarIds(language: string, ids: string[]) {
+  const saved = readSrs()
+
+  return [...new Set(ids)].filter((id) => {
+    const next = saved[`${language}:${id}`]?.nextReviewAt
+
+    return !next || Date.parse(next) <= Date.now()
+  })
+}
+
+function readSrs(): Record<string, GrammarSrsItem> {
+  try {
+    const scope = getPluginApi('grammar-rules')?.user.getStorageScope?.()
+
+    if (!scope)
+      return {}
+
+    const key = `${SRS_STORAGE_KEY}:${scope}`
+
+    return importLegacy(scope, key, JSON.parse(localStorage.getItem(key) || '{}') ?? {})
+  }
+  catch {
+    return {}
+  }
 }
 
 function importLegacy(scope: string, key: string, current: Record<string, GrammarSrsItem>) {
@@ -122,6 +148,7 @@ export function useGrammarSrs(rules: Ref<Rule[]>, lang: Ref<string>, scope = get
 
     srsMap.value = { ...srsMap.value, [key]: item }
     saveToStorage()
+    getPluginContext('grammar-rules')?.learning?.report('rules', lang.value, ruleId)
   }
 
   const updateClock = () => {

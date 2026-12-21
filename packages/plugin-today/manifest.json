@@ -1,0 +1,8 @@
+{
+  "id": "today",
+  "name": "Today",
+  "version": "1.0.0",
+  "description": "Build a daily plan for reading, vocabulary and practice.",
+  "icon": "mdi:calendar-today",
+  "entryUrl": "./remoteEntry.js"
+}

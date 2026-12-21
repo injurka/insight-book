@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('vue-router', () => ({ createRouter: mocks.create, createWebHistory: mocks.web, createWebHashHistory: mocks.hash }))
 vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => mocks.auth }))
 vi.mock('./env', () => mocks.env)
+vi.mock('~/01.shared/repositories/learning.repository', () => ({ learningScope: () => 'user', learningRepository: {} }))
 vi.mock('~/01.shared/composables/use-tracking', () => ({ useTracking: () => ({ trackPageview: mocks.pageview, trackEvent: mocks.trackEvent }) }))
 
 function route(name: AppRouteNames | undefined, path = '/', query = {}): RouteLocationNormalized {
@@ -95,6 +96,21 @@ describe('router guards', () => {
     expect(await guard(route(AppRouteNames.Reader), route(AppRouteNames.Home))).toBeUndefined()
     mocks.auth.user = { id: 1 }
     expect(await guard(route(AppRouteNames.SignIn), route(AppRouteNames.Home))).toEqual({ name: AppRouteNames.Home })
+  })
+  it('opens Today only when enabled on a fresh home visit and never hijacks an explicit destination', async () => {
+    const { guard } = await setup()
+    mocks.auth.user = { id: 1 }
+    localStorage.setItem('today-start:user', 'today')
+    expect(await guard(route(AppRouteNames.Home), route(undefined))).toBeUndefined()
+    localStorage.setItem('global-built-in-plugin-overrides', '{"today":true}')
+    expect(await guard(route(AppRouteNames.Home), route(undefined))).toBe('/plugin/today')
+    expect(await guard(route(AppRouteNames.Home), route(AppRouteNames.Reader))).toBeUndefined()
+    expect(await guard(route(AppRouteNames.Home, '/', { q: 'a' }), route(undefined))).toBeUndefined()
+    localStorage.setItem('today-start:user', 'last')
+    localStorage.setItem('today-last:user', '/reader?bookId=37')
+    expect(await guard(route(AppRouteNames.Home), route(undefined))).toBe('/reader?bookId=37')
+    localStorage.setItem('today-last:user', '//elsewhere.example')
+    expect(await guard(route(AppRouteNames.Home), route(undefined))).toBeUndefined()
   })
   it('keeps only the validated book coordinates through onboarding and login', async () => {
     const { guard } = await setup()

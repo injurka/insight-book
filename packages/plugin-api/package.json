@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@iconify/vue": "catalog:",
+    "@injurka/insight-book-contracts": "workspace:*",
     "@injurka/insight-book-theme": "workspace:*",
     "pinia": "catalog:",
     "vue": "catalog:",

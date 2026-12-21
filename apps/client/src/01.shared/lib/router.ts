@@ -274,6 +274,15 @@ function getOnboardingRedirect(toName: string | symbol | null | undefined, hasSe
   return null
 }
 
+function todayEnabled() {
+  try {
+    return JSON.parse(readLocalStorage('global-built-in-plugin-overrides') || '{}')?.today === true
+  }
+  catch {
+    return false
+  }
+}
+
 function getSavedHomeQueryRedirect(toName: string | symbol | null | undefined, toQuery: LocationQuery, fromName: string | symbol | null | undefined) {
   if (toName === AppRouteNames.Home && Object.keys(toQuery).length === 0 && !fromName) {
     try {
@@ -357,6 +366,15 @@ async function resolvePluginRoute(to: RouteLocationNormalized): Promise<RouteLoc
   return { name: AppRouteNames.Home }
 }
 
+async function getLearningRedirect(to: RouteLocationNormalized, from: RouteLocationNormalized) {
+  if (to.name !== AppRouteNames.Home || from.name || to.redirectedFrom || Object.keys(to.query).length || !todayEnabled())
+    return null
+
+  const { startDestination } = await import('./learning-start')
+
+  return startDestination()
+}
+
 router.beforeEach(async (to, from) => {
   const authStore = useAuthStore()
 
@@ -376,6 +394,11 @@ router.beforeEach(async (to, from) => {
 
     return query ? { ...onboardingRedirect, query } : onboardingRedirect
   }
+
+  const destination = await getLearningRedirect(to, from)
+
+  if (destination)
+    return destination
 
   const savedQueryRedirect = getSavedHomeQueryRedirect(to.name, to.query, from.name)
 
@@ -397,6 +420,9 @@ router.beforeEach(async (to, from) => {
 router.afterEach((to, _from, failure) => {
   if (failure)
     return
+
+  if (todayEnabled())
+    void import('./learning-start').then(({ rememberDestination }) => rememberDestination(to)).catch(() => {})
 
   const { trackPageview, trackEvent } = useTracking()
   const pageviewPath = to.name === AppRouteNames.YandexCallback ? to.path : to.fullPath

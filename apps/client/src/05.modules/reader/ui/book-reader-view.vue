@@ -10,6 +10,7 @@ import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { useTextSelection } from '~/04.features/analysis'
+import { PluginSlot } from '~/04.features/plugin-slot'
 import { useFloatingAnalysisLayout } from '../composables/use-floating-analysis-layout'
 import { useParallelSync } from '../composables/use-parallel-sync'
 import { useReaderContinuous } from '../composables/use-reader-continuous'
@@ -295,6 +296,13 @@ onUnmounted(() => {
 
     <GrammarPopover />
 
+    <PluginSlot
+      v-if="readerStore.currentBook && readerStore.currentPage"
+      position="reader:chapter-start"
+      :book="readerStore.currentBook"
+      :page="settingsStore.readerScrollMode === 'continuous' ? activePageNum : readerStore.currentPage.pageNum"
+      :toc="readerStore.currentToc"
+    />
     <ReaderTocDialog @go-to="handleGoTo" />
     <WordPopover />
     <SelectionTooltip />

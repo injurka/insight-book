@@ -52,3 +52,17 @@ describe('built-in plugin defaults', () => {
     })).toBe(enabled)
   })
 })
+
+describe('optional learning plugins', () => {
+  it.each(['ru', 'zh', 'en'])('keeps both disabled until independently selected in %s', (appLanguage) => {
+    const today = builtInPlugins.find(plugin => plugin.id === 'today')!
+    const insights = builtInPlugins.find(plugin => plugin.id === 'reading-insights')!
+    const enabled = (builtInPluginOverrides: Record<string, boolean>) =>
+      [today, insights].map(plugin => isBuiltInPluginEnabled(plugin, { appLanguage, builtInPluginOverrides }))
+
+    expect(enabled({})).toEqual([false, false])
+    expect(enabled({ today: true })).toEqual([true, false])
+    expect(enabled({ 'reading-insights': true })).toEqual([false, true])
+    expect(enabled({ 'today': true, 'reading-insights': true })).toEqual([true, true])
+  })
+})

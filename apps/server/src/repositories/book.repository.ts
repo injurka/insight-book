@@ -346,7 +346,7 @@ export class BookRepository implements IBookRepository {
 
     const version = mangaOcrVersion(book, getAiConfig().ocr)
 
-    return db.select({ content: schema.mangaPages.ocrData })
+    return db.select({ content: schema.mangaPages.ocrData, pageNum: schema.mangaPages.pageNum })
       .from(schema.mangaPages)
       .where(and(eq(schema.mangaPages.bookId, bookId), eq(schema.mangaPages.ocrVersion, version), isNotNull(schema.mangaPages.ocrData)))
       .orderBy(schema.mangaPages.pageNum)

@@ -4,6 +4,7 @@ import type {
   DialogueSettings,
   LlmDialogueAnalysisResponse,
 } from '../../../shared/types/dialogue'
+import { getPluginContext } from '@injurka/insight-book-plugin-api'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { requestLlmGenerate, requestTtsAudio } from '../../../shared/lib/api'
@@ -280,6 +281,10 @@ export function useDialogueSession() {
     }
   }
 
+  function reportReply(language: string, id: string) {
+    getPluginContext('dialogue-trainer')?.learning?.report('dialogue', language, id)
+  }
+
   async function sendUserMessage(text: string, onAudioFinished?: () => void): Promise<void> {
     const cleanText = text.trim()
 
@@ -324,6 +329,7 @@ export function useDialogueSession() {
       }
 
       populateAssistantMessage(assistantPlaceholder, res, cleanText)
+      reportReply(settings.targetLanguage, userMessage.id)
       session.updatedAt = Date.now()
       await playAssistantVoice(assistantPlaceholder, session, onAudioFinished)
     }

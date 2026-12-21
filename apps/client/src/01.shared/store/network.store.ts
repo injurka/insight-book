@@ -37,15 +37,20 @@ export const useNetworkStore = defineStore('network', {
       return outboxService.retryFailed(legacyTarget, dismissConflicts)
     },
 
-    initListeners() {
+    initListeners(restoreSession?: () => Promise<void>) {
       registerForcedOfflineReader(() => this.isForcedOffline)
 
       if (typeof window === 'undefined')
         return
 
-      window.addEventListener('online', () => {
-        this.isOnline = true
-        void outboxService.flush().catch(() => {})
+      window.addEventListener('online', async () => {
+        if (!this.isForcedOffline)
+          await restoreSession?.().catch(error => console.warn('Session restore failed on reconnect', error))
+
+        this.isOnline = navigator.onLine
+
+        if (!this.effectiveOffline)
+          void outboxService.flush().catch(() => {})
       })
 
       window.addEventListener('offline', () => {

@@ -6,6 +6,7 @@ import { libraryReturnPath } from '~/01.shared/lib/router'
 import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
+import { PluginSlot } from '~/04.features/plugin-slot'
 import { useLibraryStore } from '~/05.modules/library'
 import BookCoverPanel from './book-cover-panel.vue'
 import BookInfoSkeleton from './book-info-skeleton.vue'
@@ -94,6 +95,7 @@ useHead({
         </div>
         <div v-if="isBookReady" class="layout-bottom">
           <BookLexicalPanel v-if="libraryStore.currentBookInfo?.type !== 'manga'" />
+          <PluginSlot position="book-info:statistics" :book="libraryStore.currentBookInfo" />
           <BookTocPanel />
         </div>
 

@@ -22,6 +22,29 @@ const plugin: InsightBookPlugin = {
       setPluginApi(ctx.api, plugin.id)
     }
 
+    ctx.learning?.registerProvider({
+      async getTasks({ language }) {
+        if (language !== 'en' && language !== 'zh')
+          return []
+
+        const { loadLanguageTests } = await import('./shared/data/languages')
+        const { getDueGrammarIds } = await import('./modules/grammar-rules/composables/use-grammar-srs')
+        const count = getDueGrammarIds(language, loadLanguageTests(language).map(test => test.ruleId)).length
+
+        return count
+          ? [{
+              id: 'rules',
+              title: '',
+              category: 'grammar',
+              total: Math.min(count, 12),
+              minutes: Math.min(count, 12),
+              offline: true,
+            }]
+          : []
+      },
+      startTask: (_, context) => ctx.learning?.openPlugin({ today: context.language, limit: String(context.limit ?? 12) }),
+    })
+
     ctx.registerTranslations({ ru, en, zh })
 
     const locales = { ru, en, zh } as const

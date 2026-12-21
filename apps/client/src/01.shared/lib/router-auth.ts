@@ -10,7 +10,7 @@ const protectedRouteNames = new Set<AppRouteNames>([
 ])
 
 export function isProtectedRoute(name: string | symbol | null | undefined): boolean {
-  return protectedRouteNames.has(name as AppRouteNames)
+  return name === 'plugin-today-index' || name === 'plugin-reading-insights-index' || protectedRouteNames.has(name as AppRouteNames)
 }
 
 export function shouldWaitForAuth(toName: string | symbol | null | undefined, isAuthReady: boolean, isAuthRefreshing: boolean): boolean {

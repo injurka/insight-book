@@ -2,6 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
+import { PluginSlot } from '~/04.features/plugin-slot'
 import { useReaderStore } from '../../store/reader.store'
 
 const emit = defineEmits<{
@@ -40,6 +41,12 @@ function handlePageClick(pageNum?: number) {
         >
           <span class="toc-title">{{ item.title }}</span>
           <span class="toc-dots" />
+          <PluginSlot
+            v-if="readerStore.tocOpen && readerStore.currentBook"
+            position="reader:toc-item"
+            :book="{ ...readerStore.currentBook, toc: readerStore.currentToc }"
+            :page="item.pageNum"
+          />
           <span class="toc-page">{{ item.pageNum || '-' }}</span>
         </button>
       </div>

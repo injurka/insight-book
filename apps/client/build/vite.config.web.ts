@@ -35,6 +35,8 @@ export default defineConfig({
     dedupe: ['vue', 'vue-i18n', 'vue-router', 'pinia', '@injurka/insight-book-plugin-api'],
     alias: {
       '~': fileURLToPath(new URL('../src', import.meta.url)),
+      '@injurka/insight-book-plugin-today': fileURLToPath(new URL('../../../packages/plugin-today/src', import.meta.url)),
+      '@injurka/insight-book-plugin-reading-insights': fileURLToPath(new URL('../../../packages/plugin-reading-insights/src', import.meta.url)),
       '@injurka/insight-book-plugin-grammar-rules': fileURLToPath(new URL('../../../packages/plugin-grammar-rules/src', import.meta.url)),
       '@injurka/insight-book-plugin-dialogue-trainer': fileURLToPath(new URL('../../../packages/plugin-dialogue-trainer/src', import.meta.url)),
       '@injurka/insight-book-plugin-chinese-analyzer': fileURLToPath(new URL('../../../packages/plugin-chinese-analyzer/src', import.meta.url)),
@@ -127,6 +129,12 @@ export default defineConfig({
 
           if (id.includes('/01.shared/locales/'))
             return 'app-locales'
+
+          if (id.includes('plugin-today'))
+            return 'plugin-today'
+
+          if (id.includes('plugin-reading-insights'))
+            return 'plugin-reading-insights'
 
           if (id.includes('plugin-grammar-rules'))
             return 'plugin-grammar-rules'

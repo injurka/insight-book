@@ -97,6 +97,26 @@ export default plugin
 - `'srs-card:toolbar-actions'` — Кнопки действий внутри панели управления карточкой словаря (SRS).
 - `'srs-card:below-toolbar'` — Дополнительные блоки с информацией или визуализацией под панелью управления карточкой словаря.
 
+- `library:summary` — краткая сводка на полке текущего чтения.
+- `book-info:statistics` — блок статистики с параметром `book`.
+- `book-info:toc-item` и `reader:toc-item` — краткий показатель рядом с пунктом оглавления. Передаются `book` и `page`.
+- `reader:chapter-start` — виджет читалки с параметрами `book`, `page` и `toc`.
+
+### Интеграция с планом занятий
+
+Необязательный API `ctx.learning` позволяет предложить задания для [плана «Сегодня»](LEARNING_PLUGINS.md). Плагин регистрирует один источник при активации. Данные об успешном выполнении отправляются из обработчика результата через `ctx.learning?.report(taskId, language, itemId)`. Повтор одного идентификатора в рамках задания за день не увеличивает счётчик. Менеджер очищает источники и подписки при выключении плагина.
+
+```ts
+ctx.learning?.registerProvider({
+  getTasks: ({ language }) => language === 'zh'
+    ? [{ id: 'practice', category: 'vocabulary', title: 'Иероглифы', total: 3, minutes: 5, offline: true }]
+    : [],
+  startTask: (_, context) => ctx.learning?.openPlugin({ language: context.language }),
+})
+```
+
+В `getTasks` возвращайте только доступные задания. Для отмены длительных запросов используйте `context.signal`. Генерацию и платные действия запускайте только по выбору пользователя. Задания с ИИ помечайте `usesAi: true`. При запуске `context.limit` содержит оставшееся число упражнений в плане. Типы описаны в `packages/plugin-api/src/learning.ts`.
+
 ---
 
 ## 5. Установка плагина пользователем

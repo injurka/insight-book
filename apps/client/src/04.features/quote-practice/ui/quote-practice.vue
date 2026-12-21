@@ -13,12 +13,14 @@ interface Props {
   quoteText: string
   quoteTranslation: string
   bookLanguage?: string
+  silent?: boolean
 }
 
 const props = defineProps<Props>()
 const emit = defineEmits<{
   'update:visible': [value: boolean]
   'next': []
+  'completed': []
 }>()
 
 const { t } = useI18n()
@@ -41,7 +43,7 @@ const isCorrect = computed(() => {
   return currentText === targetText
 })
 
-watch(() => props.visible, initPractice)
+watch(() => props.visible, initPractice, { immediate: true })
 watch(() => props.quoteText, initPractice)
 
 function shuffle<T>(array: T[]): T[] {
@@ -73,11 +75,15 @@ function initPractice() {
 }
 function handleCheck() {
   if (isCorrect.value) {
+    if (isSuccess.value)
+      return
+
     isSuccess.value = true
+    emit('completed')
     hasError.value = false
     trackEvent('quote_practice_completed', props.bookLanguage ? { language: props.bookLanguage } : undefined)
 
-    if (props.bookLanguage) {
+    if (props.bookLanguage && !props.silent) {
       setTimeout(() => {
         tts.speak(props.quoteText, props.bookLanguage)
       }, 500)

@@ -462,6 +462,16 @@
     }
   },
   "plugins": {
+    "today": {
+      "name": "今日学习",
+      "description": "安排每天的单词复习、阅读和练习。",
+      "navItemTitle": "今日学习"
+    },
+    "reading-insights": {
+      "name": "章节难度",
+      "description": "评估每章的词汇难度并在阅读前预习生词。",
+      "navItemTitle": "章节难度"
+    },
     "grammar-rules": {
       "name": "语法规则",
       "description": "学习并测试语言语法规则。"

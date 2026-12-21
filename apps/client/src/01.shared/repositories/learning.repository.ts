@@ -1,0 +1,115 @@
+import type { LearningRecord } from '@injurka/insight-book-contracts'
+import { LearningFeedSchema, LearningRecordSchema, ReadingProfileSchema } from '@injurka/insight-book-contracts'
+import { z } from 'zod'
+import { getAuthContext } from '~/01.shared/lib/auth-context'
+import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
+import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
+import { BASE_API_URL, providers, request } from '~/01.shared/services/api-client'
+import { offlineDb } from '~/01.shared/services/offline-db'
+import { getCacheScope, offlineService } from '~/01.shared/services/offline.service'
+import { bookRepository } from './book.repository'
+
+export function learningScope() {
+  const { userId, isSingleMode } = getAuthContext()
+  const id = userId ?? (isSingleMode ? 1 : null)
+
+  return id ? JSON.stringify([BASE_API_URL, id, providers.getAppLanguage()]) : null
+}
+
+async function cached<T>(
+  key: string,
+  schema: z.ZodType<T>,
+  fetch: () => Promise<unknown>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const scope = getCacheScope()
+  const identity = learningScope()
+
+  if (!identity || !scope)
+    throw new Error('No active user')
+
+  const table = offlineDb.learningCache
+  const cacheKey = `${identity}:${key}`
+
+  function checkScope() {
+    signal?.throwIfAborted()
+
+    if (identity !== learningScope())
+      throw new Error('Learning account changed')
+  }
+
+  if (!isEffectivelyOffline()) {
+    try {
+      const data = schema.parse(await fetch())
+      checkScope()
+      await offlineDb.transaction('rw', table, async () => {
+        await table.put({ scope, key: cacheKey, updatedAt: Date.now(), data })
+        // Keep only a handful of recent books/languages for offline practice.
+        await table.where('[scope+updatedAt]').between([scope, 0], [scope, Infinity]).reverse().offset(8).delete()
+      }).catch(() => {})
+      checkScope()
+
+      return data
+    }
+    catch (error) {
+      checkScope()
+
+      if (!canUseOfflineFallback(error))
+        throw error
+    }
+  }
+
+  const row = await table.get([scope, cacheKey])
+  checkScope()
+
+  return schema.parse(row?.data)
+}
+
+export const learningRepository = {
+  async books() {
+    return isEffectivelyOffline() ? (await offlineService.getBooksList() ?? []) : bookRepository.list()
+  },
+  async book(id: number, signal?: AbortSignal) {
+    if (!isEffectivelyOffline())
+      return bookRepository.getInfo(id, { signal })
+
+    const book = await offlineService.getBookInfo(id) ?? (await offlineService.getBooksList())?.find(item => item.id === id)
+
+    return book ? { ...book, toc: await offlineService.getToc(id) ?? book.toc } : null
+  },
+  async canRead(book: { id: number, type?: string }, page: number) {
+    if (!await offlineService.getPage(book.id, page))
+      return false
+
+    return book.type !== 'manga' || Boolean(await bookRepository.getLocalImage(book.id, page))
+  },
+  feed(language: string, signal?: AbortSignal) {
+    return cached(
+      `feed:${language}`,
+      LearningFeedSchema,
+      () =>
+        request('/api/learning/feed', { query: { language }, signal, silentErrors: true }),
+      signal,
+    )
+  },
+  vocabulary(id: number, signal?: AbortSignal) {
+    return cached(
+      `profile:${id}`,
+      ReadingProfileSchema,
+      () =>
+        request(`/api/learning/books/${id}`, { signal, timeout: 125000, silentErrors: true }),
+      signal,
+    )
+  },
+  async load(plugin: string, signal?: AbortSignal) {
+    return LearningRecordSchema.parse(await request(`/api/learning/state/${plugin}`, { signal, silentErrors: true }))
+  },
+  async save(plugin: string, body: LearningRecord, signal?: AbortSignal) {
+    return LearningRecordSchema.extend({ saved: z.boolean() }).parse(await request(`/api/learning/state/${plugin}`, {
+      method: 'PUT',
+      body,
+      signal,
+      silentErrors: true,
+    }))
+  },
+}

@@ -60,7 +60,9 @@
         "@injurka/insight-book-plugin-chinese-analyzer": "workspace:*",
         "@injurka/insight-book-plugin-dialogue-trainer": "workspace:*",
         "@injurka/insight-book-plugin-grammar-rules": "workspace:*",
+        "@injurka/insight-book-plugin-reading-insights": "workspace:*",
         "@injurka/insight-book-plugin-russian-analyzer": "workspace:*",
+        "@injurka/insight-book-plugin-today": "workspace:*",
         "@injurka/insight-book-theme": "workspace:*",
         "@injurka/insight-book-ui-kit": "workspace:*",
         "@module-federation/enhanced": "^2.9.5",
@@ -251,6 +253,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@iconify/vue": "catalog:",
+        "@injurka/insight-book-contracts": "workspace:*",
         "@injurka/insight-book-theme": "workspace:*",
         "pinia": "catalog:",
         "vue": "catalog:",
@@ -365,6 +368,28 @@
         "vite": "catalog:",
       },
     },
+    "packages/plugin-reading-insights": {
+      "name": "@injurka/insight-book-plugin-reading-insights",
+      "version": "1.0.0",
+      "dependencies": {
+        "@iconify/vue": "catalog:",
+        "@injurka/insight-book-plugin-api": "workspace:*",
+        "pinia": "catalog:",
+        "vue": "catalog:",
+        "vue-i18n": "catalog:",
+        "vue-router": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@injurka/insight-book-eslint-config": "workspace:*",
+        "@injurka/insight-book-postcss-hover": "workspace:*",
+        "@module-federation/vite": "catalog:",
+        "@vitejs/plugin-vue": "catalog:",
+        "eslint": "catalog:",
+        "sass": "catalog:",
+        "vite": "catalog:",
+      },
+    },
     "packages/plugin-russian-analyzer": {
       "name": "@injurka/insight-book-plugin-russian-analyzer",
       "version": "1.0.0",
@@ -376,6 +401,28 @@
         "vue": "catalog:",
         "vue-i18n": "catalog:",
         "vue-router": "catalog:",
+      },
+      "devDependencies": {
+        "@injurka/insight-book-eslint-config": "workspace:*",
+        "@injurka/insight-book-postcss-hover": "workspace:*",
+        "@module-federation/vite": "catalog:",
+        "@vitejs/plugin-vue": "catalog:",
+        "eslint": "catalog:",
+        "sass": "catalog:",
+        "vite": "catalog:",
+      },
+    },
+    "packages/plugin-today": {
+      "name": "@injurka/insight-book-plugin-today",
+      "version": "1.0.0",
+      "dependencies": {
+        "@iconify/vue": "catalog:",
+        "@injurka/insight-book-plugin-api": "workspace:*",
+        "pinia": "catalog:",
+        "vue": "catalog:",
+        "vue-i18n": "catalog:",
+        "vue-router": "catalog:",
+        "zod": "catalog:",
       },
       "devDependencies": {
         "@injurka/insight-book-eslint-config": "workspace:*",
@@ -925,7 +972,11 @@
 
     "@injurka/insight-book-plugin-grammar-tenses-cheatsheet": ["@injurka/insight-book-plugin-grammar-tenses-cheatsheet@workspace:packages/plugin-grammar-tenses-cheatsheet"],
 
+    "@injurka/insight-book-plugin-reading-insights": ["@injurka/insight-book-plugin-reading-insights@workspace:packages/plugin-reading-insights"],
+
     "@injurka/insight-book-plugin-russian-analyzer": ["@injurka/insight-book-plugin-russian-analyzer@workspace:packages/plugin-russian-analyzer"],
+
+    "@injurka/insight-book-plugin-today": ["@injurka/insight-book-plugin-today@workspace:packages/plugin-today"],
 
     "@injurka/insight-book-postcss-hover": ["@injurka/insight-book-postcss-hover@workspace:tools/css"],
 

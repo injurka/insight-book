@@ -463,6 +463,16 @@
     }
   },
   "plugins": {
+    "today": {
+      "name": "Today",
+      "description": "Build a daily plan for reading, vocabulary and practice.",
+      "navItemTitle": "Today"
+    },
+    "reading-insights": {
+      "name": "Reading Insights",
+      "description": "Explore chapter difficulty and practise vocabulary before reading.",
+      "navItemTitle": "Reading Insights"
+    },
     "grammar-rules": {
       "name": "Grammar Rules",
       "description": "Learn and test language grammar rules."

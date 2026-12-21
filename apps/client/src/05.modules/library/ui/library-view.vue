@@ -12,6 +12,7 @@ import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
+import { PluginSlot } from '~/04.features/plugin-slot'
 import { useLibraryDisplay } from '../composables/use-library-display'
 import { useLibraryStore } from '../store/library.store'
 import LibraryHeader from './library-header.vue'
@@ -276,6 +277,7 @@ onUnmounted(() => {
             @open-upload-modal="openUpload"
           />
 
+          <PluginSlot v-if="currentView === 'reading-now'" position="library:summary" />
           <LibrarySkeletonGrid v-if="isInitialLoading" :show-title="true" />
 
           <LibraryPublicCatalog

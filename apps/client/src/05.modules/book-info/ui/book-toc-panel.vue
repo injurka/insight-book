@@ -2,6 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
+import { PluginSlot } from '~/04.features/plugin-slot'
 import { useLibraryStore } from '~/05.modules/library'
 
 const libraryStore = useLibraryStore()
@@ -34,6 +35,7 @@ function goToPage(pageNum?: number) {
       >
         <span class="toc-title">{{ item.title }}</span>
         <span class="toc-dots" />
+        <PluginSlot position="book-info:toc-item" :book="libraryStore.currentBookInfo" :page="item.pageNum" />
         <span class="toc-page">{{ item.pageNum || '-' }}</span>
       </button>
     </div>

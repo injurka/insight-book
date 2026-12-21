@@ -18,6 +18,18 @@ interface BuiltInPluginSettings extends BuiltInPluginContext {
 
 export const builtInPlugins: readonly BuiltInPlugin[] = [
   {
+    id: 'today',
+    icon: 'mdi:calendar-today',
+    load: () => import('@injurka/insight-book-plugin-today'),
+    defaultEnabled: () => false,
+  },
+  {
+    id: 'reading-insights',
+    icon: 'mdi:chart-box-outline',
+    load: () => import('@injurka/insight-book-plugin-reading-insights'),
+    defaultEnabled: () => false,
+  },
+  {
     id: 'grammar-rules',
     icon: 'mdi:school-outline',
     load: () => import('@injurka/insight-book-plugin-grammar-rules'),

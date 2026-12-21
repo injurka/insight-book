@@ -11,6 +11,7 @@ import type {
 import type { useGrammarSrs } from '../../composables/use-grammar-srs'
 import { computed, onMounted, onUnmounted, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import { KitBtn } from '~/02.kit'
 import { useMistakeQueue } from '../../composables/use-mistake-queue'
 import { shuffled, useTestEngine } from '../../composables/use-test-engine'
@@ -44,9 +45,10 @@ const filteredRulesRef = toRef(props, 'filteredRules')
 const { recordRuleResult, rulesDueForReview, stats: srsStats } = props.srs
 const allTestsRef = toRef(props, 'tests')
 // 2. Mode: 'all' | 'srs' | 'mistakes'
-const testMode = ref<'all' | 'srs' | 'mistakes'>('all')
+const testMode = ref<'all' | 'srs' | 'mistakes'>(useRoute().query.today ? 'srs' : 'all')
 
-const roundSize = 12
+const requested = Number(useRoute().query.limit)
+const roundSize = testMode.value === 'srs' && Number.isInteger(requested) && requested > 0 ? Math.min(requested, 12) : 12
 const roundStart = ref(0)
 const scopedTests = computed(() => {
   const ids = new Set(props.targetRule ? [props.targetRule.id] : filteredRulesRef.value.map(rule => rule.id))
