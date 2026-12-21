@@ -15,7 +15,12 @@ export {
   type UnitSentenceGroup,
 } from './lib/sentence-segmentation'
 export { default as AlternativesSection, type AnalyzerAlternativeItem } from './ui/alternatives-section.vue'
+export { default as AnalyzerActions } from './ui/analyzer-actions.vue'
 export { default as AnalyzerAudioIcon } from './ui/analyzer-audio-icon.vue'
+export { default as AnalyzerComposer } from './ui/analyzer-composer.vue'
+export { default as AnalyzerHeader } from './ui/analyzer-header.vue'
+export { default as AnalyzerHistory } from './ui/analyzer-history.vue'
+export { default as AnalyzerToolbar } from './ui/analyzer-toolbar.vue'
 export {
   type AnalyzerGrammarExample,
   type AnalyzerGrammarPattern,

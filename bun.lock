@@ -203,6 +203,7 @@
       "dependencies": {
         "@iconify/vue": "catalog:",
         "@injurka/insight-book-plugin-api": "workspace:*",
+        "@injurka/insight-book-ui-kit": "workspace:*",
         "vue": "catalog:",
         "vue-i18n": "catalog:",
       },

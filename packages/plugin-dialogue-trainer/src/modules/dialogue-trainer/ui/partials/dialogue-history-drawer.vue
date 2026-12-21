@@ -78,20 +78,19 @@ function handleNew() {
           :key="s.id"
           class="session-item"
           :class="{ active: s.id === activeSessionId }"
-          @click="handleSelect(s)"
         >
-          <div class="session-info">
-            <h4 class="session-title">
+          <button type="button" class="session-info" @click="handleSelect(s)">
+            <span class="session-title">
               {{ s.title || t('plugins.dialogue-trainer.newDialogue') }}
-            </h4>
-            <div class="session-meta">
+            </span>
+            <span class="session-meta">
               <span class="meta-lang">{{ s.targetLanguage.toUpperCase() }}</span>
               <span class="meta-sep">·</span>
-              <span class="meta-count">{{ s.messageCount }} msg</span>
+              <span class="meta-count">{{ t('plugins.dialogue-trainer.messages') }} · {{ s.messageCount }}</span>
               <span class="meta-sep">·</span>
               <span class="meta-time">{{ formatDate(s.updatedAt) }}</span>
-            </div>
-          </div>
+            </span>
+          </button>
 
           <KitBtn
             size="xs"
@@ -176,11 +175,19 @@ function handleNew() {
 }
 
 .session-info {
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  padding: 0;
   flex: 1;
   min-width: 0;
 }
 
 .session-title {
+  display: block;
   margin: 0 0 4px;
   font-size: 0.95rem;
   font-weight: 600;

@@ -130,7 +130,30 @@
     "installOpenFailedToast": "APK 已下载，但 Android 无法打开安装程序。请点击“安装”重试。"
   },
   "network": {
-    "progressFailed": "未同步的更改数为 {count}",
+    "progressFailed": "更改发送失败（{count}）",
+    "syncDetails": "哪些更改未能发送？",
+    "syncExplanation": "这些操作已保存在此设备上，但服务器尚未确认收到。其他设备上的数据可能不同。请检查网络连接并重试。",
+    "syncLanguage": "有 {count} 条词典更改需要指定翻译语言，重试时会提示您选择。",
+    "syncConflict": "部分记录已更改或删除（{count}）。重试时可以移除相关操作。",
+    "noFailures": "目前没有同步错误。",
+    "changes": {
+      "activity": {
+        "heartbeat": "应用使用时间"
+      },
+      "book": {
+        "progress": "阅读位置"
+      },
+      "dictionary": {
+        "submitReview": "单词复习结果",
+        "upsert": "添加或编辑单词",
+        "remove": "删除单词"
+      },
+      "highlights": {
+        "create": "创建高亮",
+        "update": "编辑高亮",
+        "delete": "删除高亮"
+      }
+    },
     "assignLanguage": "有 {count} 条旧词典更改没有目标语言。要将其应用到 {language} 吗？取消将保留在队列中。",
     "conflictedChanges": "部分对象已被删除或更改。要从队列中删除这 {count} 条相关操作吗？",
     "timeoutTitle": "网络连接较慢",
@@ -422,7 +445,7 @@
     "browserQuota": "浏览器配额",
     "noOfflinePages": "无离线页面",
     "clearBookCacheTooltip": "清除图书缓存",
-    "searchBooksPlaceholder": "搜索已保存的图书...",
+    "searchBooksPlaceholder": "搜索",
     "noBooksFound": "未找到相关图书",
     "legalTitle": "法律信息",
     "aboutApp": "关于网站",
@@ -533,6 +556,11 @@
     "hidingBook": "正在隐藏…",
     "deleteError": "无法确认删除操作，请检查书库后重试。",
     "menuReadingNow": "正在阅读",
+    "readingWeek": "最近一周",
+    "readingMonth": "最近一个月",
+    "readingHalfYear": "最近半年",
+    "readingOlder": "更早",
+    "readingUndated": "日期未知",
     "menuBooks": "书籍与文档",
     "menuFavorites": "收藏",
     "menuToRead": "想读",

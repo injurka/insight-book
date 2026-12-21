@@ -26,10 +26,27 @@ const offlinePercent = computed(() => {
   if (props.book.totalPages <= 0)
     return 0
 
-  return Math.min(100, Math.round((props.book.cachedPages.length / props.book.totalPages) * 100))
+  const count = props.book.cachedPages.length
+  const percent = Math.round((count / props.book.totalPages) * 100)
+
+  if (count > 0 && percent === 0)
+    return '<1'
+
+  if (count < props.book.totalPages && percent === 100)
+    return '>99'
+
+  return Math.min(100, percent)
 })
 
 const hasCachedPages = computed(() => props.book.cachedPages.length > 0)
+
+const pageDetails = computed(() => [
+  t('settings.offlineAvailable', { percent: offlinePercent.value }),
+  `${t('settings.cachePages')} ${props.book.cachedPages.length} / ${props.book.totalPages}`,
+  hasCachedPages.value
+    ? `${t('settings.pageNumbers')}: ${formatPagesList(props.book.cachedPages)}`
+    : t('settings.noSavedPages'),
+])
 
 function handleDelete() {
   emit('delete', props.book.id)
@@ -61,14 +78,22 @@ function handleDelete() {
             <span>{{ t('settings.cacheAiAnalyses') }} <b>{{ formatNumber(book.analysesCount) }}</b></span>
           </div>
 
-          <div v-if="hasCachedPages" class="stat-badge is-pages">
-            <Icon icon="mdi:file-document-outline" />
-            <span>{{ t('settings.cachePages') }} <b>{{ book.cachedPages.length }} / {{ book.totalPages }}</b></span>
-          </div>
-          <div v-else class="stat-badge is-subtle">
-            <Icon icon="mdi:file-document-outline" />
-            <span>{{ t('settings.noOfflinePages', 'Без оффлайн-страниц') }} (0/{{ book.totalPages }})</span>
-          </div>
+          <KitTooltip placement="top" open-on-click>
+            <button
+              type="button"
+              class="stat-badge pages-button"
+              :class="hasCachedPages ? 'is-pages' : 'is-subtle'"
+              :aria-label="pageDetails.join('. ')"
+            >
+              <Icon icon="mdi:file-document-outline" />
+              <b>{{ offlinePercent }}%</b>
+            </button>
+            <template #content>
+              <div v-for="line in pageDetails" :key="line">
+                {{ line }}
+              </div>
+            </template>
+          </KitTooltip>
 
           <KitTooltip v-if="book.imagesCount > 0" text="Кэшированные иллюстрации" placement="top">
             <div class="stat-badge is-media">
@@ -104,29 +129,6 @@ function handleDelete() {
             :disabled="isDeleting"
             @click="handleDelete"
           />
-        </KitTooltip>
-      </div>
-    </div>
-
-    <!-- Smart Offline Progress section: only shown if there are actually cached pages -->
-    <div v-if="hasCachedPages" class="offline-progress-wrap">
-      <div class="progress-bar-track">
-        <div
-          class="progress-bar-fill"
-          :style="{ width: `${offlinePercent}%` }"
-        />
-      </div>
-
-      <div class="progress-info-row">
-        <span class="progress-text">
-          {{ t('settings.offlineAvailable', { percent: offlinePercent }) }}
-        </span>
-
-        <KitTooltip :text="formatPagesList(book.cachedPages)" placement="top-end">
-          <button class="pages-hint-btn" type="button">
-            <Icon icon="mdi:information-outline" />
-            <span>{{ t('settings.pageNumbers') }}</span>
-          </button>
         </KitTooltip>
       </div>
     </div>
@@ -244,6 +246,12 @@ function handleDelete() {
       color: var(--fg-accent-color);
     }
 
+    &.pages-button {
+      font-family: inherit;
+      line-height: inherit;
+      cursor: pointer;
+    }
+
     &.is-pages {
       background: rgba(56, 189, 248, 0.08);
       border-color: rgba(56, 189, 248, 0.2);
@@ -270,62 +278,6 @@ function handleDelete() {
 
     &:hover:not(:disabled) {
       opacity: 1;
-    }
-  }
-}
-
-.offline-progress-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 14px;
-  background: var(--bg-secondary-color);
-  border-radius: 10px;
-  margin-top: 2px;
-
-  .progress-bar-track {
-    width: 100%;
-    height: 5px;
-    background-color: var(--bg-tertiary-color);
-    border-radius: 99px;
-    overflow: hidden;
-
-    .progress-bar-fill {
-      height: 100%;
-      background-color: var(--fg-accent-color);
-      border-radius: 99px;
-      transition: width 0.3s ease;
-    }
-  }
-
-  .progress-info-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 0.8rem;
-
-    .progress-text {
-      color: var(--fg-secondary-color);
-    }
-
-    .pages-hint-btn {
-      background: transparent;
-      border: none;
-      color: var(--fg-accent-color);
-      cursor: pointer;
-      font-size: 0.8rem;
-      font-weight: 500;
-      padding: 2px 6px;
-      border-radius: 4px;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      transition: all 0.15s ease;
-
-      &:hover {
-        background-color: var(--bg-tertiary-color);
-        color: var(--fg-primary-color);
-      }
     }
   }
 }

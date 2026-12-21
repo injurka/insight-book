@@ -3,7 +3,7 @@ import type { GrammarMasteryLevel, Rule, RuleTest } from '../../../../shared/typ
 import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { KitBtn, KitInput } from '~/02.kit'
+import { KitBtn, KitEmpty, KitInput, KitSelect } from '~/02.kit'
 import { useRuleDetails } from '../../composables/use-rule-details'
 import RuleCard from './rule-card.vue'
 import RuleDetailsModal from './rule-details-modal.vue'
@@ -43,6 +43,7 @@ const {
   regenerate: regenerateExplanation,
 } = useRuleDetails()
 
+const showFilters = ref(false)
 const pageSize = 24
 const visibleCount = ref(pageSize)
 
@@ -64,6 +65,9 @@ function onResetFilters() {
 function onPracticeRule(rule: Rule) {
   emit('practiceRule', rule)
 }
+function withCount(item: OptionItem) {
+  return { value: item.value, label: item.count === undefined ? item.label : `${item.label} · ${item.count}` }
+}
 </script>
 
 <template>
@@ -79,51 +83,35 @@ function onPracticeRule(rule: Rule) {
           :placeholder="t('plugins.grammar-rules.searchPlaceholder')"
           class="rules-search-input"
         />
+        <KitBtn
+          class="filter-toggle"
+          icon="mdi:filter-variant"
+          size="sm"
+          :variant="showFilters || selectedLevel !== 'all' || selectedCategory !== 'all' ? 'solid' : 'tonal'"
+          :aria-expanded="showFilters"
+          :aria-label="t('plugins.grammar-rules.filtersToggle')"
+          @click="showFilters = !showFilters"
+        />
       </div>
-
-      <!-- Quick Level Pills Carousel -->
-      <div v-if="levelOptions.length > 1" class="chips-row-wrapper" :class="{ levels: isChinese }">
-        <div class="chips-row">
-          <button
-            v-for="lvl in levelOptions"
-            :key="lvl.value"
-            type="button"
-            class="filter-chip"
-            :class="{ 'is-active': selectedLevel === lvl.value }"
-            :aria-pressed="selectedLevel === lvl.value"
-            @click="selectedLevel = lvl.value"
-          >
-            <span>{{ lvl.label }}</span>
-            <span v-if="typeof lvl.count === 'number'" class="chip-count">
-              {{ lvl.count }}
-            </span>
-          </button>
-        </div>
+      <div class="filters" :class="{ open: showFilters }">
+        <KitSelect
+          v-if="levelOptions.length > 1"
+          v-model="selectedLevel"
+          size="sm"
+          :aria-label="t('plugins.grammar-rules.levelFilter')"
+          :options="levelOptions.map(withCount)"
+        />
+        <KitSelect
+          v-if="categoryOptions.length > 1"
+          v-model="selectedCategory"
+          size="sm"
+          :aria-label="t('plugins.grammar-rules.categoryFilter')"
+          :options="categoryOptions.map(withCount)"
+        />
       </div>
-
       <p v-if="isChinese" class="syllabus-note">
         {{ t('plugins.grammar-rules.hskNote') }}
       </p>
-      <!-- Category Filter Pills -->
-      <div v-if="categoryOptions.length > 1" class="chips-row-wrapper categories">
-        <div class="chips-row">
-          <button
-            v-for="cat in categoryOptions"
-            :key="cat.value"
-            type="button"
-            class="filter-chip category-chip"
-            :class="{ 'is-active': selectedCategory === cat.value }"
-            @click="selectedCategory = cat.value"
-          >
-            <span v-if="cat.color && cat.value !== 'all'" class="cat-dot" :style="{ backgroundColor: cat.color }" />
-            <span>{{ cat.label }}</span>
-            <span v-if="typeof cat.count === 'number' && cat.value !== 'all'" class="chip-count">
-              {{ cat.count }}
-            </span>
-          </button>
-        </div>
-      </div>
-
       <!-- Status / Summary Bar -->
       <div class="filter-status-bar">
         <span class="results-counter">
@@ -150,12 +138,7 @@ function onPracticeRule(rule: Rule) {
 
     <!-- Empty State -->
     <div v-else-if="filteredRules.length === 0" class="empty-state">
-      <div class="empty-icon-wrap">
-        <Icon icon="mdi:book-open-blank-variant" class="empty-icon" />
-      </div>
-      <p class="empty-text">
-        {{ t('plugins.grammar-rules.rulesNotFound') }}
-      </p>
+      <KitEmpty compact icon="mdi:book-open-blank-variant" :title="t('plugins.grammar-rules.rulesNotFound')" />
       <KitBtn
         v-if="isAnyFilterActive"
         variant="tonal"
@@ -220,34 +203,36 @@ function onPracticeRule(rule: Rule) {
 }
 
 .search-row {
-  width: 100%;
-
-  .rules-search-input {
-    width: 100%;
-  }
-}
-
-.chips-row-wrapper {
-  width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-
-  &::-webkit-scrollbar {
-    display: none;
-  }
-}
-
-.chips-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: min-content;
 }
-
-.levels .chips-row {
+.search-row :deep(.kit-input-wrapper) {
   min-width: 0;
-  flex-wrap: wrap;
+}
+.filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.search-row .filter-toggle {
+  display: none;
+}
+@media (max-width: 640px) {
+  .search-row .filter-toggle {
+    display: inline-flex;
+  }
+  .filters {
+    display: none;
+  }
+  .filters.open {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rules-list-tab .filter-controls-card {
+    padding: 10px;
+    gap: 8px;
+  }
 }
 
 .syllabus-note {
@@ -255,61 +240,6 @@ function onPracticeRule(rule: Rule) {
   color: var(--fg-secondary-color);
   font-size: 0.82rem;
   line-height: 1.5;
-}
-
-.filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 99px;
-  border: 1px solid var(--border-primary-color);
-  background-color: var(--bg-primary-color);
-  color: var(--fg-secondary-color);
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  user-select: none;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-
-  &:hover {
-    color: var(--fg-primary-color);
-    border-color: var(--border-secondary-color);
-    background-color: var(--bg-hover-color);
-  }
-
-  &.is-active {
-    background-color: var(--fg-accent-color);
-    border-color: var(--fg-accent-color);
-    color: #fff;
-
-    .chip-count {
-      background-color: rgba(255, 255, 255, 0.25);
-      color: #fff;
-    }
-  }
-
-  .cat-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-  }
-
-  .chip-count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 5px;
-    height: 16px;
-    min-width: 16px;
-    border-radius: 99px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    background-color: var(--bg-hover-color);
-    color: var(--fg-secondary-color);
-  }
 }
 
 .filter-status-bar {

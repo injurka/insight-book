@@ -145,7 +145,6 @@ function handleWordClick(word: LexicalWordData, event: MouseEvent) {
 <style lang="scss" scoped>
 .ai-analysis-box {
   border-radius: 12px;
-  margin-bottom: 32px;
   &.lexical-box {
     background-color: var(--bg-secondary-color);
     border: 1px solid var(--border-secondary-color);

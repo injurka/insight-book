@@ -16,12 +16,16 @@ const props = withDefaults(defineProps<Props>(), {
   rows: 3,
   autoGrow: false,
 })
-
 const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
 
 const textareaEl = useTemplateRef<HTMLTextAreaElement>('textareaEl')
+
+defineExpose({
+  focus: () => textareaEl.value?.focus(),
+  select: () => textareaEl.value?.select(),
+})
 
 watch(() => props.modelValue, () => {
   if (props.autoGrow)
@@ -37,7 +41,6 @@ function resize() {
   el.style.height = 'auto'
   el.style.height = `${el.scrollHeight}px`
 }
-
 function onInput(event: Event) {
   const target = event.target as HTMLTextAreaElement
   emit('update:modelValue', target.value)

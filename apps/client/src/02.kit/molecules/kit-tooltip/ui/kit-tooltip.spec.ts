@@ -43,6 +43,17 @@ describe('kit-tooltip', () => {
     })
   }
 
+  it('toggles details on tap when enabled without hover support', async () => {
+    vi.mocked(window.matchMedia).mockReturnValue(window.matchMedia('(hover: none)'))
+    const wrapper = mountTooltip({ text: 'Pages', openOnClick: true })
+    const button = wrapper.get('button')
+    await button.trigger('click')
+    expect(wrapper.get('[role="tooltip"]').text()).toBe('Pages')
+    await button.trigger('click')
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('renders the trigger slot correctly', () => {
     const wrapper = mountTooltip()
     expect(wrapper.find('.kit-tooltip-trigger').text()).toBe('Hover me')

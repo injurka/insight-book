@@ -65,9 +65,9 @@ function getFolderIcon(view: string) {
 
 <template>
   <div class="library-groups">
-    <template v-for="group in groups" :key="group.seriesName">
+    <template v-for="(group, index) in groups" :key="group.period || group.seriesName">
       <div class="series-section">
-        <h3 class="series-title">
+        <h3 v-if="!group.period || index === 0" class="series-title" :class="{ grouped: group.period }">
           <KitBtn
             v-if="group.isFolderContent"
             icon="mdi:arrow-left"
@@ -80,6 +80,9 @@ function getFolderIcon(view: string) {
           <Icon v-else :icon="group.icon || 'mdi:folder-outline'" />
           <span class="text">{{ group.seriesName }}</span>
         </h3>
+        <h4 v-if="group.period" class="reading-period">
+          {{ t(group.period) }}
+        </h4>
 
         <div v-if="!group.folders?.length && !group.books?.length" class="empty-state" role="status">
           <h2>{{ t(emptyKey) }}</h2>
@@ -158,6 +161,28 @@ function getFolderIcon(view: string) {
   }
   .text {
     flex-grow: 1;
+  }
+}
+
+.series-title.grouped {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.reading-period {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  color: var(--fg-secondary-color);
+  font-size: 0.9rem;
+  font-weight: 500;
+
+  &::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border-secondary-color);
   }
 }
 

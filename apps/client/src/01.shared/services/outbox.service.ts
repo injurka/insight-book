@@ -43,6 +43,7 @@ let outboxHandlers: OutboxHandlers = {}
 let activeFlushPromise: Promise<OutboxFlushResult> | null = null
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 
+export const failedByType = ref(new Map<OutboxMutationType, number>())
 export const failedOutboxCount = ref(0)
 export const legacyDictionaryCount = ref(0)
 export const conflictedChangesCount = ref(0)
@@ -90,6 +91,7 @@ function mutationSubject(record: OutboxMutationRecord): string {
 
 async function refreshPendingCountForScope(scope: string | null): Promise<number> {
   if (!scope) {
+    failedByType.value.clear()
     failedOutboxCount.value = 0
     legacyDictionaryCount.value = 0
     conflictedChangesCount.value = 0
@@ -110,6 +112,12 @@ async function refreshPendingCountForScope(scope: string | null): Promise<number
     if (scope !== getCacheScope())
       return pendingOutboxCount.value
 
+    const counts = new Map<OutboxMutationType, number>()
+
+    for (const { type } of failed)
+      counts.set(type, (counts.get(type) ?? 0) + 1)
+
+    failedByType.value = counts
     failedOutboxCount.value = failed.length
     legacyDictionaryCount.value = failed.filter(lacksTargetLanguage).length
     conflictedChangesCount.value = failed.filter(row => row.conflictedChange).length
@@ -582,6 +590,7 @@ export const outboxService = {
 
   resetRuntimeState(): void {
     clearRetryTimer()
+    failedByType.value.clear()
     failedOutboxCount.value = 0
     legacyDictionaryCount.value = 0
     conflictedChangesCount.value = 0

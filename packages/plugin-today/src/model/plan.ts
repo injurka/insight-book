@@ -13,6 +13,7 @@ const preferences = z.object({
   language: z.string().default(''),
   minutes: z.number().min(5).max(60).default(15),
   bookId: z.number().default(0),
+  showOnHome: z.boolean().default(true),
   weights: ratios.prefault({}),
   goal: z.enum(['daily', 'book', 'words', 'travel', 'speaking', 'level']).default('daily'),
   target: z.number().int().min(1).max(100000).default(100),

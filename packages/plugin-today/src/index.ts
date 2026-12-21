@@ -16,7 +16,7 @@ const plugin: InsightBookPlugin = {
     activateToday(ctx.learning, ctx)
     ctx.registerTranslations(messages)
     ctx.addNavigationItem({ title: plugin.name, titleKey: 'plugins.today.name', icon: plugin.icon, routeName: 'plugin-today-index' })
-    ctx.registerUIWidget('library:summary', 'today-summary', defineAsyncComponent(() => import('./ui/summary-card.vue')))
+    ctx.registerUIWidget('library:summary', 'today-summary', defineAsyncComponent(() => import('./ui/home-widget.vue')))
     ctx.registerUIWidget('reader:chapter-start', 'today-reading', defineAsyncComponent(() => import('./ui/reading-task.vue')))
   },
   deactivate(ctx) {

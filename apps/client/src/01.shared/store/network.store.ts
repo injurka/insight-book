@@ -1,5 +1,5 @@
 import { registerForcedOfflineReader } from '~/01.shared/lib/network-state'
-import { conflictedChangesCount, failedOutboxCount, isOutboxSyncing, legacyDictionaryCount, outboxService } from '~/01.shared/services/outbox.service'
+import { conflictedChangesCount, failedByType, failedOutboxCount, isOutboxSyncing, legacyDictionaryCount, outboxService } from '~/01.shared/services/outbox.service'
 
 export interface NetworkState {
   isOnline: boolean
@@ -23,6 +23,7 @@ export const useNetworkStore = defineStore('network', {
   }),
 
   getters: {
+    failedChangeCounts: () => Array.from(failedByType.value, ([type, count]) => ({ type, count })),
     failedChanges: () => failedOutboxCount.value,
     unassignedChanges: () => legacyDictionaryCount.value,
     conflictedChanges: () => conflictedChangesCount.value,

@@ -2,6 +2,14 @@ import { useI18n } from 'vue-i18n'
 
 export const messages = {
   ru: {
+    showOnHome: 'Показывать план на главной странице',
+    launch: 'Запуск и напоминания',
+    weights: 'Распределение времени',
+    weightNote: 'Чем выше значение, тем больше времени на занятие. Ноль отключает раздел.',
+    resetWeights: 'Сбросить',
+    todayPlan: 'План на сегодня',
+    planComplete: 'План выполнен',
+    openPlan: 'Открыть',
     dialogueCost: 'Ответы ИИ расходуют токены.',
     name: 'Сегодня',
     navItemTitle: 'Сегодня',
@@ -52,8 +60,6 @@ export const messages = {
     target: 'Количество новых слов',
     deadline: 'К какому дню',
     perDay: 'в день',
-    weights: 'Доли времени',
-    weightNote: 'Чем больше вес, тем больше времени получит раздел. Ноль отключает раздел.',
     startup: 'При запуске приложения',
     last: 'Последний раздел',
     reminder: 'Напоминание на этом устройстве',
@@ -88,6 +94,14 @@ export const messages = {
     reviewTip: 'Начните с этой очереди, чтобы закрепить изученное.',
   },
   en: {
+    showOnHome: 'Show the plan on the home page',
+    launch: 'Startup and reminders',
+    weights: 'Time allocation',
+    weightNote: 'Higher values give a category more time. Zero disables it.',
+    resetWeights: 'Reset',
+    todayPlan: 'Today’s plan',
+    planComplete: 'Plan complete',
+    openPlan: 'Open',
     dialogueCost: 'AI replies use tokens.',
     name: 'Today',
     navItemTitle: 'Today',
@@ -138,8 +152,6 @@ export const messages = {
     target: 'New word target',
     deadline: 'Target date',
     perDay: 'per day',
-    weights: 'Time weights',
-    weightNote: 'Higher values get more time. Zero disables a category.',
     startup: 'On app launch',
     last: 'Last section',
     reminder: 'Reminder on this device',
@@ -174,6 +186,14 @@ export const messages = {
     reviewTip: 'Start with these cards to consolidate what you have learned.',
   },
   zh: {
+    showOnHome: '在首页显示今日计划',
+    launch: '启动和提醒',
+    weights: '时间分配',
+    weightNote: '数值越高，分配时间越多。设为零可关闭。',
+    resetWeights: '重置',
+    todayPlan: '今日计划',
+    planComplete: '计划已完成',
+    openPlan: '打开',
     dialogueCost: 'AI 对话回复会消耗令牌。',
     name: '今日学习',
     navItemTitle: '今日学习',
@@ -224,8 +244,6 @@ export const messages = {
     target: '新词目标',
     deadline: '目标日期',
     perDay: '每天',
-    weights: '时间分配',
-    weightNote: '权重越大，分配时间越多。设为零可关闭。',
     startup: '启动时',
     last: '上次访问的页面',
     reminder: '本机提醒',
@@ -265,4 +283,35 @@ export function useText() {
   const { t } = useI18n()
 
   return (key: string) => t(`plugins.today.${key}`)
+}
+
+const units = {
+  ru: {
+    new: ['новое слово', 'новых слова', 'новых слов'],
+    review: ['на повторение'],
+    page: ['страница', 'страницы', 'страниц'],
+    quote: ['цитата', 'цитаты', 'цитат'],
+  },
+  en: {
+    new: ['new word', 'new words'],
+    review: ['to review'],
+    page: ['page', 'pages'],
+    quote: ['quote', 'quotes'],
+  },
+  zh: {
+    new: ['个新词'],
+    review: ['个待复习词'],
+    page: ['页'],
+    quote: ['条摘录'],
+
+  },
+}
+
+export function formatCount(locale: string, unit: keyof typeof units.ru, count: number) {
+  const lang = locale.startsWith('ru') ? 'ru' : locale.startsWith('zh') ? 'zh' : 'en'
+  const forms = units[lang][unit]
+  const plural = new Intl.PluralRules(lang).select(count)
+  const index = plural === 'one' ? 0 : plural === 'few' ? 1 : forms.length - 1
+
+  return count + (lang === 'zh' ? '' : ' ') + (forms[index] ?? forms[0])
 }

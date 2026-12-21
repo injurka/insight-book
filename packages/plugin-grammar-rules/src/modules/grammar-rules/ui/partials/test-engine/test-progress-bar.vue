@@ -3,6 +3,7 @@ import type { Rule } from '../../../../../shared/types'
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { KitProgress } from '~/02.kit'
 
 interface Props {
   currentIndex: number
@@ -50,12 +51,7 @@ const progressPercent = computed(() => {
     </div>
 
     <!-- Animated Progress Bar -->
-    <div class="progress-bar-track">
-      <div
-        class="progress-bar-fill"
-        :style="{ width: `${progressPercent}%` }"
-      />
-    </div>
+    <KitProgress :value="progressPercent" :label="t('plugins.grammar-rules.progressText', { current: currentIndex + 1, total: totalCount })" />
   </div>
 </template>
 
@@ -144,22 +140,6 @@ const progressPercent = computed(() => {
     color: var(--fg-secondary-color);
   }
 }
-
-.progress-bar-track {
-  width: 100%;
-  height: 6px;
-  border-radius: 99px;
-  background-color: var(--bg-hover-color);
-  overflow: hidden;
-}
-
-.progress-bar-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--fg-accent-color), var(--fg-success-color));
-  border-radius: 99px;
-  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
 @keyframes pulse-fire {
   from {
     transform: scale(0.95);

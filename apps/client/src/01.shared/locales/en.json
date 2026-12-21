@@ -130,7 +130,30 @@
     "installOpenFailedToast": "The APK has been downloaded, but Android could not open the installer. Tap 'Install' to try again."
   },
   "network": {
-    "progressFailed": "{count} unsynced changes",
+    "progressFailed": "Couldn’t send changes ({count})",
+    "syncDetails": "What couldn’t be sent?",
+    "syncExplanation": "These actions are saved on this device, but the server hasn’t confirmed receipt. Other devices may show different data. Check your connection and try again.",
+    "syncLanguage": "Some dictionary changes ({count}) need a translation language. You’ll be asked when you retry.",
+    "syncConflict": "Some records changed or were deleted ({count}). You can discard the related actions when you retry.",
+    "noFailures": "No current sync errors.",
+    "changes": {
+      "activity": {
+        "heartbeat": "Time in the app"
+      },
+      "book": {
+        "progress": "Reading position"
+      },
+      "dictionary": {
+        "submitReview": "Word review results",
+        "upsert": "Words added or edited",
+        "remove": "Words removed"
+      },
+      "highlights": {
+        "create": "Highlights created",
+        "update": "Highlights edited",
+        "delete": "Highlights removed"
+      }
+    },
     "assignLanguage": "Older dictionary changes ({count}) have no target language. Apply them to {language}? Cancel to keep them queued.",
     "conflictedChanges": "Some objects were deleted or changed elsewhere. Discard these queued changes ({count})?",
     "timeoutTitle": "Slow Internet Connection",
@@ -423,7 +446,7 @@
     "browserQuota": "Browser quota",
     "noOfflinePages": "No offline pages",
     "clearBookCacheTooltip": "Clear book cache",
-    "searchBooksPlaceholder": "Search saved books...",
+    "searchBooksPlaceholder": "Search",
     "noBooksFound": "No books found",
     "legalTitle": "Legal Information",
     "aboutApp": "About",
@@ -534,6 +557,11 @@
     "hidingBook": "Hiding…",
     "deleteError": "Could not confirm deletion. Check your library and try again.",
     "menuReadingNow": "Reading Now",
+    "readingWeek": "Past week",
+    "readingMonth": "Past month",
+    "readingHalfYear": "Past six months",
+    "readingOlder": "Earlier",
+    "readingUndated": "Unknown date",
     "menuBooks": "Books & Documents",
     "menuFavorites": "Favorites",
     "menuToRead": "To Read",

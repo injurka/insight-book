@@ -10,10 +10,11 @@ import type {
   SyntacticClause,
 } from '../../model'
 import { Icon } from '@iconify/vue'
-import { useCanvasViewport } from '@injurka/insight-book-analyzer-core'
+import { AnalyzerToolbar, useCanvasViewport } from '@injurka/insight-book-analyzer-core'
 import { computed, inject, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useInlineCanvasLock } from '~/01.shared/composables/use-inline-canvas-lock'
+import { KitBtn } from '~/02.kit'
 import { computeCanvasGraphLayout } from '../../../../shared/lib/canvas-layout'
 import {
   getCaseClass,
@@ -198,94 +199,26 @@ onMounted(() => {
           </p>
         </div>
 
-        <div class="toolbar-controls">
-          <!-- View Mode Switcher -->
-          <div class="mode-segmented">
-            <button
-              type="button"
-              class="segment-btn"
-              :class="{ active: props.viewMode === 'hierarchy' }"
-              :aria-pressed="props.viewMode === 'hierarchy'"
-              :aria-label="t('plugins.russian-analyzer.viewHierarchy')"
-              :title="t('plugins.russian-analyzer.viewHierarchy')"
-              @click="emit('update:viewMode', 'hierarchy')"
-            >
-              <Icon icon="mdi:sitemap-outline" />
-              <span class="mode-label">{{ t('plugins.russian-analyzer.viewHierarchy') }}</span>
-              <span class="mode-label-short" aria-hidden="true">{{ t('plugins.russian-analyzer.viewHierarchyShort') }}</span>
-            </button>
-            <button
-              type="button"
-              class="segment-btn"
-              :class="{ active: props.viewMode === 'linear' }"
-              :aria-pressed="props.viewMode === 'linear'"
-              :aria-label="t('plugins.russian-analyzer.viewLinear')"
-              :title="t('plugins.russian-analyzer.viewLinear')"
-              @click="emit('update:viewMode', 'linear')"
-            >
-              <Icon icon="mdi:layers-triple-outline" />
-              <span class="mode-label">{{ t('plugins.russian-analyzer.viewLinear') }}</span>
-              <span class="mode-label-short" aria-hidden="true">{{ t('plugins.russian-analyzer.viewLinearShort') }}</span>
-            </button>
-          </div>
-
-          <!-- Expand / Collapse All Layers -->
-          <button
-            type="button"
-            class="toolbar-btn layers-toggle"
+        <AnalyzerToolbar
+          prefix="plugins.russian-analyzer"
+          :mode="props.viewMode"
+          :zoom="viewport.zoomPercentage.value"
+          :fullscreen="viewport.isFullscreen.value"
+          :fullscreen-label="fullscreenLabel"
+          @mode="emit('update:viewMode', $event)"
+          @zoom-in="viewport.zoomIn"
+          @zoom-out="viewport.zoomOut"
+          @fit="fitStageToContainer"
+          @fullscreen="toggleFullscreen"
+        >
+          <KitBtn
+            size="sm"
+            variant="tonal"
+            :icon="props.areAllTokensExpanded ? 'mdi:unfold-less-horizontal' : 'mdi:unfold-more-horizontal'"
             :aria-label="props.areAllTokensExpanded ? t('plugins.russian-analyzer.collapseMorphemes') : t('plugins.russian-analyzer.expandAllMorphemes')"
-            :title="props.areAllTokensExpanded ? t('plugins.russian-analyzer.collapseMorphemes') : t('plugins.russian-analyzer.expandAllMorphemes')"
             @click="emit('toggleExpandAll')"
-          >
-            <Icon :icon="props.areAllTokensExpanded ? 'mdi:unfold-less-horizontal' : 'mdi:unfold-more-horizontal'" />
-            <span>
-              {{ props.areAllTokensExpanded ? t('plugins.russian-analyzer.collapseMorphemes') : t('plugins.russian-analyzer.expandAllMorphemes') }}
-            </span>
-          </button>
-
-          <!-- Zoom & Fit Controls (Hierarchy Mode) -->
-          <div v-if="props.viewMode === 'hierarchy'" class="zoom-group">
-            <button
-              type="button"
-              class="zoom-btn"
-              :title="t('plugins.russian-analyzer.zoomOut')"
-              :aria-label="t('plugins.russian-analyzer.zoomOut')"
-              @click="viewport.zoomOut"
-            >
-              <Icon icon="mdi:minus" />
-            </button>
-            <span class="zoom-readout">{{ viewport.zoomPercentage.value }}</span>
-            <button
-              type="button"
-              class="zoom-btn"
-              :title="t('plugins.russian-analyzer.zoomIn')"
-              :aria-label="t('plugins.russian-analyzer.zoomIn')"
-              @click="viewport.zoomIn"
-            >
-              <Icon icon="mdi:plus" />
-            </button>
-            <button
-              type="button"
-              class="zoom-btn fit-btn"
-              :title="t('plugins.russian-analyzer.resetViewport')"
-              :aria-label="`${t('plugins.russian-analyzer.resetViewport')} (${viewport.zoomPercentage.value})`"
-              @click="fitStageToContainer"
-            >
-              <Icon icon="mdi:fit-to-screen-outline" />
-              <span class="compact-zoom-readout" aria-hidden="true">{{ viewport.zoomPercentage.value }}</span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            class="toolbar-btn icon-only fullscreen-toggle"
-            :title="fullscreenLabel"
-            :aria-label="fullscreenLabel"
-            @click="toggleFullscreen"
-          >
-            <Icon :icon="viewport.isFullscreen.value ? 'mdi:fullscreen-exit' : 'mdi:fullscreen'" />
-          </button>
-        </div>
+          />
+        </AnalyzerToolbar>
       </header>
 
       <!-- Layer & Morpheme Legend Strip -->
@@ -696,134 +629,6 @@ onMounted(() => {
     @include media-down(sm) {
       display: none;
     }
-  }
-}
-
-.toolbar-controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-
-  @include media-down(sm) {
-    gap: 6px;
-  }
-}
-
-.mode-segmented {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 12px;
-  background: var(--bg-primary-color);
-  border: 1px solid var(--border-secondary-color);
-
-  @include media-down(sm) {
-    padding: 2px;
-    border-radius: 9px;
-  }
-}
-
-.segment-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 9px;
-  border: none;
-  background: transparent;
-  color: var(--fg-secondary-color);
-  font-family: inherit;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.18s ease;
-
-  &.active {
-    background: var(--fg-accent-color);
-    color: #ffffff;
-  }
-
-  @include media-down(sm) {
-    padding: 4px 8px;
-    font-size: 0.72rem;
-    gap: 4px;
-    border-radius: 7px;
-  }
-}
-
-.toolbar-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border-secondary-color);
-  background: var(--bg-primary-color);
-  color: var(--fg-primary-color);
-  font-family: inherit;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.18s ease;
-
-  &:hover {
-    border-color: var(--fg-accent-color);
-    color: var(--fg-accent-color);
-  }
-
-  &.icon-only {
-    width: 36px;
-    padding: 0;
-    justify-content: center;
-    font-size: 1.05rem;
-  }
-
-  @include media-down(sm) {
-    height: 30px;
-    padding: 0 8px;
-    font-size: 0.72rem;
-    border-radius: 8px;
-
-    &.icon-only {
-      width: 30px;
-    }
-  }
-}
-
-.zoom-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 10px;
-  background: var(--bg-primary-color);
-  border: 1px solid var(--border-secondary-color);
-
-  .zoom-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 30px;
-    height: 30px;
-    border: none;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--fg-primary-color);
-    cursor: pointer;
-
-    &:hover {
-      background: var(--bg-tertiary-color);
-      color: var(--fg-accent-color);
-    }
-  }
-
-  .zoom-readout {
-    min-width: 44px;
-    text-align: center;
-    font-size: 0.76rem;
-    font-weight: 700;
-    color: var(--fg-secondary-color);
   }
 }
 

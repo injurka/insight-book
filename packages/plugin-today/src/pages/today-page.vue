@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
+import { KitAlert, KitBtn, KitProgress, KitSelect } from '~/02.kit'
 import { useText } from '../locales'
 import { localDate, summarize } from '../model/plan'
 import { usePlan } from '../model/use-plan'
@@ -73,14 +74,21 @@ watch(api.scope, () => {
   panel.value = 'plan'
 })
 
-function selectLanguage(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
+function selectLanguage(value: string) {
   journal.value = {
     ...journal.value,
     settings: { ...settings.value, language: value, bookId: 0 },
     changed: Date.now(),
   }
 }
+function retry() {
+  if (status.value === 'error')
+    void sync()
+
+  if (failed.value)
+    reload()
+}
+
 function stop() {
   active.value = ''
   update({ ended: true })
@@ -92,25 +100,25 @@ function stop() {
     <header>
       <RouterLink to="/">← {{ t('library') }}</RouterLink>
       <div class="tools">
-        <select
-          :value="language"
+        <KitSelect
+          v-if="panel !== 'settings'"
+          class="language"
+          size="sm"
+          :model-value="language"
           :aria-label="t('language')"
-          :disabled="panel === 'settings'"
-          @change="selectLanguage"
-        >
-          <option v-for="lang in languages" :key="lang" :value="lang">
-            {{ lang.toUpperCase() }}
-          </option>
-        </select>
-        <button
+          :options="languages.map(value => ({ value, label: value.toUpperCase() }))"
+          @update:model-value="selectLanguage(String($event))"
+        />
+        <KitBtn
           v-for="name in ['history', 'settings']"
           :key="name"
-          type="button"
+          size="sm"
+          variant="subtle"
           :aria-pressed="panel === name"
           @click="panel = panel === name ? 'plan' : name"
         >
           {{ t(panel === name ? 'close' : name) }}
-        </button>
+        </KitBtn>
       </div>
     </header>
     <div class="heading">
@@ -121,11 +129,12 @@ function stop() {
     <p v-if="api.offline()" role="status">
       {{ t('noConnection') }}
     </p>
-    <p v-else-if="status === 'error'" role="alert">
-      {{ t('syncError') }} <button type="button" @click="sync">
+    <KitAlert v-else-if="status === 'error' || (failed && panel === 'plan')" variant="error" class="notice">
+      <span>{{ status === 'error' ? t('syncError') : '' }} {{ failed && panel === 'plan' ? t('error') : '' }}</span>
+      <KitBtn size="sm" variant="subtle" @click="retry">
         {{ t('retry') }}
-      </button>
-    </p>
+      </KitBtn>
+    </KitAlert>
     <PreferencesPanel v-if="panel === 'settings'" :books="books" @close="panel = 'plan'" />
     <ActivityHistory v-else-if="panel === 'history'" :key="language" />
     <template v-else>
@@ -133,25 +142,31 @@ function stop() {
         <template v-if="day?.ended">
           <h2>✓ {{ t('finished') }}</h2>
           <p>{{ t('done') }} · {{ summary.completed }} · {{ Math.round(summary.seconds / 60) }} {{ t('min') }}</p>
-          <button type="button" @click="update({ ended: false })">
+          <KitBtn size="sm" variant="subtle" @click="update({ ended: false })">
             {{ t('again') }}
-          </button>
+          </KitBtn>
         </template>
         <template v-else>
           <h2>{{ t('question') }}</h2>
           <div class="presets">
-            <button
+            <KitBtn
               v-for="value in [5, 15, 30, 60]"
               :key="value"
-              type="button"
+              size="sm"
+              :variant="!day?.light && minutes === value ? 'solid' : 'subtle'"
               :aria-pressed="!day?.light && minutes === value"
               @click="changeTime(value)"
             >
               {{ value }} {{ t('min') }}
-            </button>
-            <button type="button" :aria-pressed="!!day?.light" @click="changeTime(5, true)">
+            </KitBtn>
+            <KitBtn
+              size="sm"
+              :variant="!!day?.light ? 'solid' : 'subtle'"
+              :aria-pressed="!!day?.light"
+              @click="changeTime(5, true)"
+            >
               {{ t('light') }}
-            </button>
+            </KitBtn>
           </div>
           <small>{{ t('minutesNote') }}</small>
           <p v-if="settings.goal !== 'daily'">
@@ -167,16 +182,19 @@ function stop() {
             {{ t('loading') }}
           </p>
           <div v-else-if="plan.length" class="progress">
-            <progress :aria-label="t('progress')" :value="percent" max="100" />
-            <strong>{{ percent }}%</strong>
-            <button
+            <div class="meter">
+              <div><span>{{ t('progress') }}</span><strong>{{ percent }}%</strong></div>
+              <KitProgress :value="percent" :label="t('progress')" />
+            </div>
+            <KitBtn
               v-if="next"
-              type="button"
-              class="primary"
+              size="sm"
+              variant="solid"
+              append-icon="mdi:arrow-right"
               @click="begin(next)"
             >
-              {{ t(summary.completed || active ? 'resume' : 'start') }} →
-            </button>
+              {{ t(summary.completed || active ? 'resume' : 'start') }}
+            </KitBtn>
             <span v-else-if="percent === 100">✓ {{ t('done') }}</span>
           </div>
           <p v-else>
@@ -184,11 +202,6 @@ function stop() {
           </p>
         </template>
       </section>
-      <p v-if="failed" role="alert">
-        {{ t('error') }} <button type="button" @click="reload">
-          {{ t('retry') }}
-        </button>
-      </p>
       <p v-if="book && !readable">
         {{ t('offlineReading') }}
       </p>
@@ -209,22 +222,32 @@ function stop() {
           <div class="tools">
             <span>{{ row.completed }}/{{ row.total }} {{ row.category === 'reading' ? t('page') : '' }}</span>
             <strong v-if="row.completed >= row.total">✓ {{ t('done') }}</strong>
-            <button v-else-if="row.skipped" type="button" @click="start(row)">
+            <KitBtn
+              v-else-if="row.skipped"
+              size="sm"
+              variant="subtle"
+              @click="start(row)"
+            >
               {{ t('restore') }}
-            </button>
+            </KitBtn>
             <template v-else>
-              <button type="button" @click="start(row, true)">
+              <KitBtn size="sm" variant="text" @click="start(row, true)">
                 {{ t('skip') }}
-              </button>
-              <button type="button" class="go" @click="begin(row)">
-                {{ t(row.completed ? 'resume' : 'start') }} →
-              </button>
+              </KitBtn>
+              <KitBtn
+                size="sm"
+                variant="tonal"
+                append-icon="mdi:arrow-right"
+                @click="begin(row)"
+              >
+                {{ t(row.completed ? 'resume' : 'start') }}
+              </KitBtn>
             </template>
           </div>
         </article>
-        <button type="button" @click="stop">
+        <KitBtn size="sm" variant="text" @click="stop">
           {{ t('stop') }}
-        </button>
+        </KitBtn>
       </section>
     </template>
     <component
@@ -260,6 +283,7 @@ function stop() {
 header,
 .heading,
 .tools,
+.notice,
 .presets,
 .progress,
 article {
@@ -274,7 +298,7 @@ article {
   justify-content: space-between;
 }
 .heading {
-  margin: 30px 0 18px;
+  margin: 20px 0 16px;
 }
 .heading span,
 .tools span {
@@ -282,10 +306,10 @@ article {
   font-variant-numeric: tabular-nums;
 }
 .today :deep(.today-panel) {
-  padding: clamp(16px, 3vw, 26px);
+  padding: clamp(14px, 2vw, 20px);
   background: var(--bg-secondary-color);
   border: 1px solid var(--border-secondary-color);
-  border-radius: 20px;
+  border-radius: 14px;
   margin-bottom: 18px;
 }
 .today :deep(h1),
@@ -314,35 +338,30 @@ h1 {
 .today :deep(p) {
   margin: 12px 0;
 }
-.today :deep(button),
-.today :deep(select),
-.today :deep(input:not([type='range'])) {
-  font: inherit;
-  font-size: 0.87rem;
-  border: 1px solid var(--border-primary-color);
-  border-radius: 10px;
-  background: var(--bg-primary-color);
-  color: inherit;
-  padding: 9px 13px;
-  max-width: 100%;
-  min-width: 0;
-}
-.today :deep(button),
-.today :deep(select) {
-  cursor: pointer;
-}
-.today :deep(button:hover),
-.today :deep(button[aria-pressed='true']),
-.go,
 a {
   color: var(--fg-accent-color);
-  border-color: var(--fg-accent-color);
+  text-decoration: none;
 }
-.today :deep(button.primary) {
-  color: var(--bg-primary-color);
-  background: var(--fg-accent-color);
-  border-color: var(--fg-accent-color);
-  font-weight: 600;
+.notice {
+  margin-bottom: 16px;
+  font-size: 0.85rem;
+  color: var(--fg-secondary-color);
+}
+.language {
+  width: 5rem;
+}
+.meter {
+  flex: 1 1 160px;
+}
+.meter > div {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 7px;
+  font-size: 0.84rem;
+  color: var(--fg-secondary-color);
+}
+.meter strong {
+  color: var(--fg-primary-color);
 }
 .presets {
   margin: 18px 0 12px;
@@ -351,14 +370,8 @@ a {
   margin-top: 22px;
   gap: 16px;
 }
-progress {
-  flex: 1;
-  min-width: 70px;
-  height: 10px;
-  accent-color: var(--fg-accent-color);
-}
 article {
-  padding: 18px 0;
+  padding: 14px 0;
   border-top: 1px solid var(--border-secondary-color);
 }
 article:first-of-type {
@@ -382,10 +395,8 @@ article small {
   article .tools span {
     margin-right: auto;
   }
-  .today :deep(button),
-  .today :deep(select) {
-    padding: 9px;
-    font-size: 0.82rem;
+  .presets {
+    gap: 6px;
   }
 }
 </style>

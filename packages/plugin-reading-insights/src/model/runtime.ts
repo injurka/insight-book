@@ -14,9 +14,16 @@ function createInsights(api: LearningApi) {
   const settings = computed(() => journal.value.settings)
   const book = shallowRef<LearningBook>()
   const profile = shallowRef<ReadingProfile>()
+  const readerPracticeOpen = ref(false)
   const loading = ref(false)
   const error = ref(false)
-  const result = computed(() => book.value && profile.value && describeBook(book.value, profile.value, journal.value))
+  const added = ref(new Map<string, string>())
+  const result = computed(() => book.value && profile.value && describeBook(
+    book.value,
+    profile.value,
+    journal.value,
+    added.value,
+  ))
   const chapters = computed(() => result.value?.chapters ?? [])
   const chapterMap = computed(() => new Map(chapters.value.map(item => [item.first, item])))
   let preparation: { id: string, completed: readonly string[] } | undefined
@@ -24,6 +31,7 @@ function createInsights(api: LearningApi) {
   let controller: AbortController | undefined
 
   function clear() {
+    added.value.clear()
     controller?.abort()
     request = undefined
     book.value = undefined
@@ -34,6 +42,7 @@ function createInsights(api: LearningApi) {
 
   onScopeDispose(clear)
   watch(api.scope, () => {
+    readerPracticeOpen.value = false
     preparation = undefined
     clear()
   }, { flush: 'sync' })
@@ -117,7 +126,7 @@ function createInsights(api: LearningApi) {
 
   watch(result, remember)
 
-  function mark(word: string, value: 'known' | 'learning' | 'auto') {
+  function mark(word: string, value: 'known' | 'auto') {
     const language = profile.value?.language
 
     if (language)
@@ -200,6 +209,19 @@ function createInsights(api: LearningApi) {
     loading,
     error,
     mark,
+    readerPracticeOpen,
+    completeWord(
+      item: LearningBook,
+      first: number,
+      word: string,
+      known: boolean,
+    ) {
+      if (known)
+        mark(word, 'known')
+
+      api.report(`${item.id}-${first}`, item.language, word)
+    },
+    added,
     takeCompleted,
     savePace,
   }

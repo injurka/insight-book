@@ -234,7 +234,6 @@ export function usePlan() {
       const available = !selected || !api.offline() || await api.canRead(selected, Math.min(selected.totalPages, readingPage.value))
       signal.throwIfAborted()
       readable.value = available
-      loading.value = false
       await loadProviders(context(signal))
     }
     catch {

@@ -18,14 +18,14 @@ const plugin: InsightBookPlugin = {
     ctx.addNavigationItem({ title: plugin.name, titleKey: 'plugins.reading-insights.name', icon: plugin.icon, routeName: 'plugin-reading-insights-index' })
     const badge = defineAsyncComponent(() => import('./ui/chapter-badge.vue'))
     ctx.registerUIWidget('book-info:statistics', 'insights-profile', defineAsyncComponent(() => import('./ui/book-profile.vue')))
-    ctx.registerUIWidget('book-info:toc-item', 'insights-toc', badge)
     ctx.registerUIWidget('reader:toc-item', 'insights-reader-toc', badge)
-    ctx.registerUIWidget('reader:chapter-start', 'insights-prompt', defineAsyncComponent(() => import('./ui/chapter-prompt.vue')))
+    ctx.registerUIWidget('reader:header-actions', 'insights-action', defineAsyncComponent(() => import('./ui/reader-action.vue')))
+    ctx.registerUIWidget('reader:chapter-start', 'insights-practice', defineAsyncComponent(() => import('./ui/reader-practice.vue')))
   },
   deactivate(ctx) {
     deactivateInsights()
 
-    for (const id of ['insights-profile', 'insights-toc', 'insights-reader-toc', 'insights-prompt'])
+    for (const id of ['insights-profile', 'insights-reader-toc', 'insights-action', 'insights-practice'])
       ctx.unregisterUIWidget(id)
   },
 }

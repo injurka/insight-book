@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { arrow, autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/vue'
-import { useMediaQuery } from '@vueuse/core'
+import { onClickOutside, useMediaQuery } from '@vueuse/core'
 
 interface Props {
   text?: string
   placement?: 'top' | 'bottom' | 'left' | 'right' | 'top-start' | 'top-end' | 'bottom-start' | 'bottom-end'
   disabled?: boolean
+  openOnClick?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -72,7 +73,17 @@ const arrowStyle = computed(() => {
   }
 })
 
+function onClick() {
+  if (!props.openOnClick || isVisible.value || props.disabled)
+    return hide()
+
+  clearTimeout(timeout)
+  isVisible.value = true
+}
 function onWindowKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && props.openOnClick)
+    hide()
+
   if (e.key === 'Tab' || e.key.startsWith('Arrow'))
     isKeyboardFocus = true
 }
@@ -105,6 +116,9 @@ function onFocusIn() {
   show(true)
 }
 
+if (props.openOnClick)
+  onClickOutside(referenceRef, hide)
+
 onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown)
   window.addEventListener('mousedown', onWindowMousedown)
@@ -125,7 +139,7 @@ onUnmounted(() => {
     @mouseleave="hide"
     @focusin="onFocusIn"
     @focusout="hide"
-    @click="hide"
+    @click="onClick"
   >
     <div ref="referenceRef" class="kit-tooltip-trigger">
       <slot />

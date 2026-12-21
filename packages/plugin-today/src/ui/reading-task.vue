@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { LearningBook } from '@injurka/insight-book-plugin-api'
 import { computed, ref, watch } from 'vue'
+import { KitBtn } from '~/02.kit'
 import { useText } from '../locales'
 import { useToday } from '../model/runtime'
 
@@ -31,15 +32,25 @@ watch([id, () => props.page], ([newId, page], [oldId, previous]) => {
 
 <template>
   <div v-if="visible && task" class="reading-task">
-    <button v-if="task.items.length < task.total && !task.items.includes(String(page))" type="button" @click="record(id, String(page))">
+    <KitBtn
+      v-if="task.items.length < task.total && !task.items.includes(String(page))"
+      size="sm"
+      variant="subtle"
+      @click="record(id, String(page))"
+    >
       ✓ {{ t('readPage') }}
-    </button>
-    <button type="button" @click="api.openPlugin()">
+    </KitBtn>
+    <KitBtn size="sm" variant="subtle" @click="api.openPlugin()">
       {{ t('name') }} {{ task.items.length }}/{{ task.total }} →
-    </button>
-    <button :aria-label="t('close')" type="button" @click="visible = false">
+    </KitBtn>
+    <KitBtn
+      size="sm"
+      variant="subtle"
+      :aria-label="t('close')"
+      @click="visible = false"
+    >
       ×
-    </button>
+    </KitBtn>
   </div>
 </template>
 
@@ -58,14 +69,5 @@ watch([id, () => props.page], ([newId, page], [oldId, previous]) => {
   border: 1px solid var(--border-primary-color);
   border-radius: 14px;
   box-shadow: 0 6px 26px #0002;
-}
-button {
-  padding: 9px;
-  color: var(--fg-accent-color);
-  background: none;
-  border: none;
-  font: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
 }
 </style>

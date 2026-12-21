@@ -2,7 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { KitBtn } from '~/02.kit'
+import { KitBtn, KitProgress } from '~/02.kit'
 
 interface Props {
   score: number
@@ -45,9 +45,7 @@ const isGreatResult = computed(() => percent.value >= 80)
 
     <!-- Visual percent bar -->
     <div class="summary-progress-wrapper">
-      <div class="summary-progress-bar">
-        <div class="summary-progress-fill" :style="{ width: `${percent}%` }" />
-      </div>
+      <KitProgress :value="percent" :label="t('plugins.grammar-rules.roundResult', { score, total, percent })" />
       <span class="percent-label">{{ percent }}%</span>
     </div>
 
@@ -144,21 +142,6 @@ const isGreatResult = computed(() => percent.value >= 80)
   width: 100%;
   max-width: 320px;
   margin: 8px 0;
-
-  .summary-progress-bar {
-    flex: 1;
-    height: 8px;
-    border-radius: 99px;
-    background-color: var(--bg-hover-color);
-    overflow: hidden;
-
-    .summary-progress-fill {
-      height: 100%;
-      border-radius: 99px;
-      background: linear-gradient(90deg, var(--fg-accent-color), var(--fg-success-color));
-      transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-  }
 
   .percent-label {
     font-size: 0.95rem;

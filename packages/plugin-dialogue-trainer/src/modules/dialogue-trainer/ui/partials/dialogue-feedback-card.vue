@@ -4,7 +4,7 @@ import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { KitTooltip } from '~/02.kit'
+import { KitBtn, KitTooltip } from '~/02.kit'
 import { useTextSelection } from '~/04.features/analysis'
 import { tokenizeDialogueText, tokenizeDialogueTextServer } from '../../../../shared/lib/dialogue-tokenizer'
 
@@ -138,8 +138,9 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
             @click.stop
           >
             <KitTooltip :text="t('plugins.dialogue-trainer.listenCorrection')">
-              <button
-                type="button"
+              <KitBtn
+                size="xs"
+                variant="subtle"
                 class="sentence-action-btn"
                 :class="{ 'is-playing': isPlayingAudio, 'is-loading': isLoadingAudio }"
                 :aria-label="t('plugins.dialogue-trainer.listenCorrection')"
@@ -149,7 +150,7 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
                   :icon="isLoadingAudio ? 'mdi:loading' : (isPlayingAudio ? 'mdi:pause' : 'mdi:volume-high')"
                   :class="{ 'spin-icon': isLoadingAudio }"
                 />
-              </button>
+              </KitBtn>
             </KitTooltip>
 
             <KitTooltip
@@ -158,8 +159,9 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
                 ? t('plugins.dialogue-trainer.hideTranscriptionSentence')
                 : t('plugins.dialogue-trainer.transcriptionSentence')"
             >
-              <button
-                type="button"
+              <KitBtn
+                size="xs"
+                variant="subtle"
                 class="sentence-action-btn"
                 :class="{ 'is-active': isTranscriptionVisible }"
                 :aria-pressed="isTranscriptionVisible"
@@ -169,7 +171,7 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
                 @click.stop="toggleTranscription"
               >
                 <Icon icon="mdi:alphabet-latin" />
-              </button>
+              </KitBtn>
             </KitTooltip>
           </span>
         </span>
@@ -262,39 +264,15 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
   user-select: none;
 }
 
-.sentence-action-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.sentence-inline-actions .sentence-action-btn {
+  padding: 0;
   width: 28px;
   height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: var(--bg-hover-color);
-  color: var(--fg-secondary-color);
-  font-size: 15px;
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-
-  &:hover,
-  &.is-playing,
-  &.is-active {
-    background: rgba(var(--fg-accent-color-rgb), 0.16);
-    color: var(--fg-accent-color);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--fg-accent-color);
-    outline-offset: -2px;
-  }
-
-  &:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
+}
+.sentence-action-btn.is-active,
+.sentence-action-btn.is-playing {
+  background: var(--bg-accent-overlay-color);
+  color: var(--fg-accent-color);
 }
 
 .corrected-transcription {

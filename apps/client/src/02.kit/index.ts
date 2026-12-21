@@ -2,9 +2,11 @@ import { KitBtn } from './atoms/kit-btn/ui'
 import { KitCheckbox } from './atoms/kit-checkbox/ui'
 import { KitImage } from './atoms/kit-image/ui'
 import { KitInput } from './atoms/kit-input/ui'
+import KitProgress from './atoms/kit-progress/ui/kit-progress.vue'
 import { KitSafeHtml } from './atoms/kit-safe-html/ui'
 import { KitScrollArea } from './atoms/kit-scroll-area/ui'
 import { KitSkeleton } from './atoms/kit-skeleton/ui'
+import KitSlider from './atoms/kit-slider/ui/kit-slider.vue'
 import { KitActivityLoader } from './molecules/kit-activity-loader/ui'
 import { KitDropdown } from './molecules/kit-dropdown/ui'
 import { KitPageHeader } from './molecules/kit-page-header/ui'
@@ -26,11 +28,13 @@ export {
   KitImage,
   KitInput,
   KitPageHeader,
+  KitProgress,
   KitPrompt,
   KitSafeHtml,
   KitScrollArea,
   KitSelect,
   KitSkeleton,
+  KitSlider,
   KitTabs,
   KitToast,
   KitToggle,
@@ -39,3 +43,11 @@ export {
 }
 
 export type { KitSelectOption } from './molecules/kit-select/ui'
+
+export {
+  KitAlert,
+  KitChipGroup,
+  KitCollapsible,
+  KitEmpty,
+  KitTextarea,
+} from '@injurka/insight-book-ui-kit'

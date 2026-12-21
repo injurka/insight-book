@@ -108,6 +108,7 @@ export default {
   hideTranscriptionSentence: 'Hide transcription',
 
   // Sessions history
+  messages: 'Messages',
   history: 'Dialogue History',
   noSessions: 'No saved dialogues',
   deleteSession: 'Delete dialogue',

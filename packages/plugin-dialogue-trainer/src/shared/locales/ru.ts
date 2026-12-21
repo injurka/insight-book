@@ -108,6 +108,7 @@ export default {
   hideTranscriptionSentence: 'Скрыть транскрипцию',
 
   // Sessions history
+  messages: 'Сообщения',
   history: 'История диалогов',
   noSessions: 'Нет сохраненных диалогов',
   deleteSession: 'Удалить диалог',

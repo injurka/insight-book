@@ -47,9 +47,22 @@ describe('Reading Insights', () => {
     expect(result.chapters[0].words[0].count).toBe(4)
   })
 
+  it('ignores legacy learning labels and counts only real dictionary additions', () => {
+    const state = journalSchema.parse({ marks: { 'en:sky': { value: 'learning', at: 1 } } })
+    expect(classify(profile.words[1], 'en', state)).toBe('unknown')
+    const result = describeBook(
+      book,
+      profile,
+      state,
+      new Map([['sky', 'небо']]),
+    )
+    expect(result.chapters[0].words[1]).toMatchObject({ status: 'saved', inDictionary: true, translation: 'небо' })
+    expect(result.chapters[1].counts.saved).toBe(1)
+  })
+
   it('keeps missing evidence separate, supports explicit marks, reset, pace and optional FSRS', () => {
     const state = journalSchema.parse({ settings: { hideNames: false, fsrs: false }, pace: { en: { tokens: 90, seconds: 120, at: 1 } } })
-    expect(profile.words.map(entry => classify(entry, 'en', state))).toEqual(['learning', 'unknown', 'learning', 'unknown'])
+    expect(profile.words.map(entry => classify(entry, 'en', state))).toEqual(['saved', 'unknown', 'saved', 'unknown'])
     state.settings.fsrs = true
     expect(profile.words.map(entry => classify(entry, 'en', state))).toEqual(['known', 'unknown', 'weak', 'unknown'])
     state.marks['en:sky'] = { value: 'known', at: 1 }

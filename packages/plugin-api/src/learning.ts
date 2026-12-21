@@ -71,5 +71,8 @@ export interface LearningApi {
   openReader: (bookId: number, page: number) => Promise<void>
   quoteDialog: Component
   reviewDialog: Component
+  translateWord: (book: LearningBook, word: string, signal: AbortSignal) => Promise<string>
+  wordContext: (book: LearningBook, page: number, forms: string[], signal: AbortSignal) => Promise<string>
+  addStudyWord: (book: LearningBook, word: string, translation: string, context?: string) => Promise<string>
   lookup: (word: string, element: HTMLElement) => Promise<void>
 }

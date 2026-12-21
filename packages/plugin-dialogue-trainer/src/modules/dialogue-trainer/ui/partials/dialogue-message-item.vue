@@ -5,7 +5,7 @@ import { Icon } from '@iconify/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { KitBtn, KitTooltip } from '~/02.kit'
+import { KitBtn, KitTextarea, KitTooltip } from '~/02.kit'
 import { useTextSelection } from '~/04.features/analysis'
 import { tokenizeDialogueText, tokenizeDialogueTextServer } from '../../../../shared/lib/dialogue-tokenizer'
 import { useDialogueRecorder } from '../../composables/use-dialogue-recorder'
@@ -49,7 +49,7 @@ const serverSentences = ref<TokenizedSentence[] | null>(null)
 const isActionsOpen = ref(false)
 const isEditing = ref(false)
 const editText = ref('')
-const editTextareaRef = ref<HTMLTextAreaElement | null>(null)
+const editTextareaRef = ref<InstanceType<typeof KitTextarea> | null>(null)
 
 // Edit / delete controls for user messages
 const isUserMessage = computed(() => props.message.role === 'user')
@@ -223,6 +223,10 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
 
   return analysisStore.activeTokenId === `${sentId}-${tokenIdx}`
 }
+function saveEditOnEnter(event: KeyboardEvent) {
+  event.preventDefault()
+  void saveEdit()
+}
 </script>
 
 <template>
@@ -231,25 +235,28 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
     <transition name="actions-pop">
       <div v-if="isUserMessage && isActionsOpen && !isEditing" class="user-message-actions">
         <KitTooltip :text="t('plugins.dialogue-trainer.editMessage')" placement="left">
-          <button
-            type="button"
+          <KitBtn
+            size="xs"
+            variant="subtle"
             class="msg-action-btn"
             :aria-label="t('plugins.dialogue-trainer.editMessage')"
             @click="startEdit"
           >
             <Icon icon="mdi:pencil-outline" />
-          </button>
+          </KitBtn>
         </KitTooltip>
 
         <KitTooltip :text="t('plugins.dialogue-trainer.deleteMessage')" placement="left">
-          <button
-            type="button"
+          <KitBtn
+            size="xs"
+            variant="subtle"
+            color="error"
             class="msg-action-btn is-danger"
             :aria-label="t('plugins.dialogue-trainer.deleteMessage')"
             @click="emit('delete', message.id)"
           >
             <Icon icon="mdi:trash-can-outline" />
-          </button>
+          </KitBtn>
         </KitTooltip>
       </div>
     </transition>
@@ -288,12 +295,12 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
 
       <!-- Edit Mode for User Messages -->
       <div v-else-if="isEditing" class="edit-mode">
-        <textarea
+        <KitTextarea
           ref="editTextareaRef"
           v-model="editText"
           class="edit-textarea"
           :placeholder="t('plugins.dialogue-trainer.editPlaceholder')"
-          @keydown.enter.exact.prevent="saveEdit"
+          @keydown.enter.exact="!$event.isComposing && $event.keyCode !== 229 && saveEditOnEnter($event)"
         />
         <div v-if="recorder.isRecording.value || recorder.isTranscribing.value" class="edit-recording-state">
           <span v-if="recorder.isRecording.value" class="pulsing-dot" />
@@ -367,8 +374,9 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
 
               <!-- Sentence Actions at end of sentence (Audio & Translate icons without text) -->
               <span v-if="message.role === 'assistant'" class="sentence-inline-actions">
-                <button
-                  type="button"
+                <KitBtn
+                  size="xs"
+                  variant="subtle"
                   class="sentence-action-btn audio-btn"
                   :class="{ 'is-playing': checkSentencePlaying(sentence.index) }"
                   :disabled="checkSentenceLoading(sentence.index)"
@@ -382,11 +390,12 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
                       : (checkSentencePlaying(sentence.index) ? 'mdi:pause' : 'mdi:volume-high')"
                     :class="{ 'spin-icon': checkSentenceLoading(sentence.index), 'pulse-icon': checkSentencePlaying(sentence.index) }"
                   />
-                </button>
+                </KitBtn>
 
-                <button
+                <KitBtn
                   v-if="hasTranscription(sentence.index)"
-                  type="button"
+                  size="xs"
+                  variant="subtle"
                   class="sentence-action-btn transcription-btn"
                   :class="{ 'is-active': isTranscriptionVisible(sentence.index) }"
                   :aria-pressed="isTranscriptionVisible(sentence.index)"
@@ -397,11 +406,12 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
                   @click.stop="toggleSentenceTranscription(sentence.index)"
                 >
                   <Icon icon="mdi:alphabet-latin" />
-                </button>
+                </KitBtn>
 
-                <button
+                <KitBtn
                   v-if="hasTranslation(sentence.index)"
-                  type="button"
+                  size="xs"
+                  variant="subtle"
                   class="sentence-action-btn translate-btn"
                   :class="{ 'is-active': isTranslationVisible(sentence.index) }"
                   :aria-pressed="isTranslationVisible(sentence.index)"
@@ -410,7 +420,7 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
                   @click.stop="toggleSentenceTranslation(sentence.index)"
                 >
                   <Icon :icon="isTranslationVisible(sentence.index) ? 'mdi:translate-off' : 'mdi:translate'" />
-                </button>
+                </KitBtn>
               </span>
             </span>
 
@@ -617,39 +627,15 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
   white-space: nowrap;
 }
 
-.sentence-action-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.sentence-inline-actions .sentence-action-btn {
+  padding: 0;
   width: 28px;
   height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: var(--bg-hover-color);
-  color: var(--fg-secondary-color);
-  font-size: 15px;
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-
-  &:hover,
-  &.is-playing,
-  &.is-active {
-    background: rgba(var(--fg-accent-color-rgb), 0.16);
-    color: var(--fg-accent-color);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--fg-accent-color);
-    outline-offset: -2px;
-  }
-
-  &:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
+}
+.sentence-action-btn.is-active,
+.sentence-action-btn.is-playing {
+  background: var(--bg-accent-overlay-color);
+  color: var(--fg-accent-color);
 }
 
 .sentence-transcription-box {
@@ -788,30 +774,9 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
   flex-shrink: 0;
 
   .msg-action-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    padding: 0;
     width: 30px;
     height: 30px;
-    padding: 0;
-    border-radius: 50%;
-    border: 1px solid var(--border-secondary-color);
-    background: var(--bg-secondary-color);
-    color: var(--fg-secondary-color);
-    font-size: 0.95rem;
-    cursor: pointer;
-    transition: all 0.15s ease;
-
-    &:hover {
-      color: var(--fg-accent-color);
-      border-color: var(--fg-accent-color);
-      background: var(--bg-hover-color);
-    }
-
-    &.is-danger:hover {
-      color: var(--fg-error-color);
-      border-color: var(--fg-error-color);
-    }
   }
 }
 

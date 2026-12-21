@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import type { LearningBook } from '@injurka/insight-book-plugin-api'
 import type { ChapterWord } from '../model/profile'
+import { Icon } from '@iconify/vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useText } from '../locales'
+import { KitBtn, KitCollapsible, KitSelect } from '~/02.kit'
+import { knownShare, useText } from '../locales'
 import { useInsights } from '../model/runtime'
+import PracticeWord from './practice-word.vue'
 
 interface Props {
   book: LearningBook
@@ -22,22 +25,43 @@ const {
   chapters,
   result,
   mark,
+  completeWord,
   takeCompleted,
   error,
   loading,
 } = useInsights()
 const panel = useTemplateRef('panel')
 
+const open = ref(false)
+const seconds = ref(0)
 const selected = ref(0)
 const practice = ref<ChapterWord[]>([])
 const index = ref(0)
-const revealed = ref(false)
+const expanded = ref(false)
+const explain = ref(false)
 const limit = ref(30)
 const preparing = ref(false)
-const states = ['known', 'learning', 'weak', 'unknown'] as const
+const states = ['known', 'saved', 'weak', 'unknown'] as const
 
 const current = computed(() => practice.value[index.value])
 const chapter = computed(() => chapters.value[selected.value])
+
+watch(loading, (busy, _, cleanup) => {
+  if (!busy)
+    return
+
+  seconds.value = 0
+  const start = Date.now()
+  const timer = setInterval(() => {
+    seconds.value = Math.floor((Date.now() - start) / 1000)
+  }, 1000)
+  cleanup(() => clearInterval(timer))
+}, { immediate: true })
+
+watch(error, (failed) => {
+  if (failed)
+    open.value = true
+})
 
 watch([() => props.book.id, () => route.query.prepare, api.scope], async (_, __, cleanup) => {
   let cancelled = false
@@ -45,6 +69,7 @@ watch([() => props.book.id, () => route.query.prepare, api.scope], async (_, __,
     cancelled = true
   })
   preparing.value = false
+  open.value = false
   await load(props.book, true)
 
   if (cancelled)
@@ -54,6 +79,7 @@ watch([() => props.book.id, () => route.query.prepare, api.scope], async (_, __,
   select(page || props.book.currentPage || 1)
 
   if (page) {
+    open.value = true
     begin(Number(route.query.limit), takeCompleted(props.book.id, page))
     await nextTick()
     panel.value?.scrollIntoView({ block: 'center' })
@@ -65,20 +91,22 @@ function select(first: number) {
   const match = chapters.value.findIndex(ch => ch.first <= first && first <= ch.last)
   selected.value = Math.max(0, match)
   preparing.value = false
+  expanded.value = false
   limit.value = 30
 }
 function begin(count?: number, completed = new Set<string>()) {
   const size = count && count > 0 ? count : settings.value.limit
   practice.value = (chapter.value?.recommendations ?? []).filter(entry => !completed.has(entry.word)).slice(0, size)
   index.value = 0
-  revealed.value = false
   preparing.value = practice.value.length > 0
 }
 function rate(known: boolean) {
-  const word = current.value.word
-  mark(word, known ? 'known' : 'learning')
-  api.report(`${props.book.id}-${chapter.value.first}`, props.book.language, word)
-  revealed.value = false
+  completeWord(
+    props.book,
+    chapter.value.first,
+    current.value.word,
+    known,
+  )
   index.value++
 }
 function lookup(event: MouseEvent, word: string) {
@@ -89,149 +117,197 @@ function lookup(event: MouseEvent, word: string) {
 
 <template>
   <section ref="panel" class="insights" data-testid="reading-profile">
-    <div class="ri-row">
-      <h3>{{ t('profile') }}</h3>
-      <button type="button" :disabled="loading" @click="load(book, true)">
-        {{ t('refresh') }}
-      </button>
-      <button type="button" @click="api.openPlugin()">
-        {{ t('settings') }}
-      </button>
-    </div>
-    <p v-if="api.offline()">
-      {{ t('offline') }}
-    </p>
-    <p v-if="loading" role="status">
-      {{ t('loading') }}
-    </p>
-    <p v-else-if="error" role="alert">
-      {{ t('error') }}
-    </p>
-    <template v-else-if="chapter">
-      <div v-if="chapters.length > 1" class="chapter-map" :aria-label="t('name')">
-        <button
-          v-for="part in chapters"
-          :key="part.first"
-          type="button"
-          :class="settings.showDifficulty ? part.difficulty : undefined"
-          :aria-label="part.title || t('introChapter')"
-          :aria-pressed="part.first === chapter.first"
-          :title="settings.showDifficulty ? [part.title, t(part.difficulty)].join(' · ') : part.title"
-          @click="select(part.first)"
+    <button
+      type="button"
+      class="profile-toggle"
+      :disabled="loading"
+      :aria-expanded="open && !loading"
+      @click="open = !open"
+    >
+      <Icon icon="mdi:book-open-page-variant-outline" />
+      {{ t('profile') }}
+      <span v-if="loading" role="status">{{ t('loading') }} {{ seconds }}{{ t('secondsUnit') }}</span>
+      <Icon v-else class="chevron" :icon="open ? 'mdi:chevron-up' : 'mdi:chevron-down'" />
+    </button>
+    <template v-if="!loading && open">
+      <div class="ri-row controls">
+        <template v-if="chapter && !preparing">
+          <KitSelect
+            v-if="chapters.length > 1"
+            class="chapter-picker"
+            size="sm"
+            :model-value="chapter.first"
+            :aria-label="t('profile')"
+            :options="chapters.map(part => ({ value: part.first, label: `${part.title || t('introChapter')} · ${part.first}–${part.last}` }))"
+            @update:model-value="select(Number($event))"
+          />
+          <b v-else>{{ chapter.title || t('introChapter') }} · {{ chapter.first }}–{{ chapter.last }}</b>
+        </template>
+        <span v-else-if="preparing">{{ chapter?.title || t('introChapter') }}</span>
+        <KitBtn
+          v-if="!preparing"
+          size="sm"
+          variant="subtle"
+          icon="mdi:refresh"
+          :aria-label="t('refresh')"
+          @click="load(book, true)"
+        />
+        <KitBtn
+          size="sm"
+          variant="subtle"
+          icon="mdi:cog-outline"
+          :aria-label="t('settings')"
+          @click="api.openPlugin()"
         />
       </div>
-      <div class="ri-row">
-        <select :value="chapter.first" :aria-label="t('profile')" @change="select(Number(($event.target as HTMLSelectElement).value))">
-          <option v-for="part in chapters" :key="part.first" :value="part.first">
-            {{ part.title || t('introChapter') }} · {{ part.first }}–{{ part.last }}
-          </option>
-        </select>
-        <span>{{ t('counted') }} · {{ chapter.pages }}/{{ chapter.last - chapter.first + 1 }}</span>
-      </div>
-      <p v-if="!chapter.total">
-        {{ t('empty') }}
+      <p v-if="api.offline()">
+        {{ t('offline') }}
       </p>
-      <template v-else>
-        <div class="ri-row">
-          <strong v-if="settings.showDifficulty" :class="chapter.difficulty">{{ t(chapter.difficulty) }}</strong>
-          <strong v-if="settings.showPercent">{{ t('known') }} · {{ chapter.percent }}%</strong>
-          <span v-if="settings.showTime">~{{ chapter.minutes }} {{ t('minute') }} · {{ Math.round(result?.wordsPerMinute ?? 0) }} {{ t('estimated') }}</span>
-        </div>
-        <dl>
-          <div><dt>{{ t('total') }}</dt><dd>{{ chapter.total }}</dd></div>
-          <div><dt>{{ t('unique') }}</dt><dd>{{ chapter.words.length }}</dd></div>
-          <div v-for="state in states" :key="state">
-            <dt>{{ t(state) }}</dt><dd>{{ chapter.counts[state] }}</dd>
-          </div>
-        </dl>
-        <p>{{ t('details') }}</p>
-        <div v-if="chapter.hardest.length" class="ri-row">
-          {{ t('trouble') }}
+      <p v-if="error" role="alert">
+        {{ t('error') }}
+      </p>
+      <template v-else-if="chapter">
+        <div v-if="!preparing && chapters.length > 1 && settings.showDifficulty && chapters.some(part => part.difficulty !== 'insufficient')" class="chapter-map" :aria-label="t('name')">
           <button
-            v-for="page in chapter.hardest"
-            :key="page"
+            v-for="part in chapters"
+            :key="part.first"
             type="button"
-            @click="api.openReader(book.id, page)"
-          >
-            {{ page }} ↗
-          </button>
+            :class="settings.showDifficulty ? part.difficulty : undefined"
+            :aria-label="part.title || t('introChapter')"
+            :aria-pressed="part.first === chapter.first"
+            :title="settings.showDifficulty ? [part.title, t(part.difficulty)].join(' · ') : part.title"
+            @click="select(part.first)"
+          />
         </div>
-        <div v-if="preparing" class="practice">
-          <div class="ri-row">
-            <span>{{ Math.min(index + 1, practice.length) }} / {{ practice.length }}</span>
-            <button type="button" @click="preparing = false">
-              {{ t('back') }}
-            </button>
-          </div>
-          <template v-if="current">
-            <h2>{{ current.word }}</h2>
-            <span>{{ t(current.status) }} · ×{{ current.count }} · {{ t('page') }} {{ current.page }}</span>
-            <p v-if="revealed">
-              {{ current.translation }}
-            </p>
+        <p v-if="!chapter.total">
+          {{ t('empty') }} <KitBtn size="sm" variant="tonal" @click="api.openReader(book.id, chapter.first)">
+            {{ t('read') }}
+          </KitBtn>
+        </p>
+        <template v-else>
+          <div v-if="!preparing" class="overview">
             <div class="ri-row">
-              <button v-if="current.translation && !revealed" type="button" @click="revealed = true">
-                {{ t('reveal') }}
-              </button>
-              <button v-else-if="!api.offline()" type="button" @click="lookup($event, current.word)">
-                {{ t('lookup') }}
-              </button>
-              <button type="button" @click="api.openReader(book.id, current.page)">
-                {{ t('read') }} ↗
-              </button>
+              <strong v-if="settings.showDifficulty && chapter.difficulty !== 'insufficient'" :class="chapter.difficulty">{{ t(chapter.difficulty) }}</strong>
+              <span>{{ t('unique') }} · {{ chapter.words.length.toLocaleString() }}</span>
+              <span v-if="settings.showTime">· ~{{ chapter.minutes }} {{ t('minute') }}</span>
             </div>
             <div class="ri-row">
-              <button type="button" @click="rate(false)">
-                {{ t('study') }}
-              </button>
-              <button type="button" class="primary" @click="rate(true)">
-                {{ t('know') }}
-              </button>
+              <KitBtn
+                v-if="chapter.recommendations.length"
+                size="sm"
+                variant="solid"
+                @click="begin()"
+              >
+                {{ t('start') }} · {{ chapter.recommendations.length }}
+              </KitBtn>
+              <KitBtn size="sm" variant="subtle" @click="api.openReader(book.id, chapter.first)">
+                {{ t('read') }} →
+              </KitBtn>
+            </div>
+          </div>
+          <div v-if="preparing" class="practice">
+            <div class="ri-row">
+              <span>{{ Math.min(index + 1, practice.length) }} / {{ practice.length }}</span>
+              <KitBtn size="sm" variant="subtle" @click="preparing = false">
+                {{ t('back') }}
+              </KitBtn>
+            </div>
+            <PracticeWord
+              v-if="current"
+              :key="current.word"
+              :book="book"
+              :item="current"
+              @complete="rate"
+            />
+            <h3 v-else>
+              {{ t('done') }} ✓
+            </h3>
+          </div>
+          <div v-else-if="chapter.recommendations.length" class="ri-row">
+            <span>{{ t('suggestions') }}</span>
+            <span v-for="item in chapter.recommendations" :key="item.word" class="word">{{ item.word }} ×{{ item.count }}</span>
+          </div>
+          <template v-if="!preparing">
+            <KitCollapsible v-model="explain" :title="t('explain')">
+              <div class="statistics">
+                <dl>
+                  <div v-for="state in states" :key="state">
+                    <dt>{{ t(state) }}</dt><dd>{{ chapter.counts[state].toLocaleString() }}</dd>
+                  </div>
+                </dl>
+                <div class="ri-row">
+                  <span>{{ t('total') }} · {{ chapter.total.toLocaleString() }}</span>
+                  <span>{{ t('counted') }} · {{ chapter.pages }}/{{ chapter.last - chapter.first + 1 }}</span>
+                  <span v-if="settings.showTime">{{ Math.round(result?.wordsPerMinute ?? 0) }} {{ t('estimated') }}</span>
+                  <span v-if="settings.showPercent && chapter.difficulty !== 'insufficient'">{{ t('known') }} · {{ knownShare(chapter.counts.known, chapter.words.length) }}</span>
+                </div>
+
+                <p>{{ t('details') }}</p>
+
+                <div v-if="chapter.hardest.length" class="ri-row">
+                  {{ t('trouble') }}
+                  <KitBtn
+                    v-for="page in chapter.hardest"
+                    :key="page"
+                    size="sm"
+                    variant="subtle"
+                    @click="api.openReader(book.id, page)"
+                  >
+                    {{ page }} ↗
+                  </KitBtn>
+                </div>
+              </div>
+            </KitCollapsible>
+            <KitBtn
+              variant="tonal"
+              size="sm"
+              :append-icon="expanded ? 'mdi:chevron-up' : 'mdi:chevron-down'"
+              :aria-expanded="expanded"
+              @click="expanded = !expanded; limit = 30"
+            >
+              {{ t('words') }} · {{ chapter.words.length.toLocaleString() }}
+            </KitBtn>
+            <div v-if="expanded">
+              <div v-for="item in chapter.words.slice(0, limit)" :key="item.word" class="ri-row word-row">
+                <b>{{ item.word }} ×{{ item.count }}</b>
+                <span>{{ item.translation }} · {{ t(item.status) }}</span>
+                <KitBtn
+                  v-if="!api.offline()"
+                  size="sm"
+                  variant="subtle"
+                  @click="lookup($event, item.word)"
+                >
+                  {{ t('lookup') }}
+                </KitBtn>
+                <KitBtn
+                  v-if="item.status !== 'known'"
+                  size="sm"
+                  variant="subtle"
+                  @click="mark(item.word, 'known')"
+                >
+                  {{ t('know') }}
+                </KitBtn>
+                <KitBtn
+                  v-if="journal.marks[manualKey(item.word)] && journal.marks[manualKey(item.word)].value === 'known'"
+                  size="sm"
+                  variant="subtle"
+                  @click="mark(item.word, 'auto')"
+                >
+                  {{ t('reset') }}
+                </KitBtn>
+              </div>
+              <KitBtn
+                v-if="limit < chapter.words.length"
+                size="sm"
+                variant="subtle"
+                @click="limit += 30"
+              >
+                {{ t('more') }}
+              </KitBtn>
             </div>
           </template>
-          <h3 v-else>
-            {{ t('done') }} ✓
-          </h3>
-        </div>
-        <div v-else class="ri-row">
-          <span v-for="item in chapter.recommendations" :key="item.word" class="word">{{ item.word }} ×{{ item.count }}</span>
-        </div>
-        <details @toggle="limit = 30">
-          <summary>{{ t('words') }} · {{ chapter.words.length }}</summary>
-          <div v-for="item in chapter.words.slice(0, limit)" :key="item.word" class="ri-row word-row">
-            <b>{{ item.word }} ×{{ item.count }}</b>
-            <span>{{ item.translation }} · {{ t(item.status) }}</span>
-            <button v-if="!api.offline()" type="button" @click="lookup($event, item.word)">
-              {{ t('lookup') }}
-            </button>
-            <button v-if="item.status !== 'known'" type="button" @click="mark(item.word, 'known')">
-              {{ t('know') }}
-            </button>
-            <button v-if="item.status !== 'learning'" type="button" @click="mark(item.word, 'learning')">
-              {{ t('study') }}
-            </button>
-            <button v-if="journal.marks[manualKey(item.word)] && journal.marks[manualKey(item.word)].value !== 'auto'" type="button" @click="mark(item.word, 'auto')">
-              {{ t('reset') }}
-            </button>
-          </div>
-          <button v-if="limit < chapter.words.length" type="button" @click="limit += 30">
-            {{ t('more') }}
-          </button>
-        </details>
+        </template>
       </template>
-      <div class="ri-row">
-        <button
-          v-if="!preparing && chapter.recommendations.length"
-          type="button"
-          class="primary"
-          @click="begin()"
-        >
-          {{ t('start') }} · {{ chapter.recommendations.length }}
-        </button>
-        <button type="button" @click="api.openReader(book.id, chapter.first)">
-          {{ t('read') }} →
-        </button>
-      </div>
     </template>
   </section>
 </template>
@@ -242,9 +318,9 @@ function lookup(event: MouseEvent, word: string) {
   gap: 14px;
   grid-template-columns: minmax(0, 1fr);
   background: var(--bg-secondary-color);
-  padding: clamp(12px, 3vw, 24px);
+  padding: 16px 24px;
   border: 1px solid var(--border-secondary-color);
-  border-radius: 18px;
+  border-radius: 12px;
   font-size: 0.88rem;
   overflow-wrap: anywhere;
 }
@@ -261,6 +337,45 @@ b {
 h3 {
   font-size: 1.13rem;
 }
+.controls {
+  flex-wrap: nowrap;
+}
+.controls > span {
+  margin-right: auto;
+}
+.profile-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--fg-primary-color);
+  font: inherit;
+  font-size: 1.2rem;
+  text-align: left;
+  cursor: pointer;
+  &:disabled {
+    cursor: wait;
+    opacity: 1;
+  }
+  &:enabled:hover {
+    color: var(--fg-accent-color);
+  }
+  svg {
+    flex-shrink: 0;
+  }
+  span,
+  .chevron {
+    margin-left: auto;
+    color: var(--fg-secondary-color);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .chevron {
+    font-size: 1.5rem;
+  }
+}
 p,
 span,
 dt {
@@ -271,8 +386,6 @@ p {
   margin: 0;
   line-height: 1.55;
 }
-button,
-select,
 .word {
   background: var(--bg-tertiary-color);
   color: var(--fg-primary-color);
@@ -284,22 +397,14 @@ select,
   max-width: 100%;
   min-width: 0;
 }
-button:hover,
-select:hover {
-  border-color: var(--fg-accent-color);
-}
-select {
-  flex: 1 1 190px;
+.chapter-picker {
+  min-width: 0;
+  flex: 1 1 0;
   text-overflow: ellipsis;
 }
 .word {
   cursor: default;
   padding: 5px 8px;
-}
-.primary {
-  background: var(--fg-accent-color);
-  color: var(--bg-primary-color);
-  font-weight: 700;
 }
 .chapter-map {
   display: flex;
@@ -337,7 +442,7 @@ select {
 dl {
   display: grid;
   margin: 0;
-  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 dl div,
@@ -351,10 +456,25 @@ dd {
   font-size: 1.2rem;
   margin: 6px 0 0;
 }
-summary {
-  cursor: pointer;
-  color: var(--fg-accent-color);
+.overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-secondary-color);
 }
+.statistics {
+  display: grid;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .word-row {
   padding: 8px 0;
   border-bottom: 1px solid var(--border-secondary-color);
@@ -363,10 +483,6 @@ summary {
   display: grid;
   gap: 12px;
   text-align: center;
-}
-.practice h2 {
-  font-size: 1.8rem;
-  margin: 4px 0;
 }
 .practice .ri-row {
   justify-content: center;

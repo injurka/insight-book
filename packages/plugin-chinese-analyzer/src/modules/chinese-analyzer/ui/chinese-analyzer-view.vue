@@ -1,15 +1,10 @@
 <script setup lang="ts">
 import type { AnalysisHistoryItem, LexemeToken } from '../model'
-import { Icon } from '@iconify/vue'
-import {
-  AlternativesSection,
-  GrammarPatternsSection,
-  SentenceSwitcher,
-  UsagePragmaticsCard,
-} from '@injurka/insight-book-analyzer-core'
+import { AlternativesSection, AnalyzerHeader, GrammarPatternsSection, SentenceSwitcher, UsagePragmaticsCard } from '@injurka/insight-book-analyzer-core'
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { KitAlert } from '~/02.kit'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitActivityLoader } from '~/02.kit/molecules/kit-activity-loader/ui'
 import { useAnalyzerTts } from '../composables/use-analyzer-tts'
@@ -107,40 +102,26 @@ onUnmounted(() => {
 <template>
   <div ref="pageRef" class="chinese-analyzer-page" :class="{ 'is-embedded': props.initialSentence !== undefined }">
     <!-- Top Page Header -->
-    <header v-if="props.initialSentence === undefined" class="page-header">
-      <div class="header-left">
+    <AnalyzerHeader v-if="props.initialSentence === undefined" :title="t('plugins.chinese-analyzer.pageTitle')">
+      <template #back>
         <KitBtn
           icon="mdi:arrow-left"
+          :aria-label="t('plugins.chinese-analyzer.back')"
           variant="text"
-          size="md"
-          class="back-btn"
           @click="router.back()"
         />
-        <div class="header-titles">
-          <h1 class="page-title">
-            {{ t('plugins.chinese-analyzer.pageTitle') }}
-          </h1>
-        </div>
-      </div>
-
-      <div class="header-actions">
-        <button
-          type="button"
-          class="history-trigger-btn"
-          :aria-label="t('plugins.chinese-analyzer.historyBtn')"
-          :title="t('plugins.chinese-analyzer.historyBtn')"
-          @click="isHistoryOpen = true"
-        >
-          <Icon icon="mdi:history" />
-          <span class="history-label">{{ t('plugins.chinese-analyzer.historyBtn') }}</span>
-          <span v-if="analyzer.history.historyItems.value.length > 0" class="history-count">
-            {{ analyzer.history.historyItems.value.length }}
-          </span>
-        </button>
-      </div>
-    </header>
-
-    <!-- Stylized Bilingual Input Bar -->
+      </template>
+      <KitBtn
+        size="sm"
+        variant="tonal"
+        icon="mdi:history"
+        :aria-label="t('plugins.chinese-analyzer.historyBtn')"
+        @click="isHistoryOpen = true"
+      >
+        <span class="history-label">{{ t('plugins.chinese-analyzer.historyBtn') }}</span>
+        <span v-if="analyzer.history.historyItems.value.length">{{ analyzer.history.historyItems.value.length }}</span>
+      </KitBtn>
+    </AnalyzerHeader>
     <AnalyzerHeroInput
       v-if="props.initialSentence === undefined"
       v-model="analyzer.queryInput.value"
@@ -161,21 +142,17 @@ onUnmounted(() => {
     />
 
     <!-- Error Alert -->
-    <div v-if="analyzer.errorMessage.value" class="error-alert">
-      <div class="err-content">
-        <Icon icon="mdi:alert-circle-outline" class="err-icon" />
-        <span>{{ analyzer.errorMessage.value }}</span>
-      </div>
-      <button
-        type="button"
-        class="err-retry-btn"
+    <KitAlert v-if="analyzer.errorMessage.value" variant="error">
+      {{ analyzer.errorMessage.value }}
+      <KitBtn
+        size="sm"
+        variant="text"
+        prepend-icon="mdi:refresh"
         @click="analyzeAndScroll()"
       >
-        <Icon icon="mdi:refresh" />
-        <span>{{ t('plugins.chinese-analyzer.retryBtn') }}</span>
-      </button>
-    </div>
-
+        {{ t('plugins.chinese-analyzer.retryBtn') }}
+      </KitBtn>
+    </KitAlert>
     <!-- Main Analysis Content -->
     <div v-if="viewAnalysis" v-show="!analyzer.isAnalyzing.value" class="analysis-content">
       <!-- 0. Sentence Switcher (only for multi-sentence input) -->
@@ -334,131 +311,9 @@ onUnmounted(() => {
   }
 }
 
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-
-  @include media-down(sm) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
-  }
-}
-
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-
-  .back-btn {
-    flex-shrink: 0;
-  }
-
-  @include media-down(sm) {
-    gap: 8px;
-  }
-}
-
-.header-titles {
-  min-width: 0;
-
-  .page-title {
-    margin: 0;
-    font-size: 1.85rem;
-    font-weight: 800;
-    color: var(--fg-primary-color);
-    letter-spacing: -0.02em;
-
-    @include media-down(sm) {
-      font-size: 1.22rem;
-    }
-  }
-}
-
-.history-trigger-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border-secondary-color);
-  background: transparent;
-  color: var(--fg-secondary-color);
-  font-family: inherit;
-  font-size: 0.86rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.18s ease;
-
-  &:hover {
-    border-color: var(--fg-accent-color);
-    color: var(--fg-accent-color);
-  }
-
-  .history-count {
-    padding: 1px 7px;
-    border-radius: 999px;
-    font-size: 0.72rem;
-    background: var(--bg-tertiary-color);
-    color: var(--fg-primary-color);
-  }
-
-  @include media-down(sm) {
-    height: 32px;
-    padding: 0 10px;
-    border-radius: 9px;
-    font-size: 0.76rem;
-    gap: 5px;
-
-    .history-label {
-      display: none;
-    }
-  }
-}
-
-.error-alert {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-radius: 14px;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  color: #ef4444;
-  flex-wrap: wrap;
-
-  .err-content {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.88rem;
-    font-weight: 600;
-  }
-
-  .err-icon {
-    font-size: 1.2rem;
-    flex-shrink: 0;
-  }
-
-  .err-retry-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
-    border-radius: 9px;
-    border: 1px solid rgba(239, 68, 68, 0.4);
-    background: var(--bg-primary-color);
-    color: #ef4444;
-    font-family: inherit;
-    font-size: 0.8rem;
-    font-weight: 700;
-    cursor: pointer;
+@media (max-width: 560px) {
+  .history-label {
+    display: none;
   }
 }
 

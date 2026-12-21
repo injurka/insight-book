@@ -33,6 +33,7 @@ const { offlineService } = await import('./offline.service')
 const {
   configureOutboxService,
   outboxService,
+  failedByType,
   failedOutboxCount,
   conflictedChangesCount,
   legacyDictionaryCount,
@@ -138,10 +139,12 @@ describe('outboxService', () => {
     outboxService.resetRuntimeState()
     await outboxService.refreshPendingCount()
     expect(failedOutboxCount.value).toBe(2)
+    expect([...failedByType.value]).toEqual([['dictionary.submitReview', 2]])
     apiMocks.dictionary.submitReview.mockResolvedValue({ success: true })
     await outboxService.retryFailed()
     expect(apiMocks.dictionary.submitReview.mock.calls.slice(-2).map(args => args[1])).toEqual([1, 3])
     expect(failedOutboxCount.value).toBe(0)
+    expect(failedByType.value.size).toBe(0)
   })
 
   it('retains offline training intervals with their original date until acknowledged', async () => {

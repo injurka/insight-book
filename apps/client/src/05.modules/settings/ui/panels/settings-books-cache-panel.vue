@@ -90,7 +90,7 @@ async function handleConfirmClear() {
       <div v-if="activeBookStats.length > 2" class="header-search">
         <KitInput
           v-model="searchQuery"
-          :placeholder="t('settings.searchBooksPlaceholder', 'Поиск по книгам...')"
+          :placeholder="t('settings.searchBooksPlaceholder')"
           icon="mdi:magnify"
           size="sm"
           :clearable="true"

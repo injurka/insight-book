@@ -5,6 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 import { createLearningHub } from './learning'
 
+const dictionary = vi.hoisted(() => ({ get: vi.fn(), upsert: vi.fn() }))
+const getPage = vi.hoisted(() => vi.fn())
+vi.mock('./di', () => ({ useRepos: () => ({ dictionary, book: { getPage } }) }))
+vi.mock('~/01.shared/store/settings.store', () => ({ useGlobalSettingsStore: () => ({ appLanguage: 'ru' }) }))
 vi.mock('~/01.shared/repositories/learning.repository', () => ({ learningRepository: {}, learningScope: () => 'u1' }))
 vi.mock('~/01.shared/store/network.store', () => ({ useNetworkStore: () => ({ effectiveOffline: false }) }))
 
@@ -34,6 +38,55 @@ describe('learning integrations', () => {
     hub.remove('today')
     grammar.report('rules', 'en', 'r2')
     expect(listener).toHaveBeenCalledTimes(2)
+  })
+
+  const book = {
+    id: 8,
+    language: 'en',
+    title: 'Book',
+    totalPages: 4,
+    currentPage: 1,
+  }
+
+  it('uses the original sentence for inflected words without recording a page read', async () => {
+    const source = createLearningHub().forPlugin('reading-insights', router)
+    const signal = new AbortController().signal
+    getPage.mockResolvedValueOnce({ content: '<span data-raw-sent="She%20went%20home."><span class="word" data-word="went">went</span></span>' })
+    expect(await source.wordContext(
+      book,
+      2,
+      ['go', 'went'],
+      signal,
+    )).toBe('She went home.')
+    expect(getPage).toHaveBeenCalledWith(
+      8,
+      2,
+      true,
+      { signal },
+    )
+  })
+
+  it('preserves existing cards and only inserts on a confirmed dictionary miss', async () => {
+    const source = createLearningHub().forPlugin('reading-insights', router)
+    dictionary.get.mockResolvedValueOnce({ translation: 'идти' })
+    expect(await source.addStudyWord(book, 'go', 'ехать')).toBe('идти')
+    dictionary.get.mockRejectedValueOnce(new Error('offline'))
+    await expect(source.addStudyWord(book, 'go', 'ехать')).rejects.toThrow('offline')
+    expect(dictionary.upsert).not.toHaveBeenCalled()
+    dictionary.get.mockRejectedValueOnce(Object.assign(new Error('missing'), { status: 404 }))
+    await source.addStudyWord(
+      book,
+      'go',
+      'идти',
+      'She went home.',
+    )
+    expect(dictionary.upsert).toHaveBeenCalledWith({
+      word: 'go',
+      translation: 'идти',
+      language: 'en',
+      contextSentence: 'She went home.',
+      contextBookId: 8,
+    })
   })
 
   function setup() {

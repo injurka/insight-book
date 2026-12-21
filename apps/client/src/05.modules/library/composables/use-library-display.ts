@@ -96,15 +96,45 @@ export function useLibraryDisplay() {
     return opts
   })
 
+  function getReadingGroups(books: Book[]): DisplayGroup[] {
+    const t = i18n.global.t
+    const header = { seriesName: t('library.menuReadingNow'), icon: 'mdi:book-open-page-variant-outline' }
+    const now = Date.now()
+    const day = 86_400_000
+    const ranges = [
+      { days: 7, key: 'library.readingWeek' },
+      { days: 30, key: 'library.readingMonth' },
+      { days: 180, key: 'library.readingHalfYear' },
+      { days: Infinity, key: 'library.readingOlder' },
+    ]
+    const periods = new Map<string, Book[]>()
+    const reading = books
+      .filter(book => book.status === 'reading' || !book.status)
+      .map(book => ({ book, time: Date.parse(book.progressUpdatedAt || book.updatedAt || '') }))
+      .sort((a, b) => (b.time || 0) - (a.time || 0))
+
+    for (const { book, time } of reading) {
+      const age = (now - time) / day
+      const period = ranges.find(range => age <= range.days)?.key ?? 'library.readingUndated'
+      const group = periods.get(period)
+
+      if (group)
+        group.push(book)
+      else
+        periods.set(period, [book])
+    }
+
+    if (!periods.size)
+      return [{ ...header, books: [] }]
+
+    return Array.from(periods, ([period, books]) => ({ ...header, period, books }))
+  }
+
   function getStatusGroup(view: string, books: Book[]): DisplayGroup[] | null {
     const t = i18n.global.t
 
-    if (view === 'reading-now') {
-      const filtered = books.filter(b => b.status === 'reading' || !b.status)
-      filtered.sort((a, b) => new Date(b.progressUpdatedAt || b.updatedAt || 0).getTime() - new Date(a.progressUpdatedAt || a.updatedAt || 0).getTime())
-
-      return [{ seriesName: t('library.menuReadingNow'), icon: 'mdi:book-open-page-variant-outline', books: filtered }]
-    }
+    if (view === 'reading-now')
+      return getReadingGroups(books)
 
     if (view === 'favorites')
       return [{ seriesName: t('library.menuFavorites'), icon: 'mdi:star-outline', books: books.filter(b => b.isFavorite) }]

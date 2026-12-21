@@ -2,7 +2,7 @@
 import type { Rule } from '../../../../../shared/types'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
-import { KitBtn } from '~/02.kit'
+import { KitBtn, KitChipGroup } from '~/02.kit'
 
 interface SrsStats {
   masteredCount: number
@@ -51,45 +51,15 @@ const { t } = useI18n()
 
     <!-- Mode Chips & SRS Stats -->
     <div class="modes-row">
-      <div class="modes-track">
-        <button
-          type="button"
-          class="mode-chip"
-          :class="{ active: mode === 'all' }"
-          @click="emit('changeMode', 'all')"
-        >
-          <Icon icon="mdi:format-list-bulleted" />
-          <span>{{ t('plugins.grammar-rules.modeAll') }}</span>
-          <span class="chip-badge">{{ allCount }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="mode-chip"
-          :class="{
-            'active': mode === 'srs',
-            'has-due': srsDueCount > 0,
-          }"
-          @click="emit('changeMode', 'srs')"
-        >
-          <Icon icon="mdi:calendar-clock" />
-          <span>{{ t('plugins.grammar-rules.modeSrs') }}</span>
-          <span class="chip-badge" :class="{ 'badge-accent': srsDueCount > 0 }">{{ srsDueCount }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="mode-chip"
-          :class="{ active: mode === 'mistakes', disabled: mistakesCount === 0 }"
-          :disabled="mistakesCount === 0"
-          @click="emit('changeMode', 'mistakes')"
-        >
-          <Icon icon="mdi:alert-circle-outline" />
-          <span>{{ t('plugins.grammar-rules.modeMistakes') }}</span>
-          <span class="chip-badge" :class="{ 'badge-error': mistakesCount > 0 }">{{ mistakesCount }}</span>
-        </button>
-      </div>
-
+      <KitChipGroup
+        :model-value="mode"
+        :items="[
+          { value: 'all', label: t('plugins.grammar-rules.modeAll'), count: allCount },
+          { value: 'srs', label: t('plugins.grammar-rules.modeSrs'), count: srsDueCount },
+          { value: 'mistakes', label: t('plugins.grammar-rules.modeMistakes'), count: mistakesCount, disabled: !mistakesCount },
+        ] as const"
+        @update:model-value="emit('changeMode', $event)"
+      />
       <!-- Quick SRS Summary -->
       <div class="srs-summary">
         <div class="stat-pill mastered" :title="t('plugins.grammar-rules.statMastered')">
@@ -160,79 +130,6 @@ const { t } = useI18n()
   @include media-down(sm) {
     flex-direction: column;
     align-items: stretch;
-  }
-}
-
-.modes-track {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background-color: var(--bg-secondary-color);
-  padding: 4px;
-  border-radius: 12px;
-  border: 1px solid var(--border-primary-color);
-  overflow-x: auto;
-  scrollbar-width: none;
-
-  &::-webkit-scrollbar {
-    display: none;
-  }
-}
-
-.mode-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: var(--fg-secondary-color);
-  font-size: 0.85rem;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-
-  &:hover:not(:disabled) {
-    color: var(--fg-primary-color);
-    background-color: var(--bg-hover-color);
-  }
-
-  &.active {
-    background-color: var(--bg-primary-color);
-    color: var(--fg-primary-color);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  }
-
-  &.disabled,
-  &:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .chip-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 6px;
-    height: 18px;
-    min-width: 18px;
-    border-radius: 99px;
-    font-size: 0.75rem;
-    font-weight: 700;
-    background-color: var(--bg-hover-color);
-    color: var(--fg-secondary-color);
-
-    &.badge-accent {
-      background-color: var(--fg-accent-color);
-      color: #fff;
-    }
-
-    &.badge-error {
-      background-color: var(--fg-error-color);
-      color: #fff;
-    }
   }
 }
 

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import type { DialogueMessage, DialogueSettings } from '../../../shared/types/dialogue'
-import { Icon } from '@iconify/vue'
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { KitBtn, KitDialog } from '~/02.kit'
+import { KitAlert, KitBtn, KitDialog, KitEmpty, KitInput, KitSelect } from '~/02.kit'
 import WordPopover from '~/05.modules/analysis/ui/popover/word-popover.vue'
 import SentenceAnalysis from '~/05.modules/analysis/ui/sentence-analysis.vue'
+import { TOPIC_PRESETS } from '../../../shared/constants/presets'
 import { takePendingTopic } from '../../../shared/lib/daily-topic'
 import { useDialogueRecorder } from '../composables/use-dialogue-recorder'
 import { useDialogueSession } from '../composables/use-dialogue-session'
@@ -51,6 +51,16 @@ const isHandsFreeMode = ref(false)
 const playingCorrectionId = ref<string | null>(null)
 let handsFreeRestartTimer: ReturnType<typeof setTimeout> | null = null
 const assigned = useRoute().query.today
+
+const topics = computed(() => {
+  const items = TOPIC_PRESETS.map(item => ({ label: t(item.titleKey, item.fallbackTitle), value: t(item.titleKey, item.fallbackTitle), icon: item.icon }))
+  const topic = currentSettings.value.topic
+
+  if (topic && !items.some(item => item.value === topic))
+    items.unshift({ label: topic, value: topic, icon: 'mdi:message-text' })
+
+  return [{ label: t('plugins.dialogue-trainer.suggestedTopics'), value: '' }, ...items]
+})
 
 // Auto-scroll chat to bottom
 watch(() => [activeMessages.value.length, isGenerating.value, isAiStarting.value], async () => {
@@ -247,21 +257,19 @@ onUnmounted(() => {
       <!-- Empty State -->
       <div v-if="activeMessages.length === 0" class="empty-state">
         <div class="empty-card">
-          <div class="empty-icon-wrapper">
-            <Icon icon="mdi:account-voice" class="empty-hero-icon" />
-          </div>
-          <h2 class="empty-title">
-            {{ t('plugins.dialogue-trainer.emptyChatTitle') }}
-          </h2>
-          <p class="empty-subtitle">
-            {{ t('plugins.dialogue-trainer.emptyChatSubtitle') }}
-          </p>
-
-          <div class="empty-divider" />
-
-          <p class="empty-ai-prompt">
-            {{ t('plugins.dialogue-trainer.emptyChatAiStart') }}
-          </p>
+          <KitEmpty
+            compact
+            icon="mdi:account-voice"
+            :title="t('plugins.dialogue-trainer.emptyChatTitle')"
+            :description="t('plugins.dialogue-trainer.emptyChatSubtitle')"
+          />
+          <KitSelect
+            size="sm"
+            :aria-label="t('plugins.dialogue-trainer.suggestedTopics')"
+            :model-value="currentSettings.topic || ''"
+            :options="topics"
+            @update:model-value="updateSettings({ topic: String($event) })"
+          />
           <KitBtn
             variant="solid"
             color="primary"
@@ -298,13 +306,10 @@ onUnmounted(() => {
           @edit="(id, text) => updateUserMessage(id, text)"
           @delete="deleteUserMessage"
         />
-
-        <!-- Error Notification -->
-        <div v-if="currentError || recorder.errorMessage.value" class="error-banner">
-          <Icon icon="mdi:alert-circle-outline" />
-          <span>{{ currentError || (recorder.errorMessage.value ? t(`plugins.dialogue-trainer.${recorder.errorMessage.value}`) : '') }}</span>
-        </div>
       </div>
+      <KitAlert v-if="currentError || recorder.errorMessage.value" variant="error">
+        {{ currentError || (recorder.errorMessage.value ? t(`plugins.dialogue-trainer.${recorder.errorMessage.value}`) : '') }}
+      </KitAlert>
     </div>
 
     <!-- Bottom Input Bar -->
@@ -328,51 +333,49 @@ onUnmounted(() => {
         <!-- Idle Chat Input Capsule (Unified, Spacious & Mobile-Aesthetic) -->
         <div v-else class="chat-input-capsule">
           <KitTooltip :text="t('plugins.dialogue-trainer.handsFreeTooltip')">
-            <button
-              type="button"
-              class="capsule-btn handsfree-btn"
-              :class="{ active: isHandsFreeMode }"
+            <KitBtn
+              :icon="isHandsFreeMode ? 'mdi:headset' : 'mdi:headset-off'"
+              :variant="isHandsFreeMode ? 'solid' : 'text'"
+              size="sm"
+              :aria-pressed="isHandsFreeMode"
               :disabled="isGenerating || isAiStarting"
               :aria-label="t('plugins.dialogue-trainer.handsFreeMode')"
               @click="handleToggleHandsFree"
-            >
-              <Icon :icon="isHandsFreeMode ? 'mdi:headset' : 'mdi:headset-off'" />
-            </button>
+            />
           </KitTooltip>
 
-          <input
+          <KitInput
             v-model="textInput"
             type="text"
             class="capsule-input"
+            :aria-label="t('plugins.dialogue-trainer.inputPlaceholder')"
             :placeholder="t('plugins.dialogue-trainer.inputPlaceholder')"
             :disabled="isGenerating || isAiStarting"
-            @keyup.enter="handleSendMessage"
-          >
+            @keydown.enter="!$event.isComposing && $event.keyCode !== 229 && handleSendMessage()"
+          />
 
           <transition name="btn-swap" mode="out-in">
-            <button
+            <KitBtn
               v-if="textInput.trim()"
               key="send"
-              type="button"
-              class="capsule-btn action-send-btn"
+              icon="mdi:send"
+              variant="solid"
+              size="sm"
               :disabled="isGenerating || isAiStarting"
               :aria-label="t('plugins.dialogue-trainer.send')"
               @click="handleSendMessage"
-            >
-              <Icon icon="mdi:send" />
-            </button>
+            />
 
-            <button
+            <KitBtn
               v-else
               key="mic"
-              type="button"
-              class="capsule-btn action-mic-btn"
+              icon="mdi:microphone"
+              variant="tonal"
+              size="sm"
               :disabled="isGenerating || isAiStarting"
               :aria-label="t('plugins.dialogue-trainer.speakTooltip')"
               @click="handleStartRecording"
-            >
-              <Icon icon="mdi:microphone" />
-            </button>
+            />
           </transition>
         </div>
       </div>
@@ -459,81 +462,27 @@ onUnmounted(() => {
 }
 
 .empty-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 80%;
-  padding: 20px;
+  display: grid;
+  place-items: center;
+  min-height: 70%;
 }
-
 .empty-card {
-  max-width: 520px;
-  text-align: center;
-  padding: 36px 28px;
-  border-radius: 20px;
+  width: min(100%, 440px);
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
   background: var(--bg-secondary-color);
   border: 1px solid var(--border-secondary-color);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.05);
+  border-radius: 14px;
 }
-
-.empty-icon-wrapper {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: var(--bg-tertiary-color);
-  color: var(--fg-accent-color);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto 16px;
+.empty-card :deep(.empty) {
+  padding: 6px;
 }
-
-.empty-hero-icon {
-  font-size: 2rem;
-}
-
-.empty-title {
-  margin: 0 0 8px;
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--fg-primary-color);
-}
-
-.empty-subtitle {
-  margin: 0;
-  font-size: 0.92rem;
-  color: var(--fg-secondary-color);
-  line-height: 1.5;
-}
-
-.empty-divider {
-  height: 1px;
-  background: var(--border-secondary-color);
-  margin: 24px 0;
-}
-
-.empty-ai-prompt {
-  margin: 0 0 12px;
-  font-size: 0.88rem;
-  font-weight: 500;
-  color: var(--fg-secondary-color);
-}
-
-.ai-start-btn {
-  margin: 0 auto;
-}
-
-.error-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  margin-top: 10px;
-  border-radius: 10px;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  color: rgb(239, 68, 68);
-  font-size: 0.88rem;
+.chat-container :deep(.alert) {
+  max-width: 860px;
+  margin: 12px auto;
 }
 
 .input-footer {
@@ -589,108 +538,24 @@ onUnmounted(() => {
   }
 }
 
-.capsule-input {
-  flex: 1;
+.chat-input-capsule :deep(.kit-input-wrapper) {
   min-width: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  padding: 0 8px;
-  font-size: 0.95rem;
-  color: var(--fg-primary-color);
-  font-family: inherit;
-
-  &::placeholder {
-    color: var(--fg-tertiary-color);
-    font-size: 0.9rem;
-  }
-
-  @media (max-width: 480px) {
-    font-size: 0.88rem;
-
-    &::placeholder {
-      font-size: 0.84rem;
-    }
-  }
+  flex: 1;
 }
-
-.capsule-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  cursor: pointer;
+.chat-input-capsule :deep(.capsule-input) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0 4px;
+  font-size: 0.92rem;
+}
+.chat-input-capsule .kit-btn {
   border-radius: 50%;
-  transition: all 0.18s ease-in-out;
   flex-shrink: 0;
-
-  &:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  &.handsfree-btn {
-    width: 38px;
-    height: 38px;
-    background: transparent;
-    color: var(--fg-secondary-color);
-    font-size: 1.15rem;
-
-    &:hover:not(:disabled) {
-      background: var(--bg-tertiary-color);
-      color: var(--fg-primary-color);
-    }
-
-    &.active {
-      background: rgba(var(--fg-accent-color-rgb), 0.15);
-      color: var(--fg-accent-color);
-    }
-
-    @media (max-width: 600px) {
-      width: 36px;
-      height: 36px;
-      font-size: 1.05rem;
-    }
-  }
-
-  &.action-mic-btn {
-    width: 38px;
-    height: 38px;
-    background: var(--bg-tertiary-color);
-    color: var(--fg-accent-color);
-    font-size: 1.2rem;
-
-    &:hover:not(:disabled) {
-      background: var(--fg-accent-color);
-      color: #ffffff;
-      transform: scale(1.05);
-    }
-
-    @media (max-width: 600px) {
-      width: 36px;
-      height: 36px;
-      font-size: 1.1rem;
-    }
-  }
-
-  &.action-send-btn {
-    width: 38px;
-    height: 38px;
-    background: var(--fg-accent-color);
-    color: #ffffff;
-    font-size: 1.1rem;
-
-    &:hover:not(:disabled) {
-      filter: brightness(1.1);
-      transform: scale(1.05);
-    }
-
-    @media (max-width: 600px) {
-      width: 36px;
-      height: 36px;
-      font-size: 1.05rem;
-    }
-  }
+}
+.empty-card :deep(.empty) {
+  background: none;
+  border: 0;
 }
 
 .btn-swap-enter-active,

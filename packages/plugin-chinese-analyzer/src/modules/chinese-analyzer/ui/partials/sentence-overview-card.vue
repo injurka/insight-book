@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { CanvasSelectedNode, LexemeToken, SentenceOverview } from '../../model'
 import { Icon } from '@iconify/vue'
-import { AnalyzerAudioIcon } from '@injurka/insight-book-analyzer-core'
+import { AnalyzerActions } from '@injurka/insight-book-analyzer-core'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -79,30 +79,15 @@ function onTokenClick(token: LexemeToken): void {
         {{ t('plugins.chinese-analyzer.resultTitle') }}
       </h2>
 
-      <div class="overview-actions">
-        <button
-          type="button"
-          class="action-pill"
-          :title="t('plugins.chinese-analyzer.copySentence')"
-          @click="copySentence"
-        >
-          <Icon :icon="isCopied ? 'mdi:check' : 'mdi:content-copy'" />
-          <span class="pill-text-desktop">
-            {{ isCopied ? t('plugins.chinese-analyzer.copied') : t('plugins.chinese-analyzer.copySentence') }}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          class="action-pill primary-pill"
-          :class="{ playing: props.isPlayingAudio }"
-          :aria-busy="props.loadingAudioText === props.sentence.hanzi.trim()"
-          @click="emit('speak', props.sentence.hanzi)"
-        >
-          <AnalyzerAudioIcon :icon="props.isPlayingAudio ? 'mdi:stop' : 'mdi:volume-high'" :loading="props.loadingAudioText === props.sentence.hanzi.trim()" />
-          <span>{{ t('plugins.chinese-analyzer.listenSentence') }}</span>
-        </button>
-      </div>
+      <AnalyzerActions
+        :copied="isCopied"
+        :playing="props.isPlayingAudio"
+        :loading="props.loadingAudioText === props.sentence.hanzi.trim()"
+        :copy-label="t(isCopied ? 'plugins.chinese-analyzer.copied' : 'plugins.chinese-analyzer.copySentence')"
+        :listen-label="t('plugins.chinese-analyzer.listenSentence')"
+        @copy="copySentence"
+        @speak="emit('speak', props.sentence.hanzi)"
+      />
     </div>
 
     <div class="meta-badges">
@@ -283,61 +268,6 @@ function onTokenClick(token: LexemeToken): void {
     padding: 3px 8px;
     font-size: 0.7rem;
     border-radius: 7px;
-  }
-}
-
-.overview-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.action-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border-secondary-color);
-  background: var(--bg-primary-color);
-  color: var(--fg-primary-color);
-  font-family: inherit;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.18s ease;
-
-  &:hover {
-    border-color: var(--fg-accent-color);
-    color: var(--fg-accent-color);
-  }
-
-  &.primary-pill {
-    background: var(--bg-primary-color);
-    border-color: var(--border-secondary-color);
-    color: var(--fg-accent-color);
-
-    &:hover {
-      border-color: var(--fg-accent-color);
-    }
-
-    &.playing {
-      background: var(--fg-error-color);
-      border-color: var(--fg-error-color);
-      color: #fff;
-    }
-  }
-
-  @include media-down(sm) {
-    padding: 5px 9px;
-    font-size: 0.74rem;
-    border-radius: 9px;
-    background: var(--bg-secondary-color);
-
-    .pill-text-desktop {
-      display: none;
-    }
   }
 }
 

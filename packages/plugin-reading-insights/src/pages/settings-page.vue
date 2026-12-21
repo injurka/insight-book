@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { LearningBook } from '@injurka/insight-book-plugin-api'
-import { computed, shallowRef, watch } from 'vue'
-import { useText } from '../locales'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { KitBtn, KitCheckbox, KitInput, KitPageHeader } from '~/02.kit'
+import { knownShare, useText } from '../locales'
 import { useInsights } from '../model/runtime'
 
 const {
@@ -12,18 +13,31 @@ const {
   sync,
 } = useInsights()
 const t = useText()
+
 const books = shallowRef<LearningBook[]>([])
-const toggles = ['showDifficulty', 'showPercent', 'showTime', 'prompt', 'fsrs', 'hideNames', 'today'] as const
+const groups = [
+  { title: 'display', keys: ['showDifficulty', 'showPercent', 'showTime'] },
+  { title: 'practice', keys: ['today'] },
+  { title: 'calculation', keys: ['fsrs', 'hideNames'] },
+] as const
+const query = ref('')
+const limit = ref(6)
+
 const ranking = computed(() => books.value.map((book) => {
   const values = Object.entries(journal.value.history)
     .filter(([id, row]) => id.startsWith(`${book.id}:`) && row.language === book.language)
     .map(([, row]) => row)
     .sort((a, b) => b.at - a.at)
-  const percentages = values.map(value => Math.round(value.known / value.unique * 100))
+  const latest = values[0]
+  const first = values.at(-1)
 
-  return { book, percentages, first: percentages.at(-1), latest: percentages[0] }
-}).sort((a, b) => (b.latest ?? -1) - (a.latest ?? -1)))
+  return { book, latest, first: values.length > 1 ? first : undefined, score: latest?.unique ? latest.known / latest.unique : -1 }
+}).sort((a, b) => b.score - a.score))
+const matches = computed(() => ranking.value.filter(({ book }) => book.title.toLowerCase().includes(query.value.trim().toLowerCase())))
 
+watch(query, () => {
+  limit.value = 6
+})
 watch(api.scope, async (id) => {
   books.value = []
 
@@ -45,50 +59,90 @@ function setNumber(event: Event, field: 'limit' | 'speed') {
 
 <template>
   <main class="insights-settings">
-    <RouterLink to="/">← {{ t('library') }}</RouterLink>
-    <h1>{{ t('name') }}</h1>
-    <p>{{ t('intro') }}</p>
+    <KitPageHeader :title="t('name')" :subtitle="t('intro')">
+      <template #navigation>
+        <KitBtn
+          icon="mdi:arrow-left"
+          variant="subtle"
+          :aria-label="t('library')"
+          @click="$router.push('/')"
+        />
+      </template>
+    </KitPageHeader>
     <div class="columns">
       <section @change="journal.changed = Date.now()">
-        <h2>{{ t('settings') }}</h2>
-        <label v-for="key in toggles" :key="key">
-          {{ t(key) }}
-          <input v-model="settings[key]" type="checkbox">
-        </label>
-        <label>{{ t('limit') }}<input
-          type="number"
-          min="1"
-          max="30"
-          :value="settings.limit"
-          @change="setNumber($event, 'limit')"
-        ></label>
-        <label>{{ t('speed') }}<input
-          type="number"
-          min="10"
-          max="1000"
-          :value="settings.speed"
-          @change="setNumber($event, 'speed')"
-        ></label>
-        <p>{{ t('details') }}</p>
-        <button v-if="status === 'error'" type="button" @click="sync">
+        <div v-for="group in groups" :key="group.title" class="group">
+          <h2>{{ t(group.title) }}</h2>
+          <KitCheckbox
+            v-for="key in group.keys"
+            :key="key"
+            v-model="settings[key]"
+            :label="t(key)"
+            @update:model-value="journal.changed = Date.now()"
+          />
+          <label v-if="group.title === 'practice'">{{ t('limit') }}<KitInput
+            size="sm"
+            type="number"
+            min="1"
+            max="30"
+            :model-value="settings.limit"
+            @change="setNumber($event, 'limit')"
+          /></label>
+          <label v-if="group.title === 'calculation'">{{ t('speed') }}<KitInput
+            size="sm"
+            type="number"
+            min="10"
+            max="1000"
+            :model-value="settings.speed"
+            @change="setNumber($event, 'speed')"
+          /></label>
+        </div>
+        <KitBtn
+          v-if="status === 'error'"
+          variant="subtle"
+          size="sm"
+          type="button"
+          @click="sync"
+        >
           {{ t('retry') }}
-        </button>
+        </KitBtn>
       </section>
       <section>
         <h2>{{ t('recommend') }}</h2>
         <p>{{ t('historyHint') }}</p>
+        <KitInput
+          v-if="ranking.length > 6"
+          v-model="query"
+          size="sm"
+          prepend-icon="mdi:magnify"
+          :placeholder="t('search')"
+          :aria-label="t('search')"
+        />
+        <p v-if="!matches.length && query">
+          {{ t('noResults') }}
+        </p>
         <button
-          v-for="{ book, percentages, first, latest } in ranking"
+          v-for="{ book, first, latest } in matches.slice(0, limit)"
           :key="book.id"
+          class="book"
           type="button"
           @click="api.openBook(book.id)"
         >
-          <span>{{ book.title }}<small>{{ book.language.toUpperCase() }}</small></span>
-          <strong v-if="percentages.length"><template v-if="percentages.length > 1">{{ first }}% → </template>{{ latest }}%</strong>
+          <small>{{ book.language.toUpperCase() }}</small>
+          <span>{{ book.title }}</span>
+          <strong v-if="latest"><template v-if="first">{{ knownShare(first.known, first.unique) }} → </template>{{ knownShare(latest.known, latest.unique) }}</strong>
           <strong v-else>↗</strong>
         </button>
+        <KitBtn
+          v-if="matches.length > limit"
+          size="sm"
+          variant="tonal"
+          @click="limit += 6"
+        >
+          {{ t('more') }}
+        </KitBtn>
         <h2 v-if="Object.keys(journal.pace).length">
-          {{ t('history') }}
+          {{ t('paceTitle') }}
         </h2>
         <p v-for="(sample, language) in journal.pace" :key="language">
           {{ language.toUpperCase() }} · {{ Math.round(60 * sample.tokens / sample.seconds) }} {{ t('estimated') }}
@@ -105,23 +159,22 @@ function setNumber(event: Event, field: 'limit' | 'speed') {
   padding: 24px clamp(14px, 4vw, 48px) 90px;
   color: var(--fg-primary-color);
 }
-a,
-strong {
-  color: var(--fg-accent-color);
-}
-h1 {
-  font-size: clamp(1.6rem, 4vw, 2.4rem);
-  margin: 24px 0 0;
-}
 h2 {
-  font-size: 1.12rem;
+  margin: 0 0 10px;
+  font-size: 1.05rem;
 }
-p,
-small {
-  color: var(--fg-secondary-color);
+p {
   font-size: 0.86rem;
-  line-height: 1.6;
+  line-height: 1.5;
+  color: var(--fg-secondary-color);
 }
+.group + .group,
+.book + h2 {
+  border-top: 1px solid var(--border-secondary-color);
+  margin-top: 14px;
+  padding-top: 16px;
+}
+
 .columns {
   margin-top: 24px;
   display: grid;
@@ -130,53 +183,62 @@ small {
   align-items: start;
 }
 section {
-  padding: 8px 20px 20px;
-  border-radius: 18px;
-  background: var(--bg-secondary-color);
-  border: 1px solid var(--border-secondary-color);
   min-width: 0;
+  border: 1px solid var(--border-secondary-color);
+  background: var(--bg-secondary-color);
+  padding: clamp(14px, 2vw, 20px);
+  border-radius: 14px;
 }
 label,
-button {
+.kit-checkbox,
+.book {
   display: flex;
-  gap: 14px;
   align-items: center;
-  justify-content: space-between;
-  min-height: 46px;
-  border: none;
-  border-bottom: 1px solid var(--border-secondary-color);
-  padding: 10px 0;
-  background: none;
-  font: inherit;
+  gap: 12px;
+  padding: 9px 0;
   font-size: 0.88rem;
-  cursor: pointer;
-  color: inherit;
 }
-button {
-  width: 100%;
-  text-align: left;
-  overflow-wrap: anywhere;
+label {
+  justify-content: space-between;
 }
-small {
-  display: block;
-  font-size: 0.7rem;
-}
-strong {
+label :deep(.kit-input-wrapper) {
+  width: 90px;
   flex-shrink: 0;
 }
-input {
-  accent-color: var(--fg-accent-color);
-  min-width: 20px;
-  height: 20px;
+label :deep(input) {
+  appearance: textfield;
+  text-align: center;
 }
-input[type='number'] {
-  width: 76px;
-  height: 32px;
-  border-radius: 7px;
-  padding: 4px;
-  background: var(--bg-primary-color);
+label :deep(input::-webkit-inner-spin-button) {
+  appearance: none;
+}
+.book {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--border-secondary-color);
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
   color: inherit;
-  border: 1px solid var(--border-primary-color);
+  padding: 14px 0;
+}
+.book span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.book strong,
+.book:hover {
+  color: var(--fg-accent-color);
+}
+.book small {
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--bg-primary-color);
+  color: var(--fg-secondary-color);
+}
+.book + .kit-btn {
+  margin-top: 12px;
 }
 @media (max-width: 750px) {
   .columns {

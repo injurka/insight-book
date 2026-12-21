@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { LearningBook } from '@injurka/insight-book-plugin-api'
 import { ref } from 'vue'
+import { KitBtn, KitCheckbox, KitInput, KitSelect, KitSlider } from '~/02.kit'
 import { useText } from '../locales'
 import { categories, journalSchema } from '../model/plan'
 import { useToday } from '../model/runtime'
@@ -55,70 +56,91 @@ async function save() {
 </script>
 
 <template>
-  <form class="today-panel" @submit.prevent="save">
-    <h2>{{ t('settings') }}</h2>
-    <div class="fields">
-      <label>{{ t('goal') }}
-        <select v-model="draft.goal">
-          <option v-for="name in goals" :key="name" :value="name">{{ t(name) }}</option>
-        </select>
-      </label>
-      <label>{{ t('selectBook') }}
-        <select v-model="draft.bookId">
-          <option :value="0">{{ t('latest') }}</option>
-          <option v-for="item in books" :key="item.id" :value="item.id">{{ item.title }}</option>
-        </select>
-      </label>
-      <label v-if="draft.goal === 'level'">{{ t('levelName') }}<input v-model.trim="draft.level" maxlength="24" required></label>
-      <label v-if="['words', 'level'].includes(draft.goal)">{{ t('target') }}
-        <input
-          v-model.number="draft.target"
-          type="number"
-          min="1"
-          max="100000"
-          required
+  <form class="preferences" @submit.prevent="save">
+    <section class="today-panel">
+      <h2>{{ t('settings') }}</h2>
+      <div class="fields">
+        <div class="field">
+          {{ t('goal') }}
+          <KitSelect v-model="draft.goal" :aria-label="t('goal')" :options="goals.map(value => ({ value, label: t(value) }))" />
+        </div>
+        <div class="field">
+          {{ t('selectBook') }}
+          <KitSelect v-model="draft.bookId" :aria-label="t('selectBook')" :options="[{ value: 0, label: t('latest') }, ...books.map(item => ({ value: item.id, label: item.title }))]" />
+        </div>
+        <label v-if="draft.goal === 'level'">{{ t('levelName') }}<KitInput v-model.trim="draft.level" maxlength="24" required /></label>
+        <label v-if="['words', 'level'].includes(draft.goal)">{{ t('target') }}
+          <KitInput
+            v-model.number="draft.target"
+            type="number"
+            min="1"
+            max="100000"
+            required
+          />
+        </label>
+        <label v-if="draft.goal === 'travel' || draft.goal === 'speaking'">{{ t('topic') }}
+          <KitInput v-model.trim="draft.topic" maxlength="160" :required="draft.goal === 'travel'" />
+        </label>
+        <label v-if="draft.goal !== 'daily'">{{ t('deadline') }}
+          <KitInput
+            v-model="draft.deadline"
+            type="date"
+            :min="date"
+            required
+          />
+        </label>
+      </div>
+    </section>
+    <section class="today-panel">
+      <div class="group-title">
+        <h3>{{ t('weights') }}</h3>
+        <KitBtn
+          size="xs"
+          variant="text"
+          prepend-icon="mdi:restore"
+          @click="draft.weights = journalSchema.shape.settings.parse({}).weights"
         >
-      </label>
-      <label v-if="draft.goal === 'travel' || draft.goal === 'speaking'">{{ t('topic') }}
-        <input v-model.trim="draft.topic" maxlength="160" :required="draft.goal === 'travel'">
-      </label>
-      <label v-if="draft.goal !== 'daily'">{{ t('deadline') }}
-        <input
-          v-model="draft.deadline"
-          type="date"
-          :min="date"
-          required
-        >
-      </label>
-      <label>{{ t('startup') }}
-        <select v-model="startup">
-          <option v-for="value in ['library', 'name', 'latest', 'last']" :key="value" :value="value === 'name' ? 'today' : value">{{ t(value) }}</option>
-        </select>
-      </label>
-      <label>{{ t('reminder') }}
-        <span class="time-input"><input v-model="time" type="time"><button type="button" @click="time = ''">{{ t('clear') }}</button></span>
-        <small>{{ denied ? t('unavailable') : t('reminderNote') }}</small>
-      </label>
-    </div>
-    <h3>{{ t('weights') }}</h3>
-    <p>{{ t('weightNote') }}</p>
-    <label v-for="category in categories" :key="category" class="weight">
-      {{ t(category) }} <input
-        v-model.number="draft.weights[category]"
-        type="range"
-        min="0"
-        max="100"
-        step="5"
-      >
-      <output>{{ draft.weights[category] }}</output>
-    </label>
+          {{ t('resetWeights') }}
+        </KitBtn>
+      </div>
+      <small>{{ t('weightNote') }}</small>
+      <div class="weights">
+        <div v-for="category in categories" :key="category" class="weight">
+          <span>{{ t(category) }}</span>
+          <KitSlider v-model="draft.weights[category]" :label="t(category)" :step="5" />
+          <output aria-hidden="true">{{ draft.weights[category] }}</output>
+        </div>
+      </div>
+    </section>
+    <section class="today-panel">
+      <h3>{{ t('launch') }}</h3>
+      <div class="fields">
+        <div class="field">
+          {{ t('startup') }}
+          <KitSelect v-model="startup" :aria-label="t('startup')" :options="['library', 'name', 'latest', 'last'].map(key => ({ value: key === 'name' ? 'today' : key, label: t(key) }))" />
+          <KitCheckbox v-model="draft.showOnHome" :label="t('showOnHome')" />
+        </div>
+        <div class="field">
+          {{ t('reminder') }}
+          <span class="time-input"><KitInput v-model="time" type="time" :aria-label="t('reminder')" /><KitBtn
+            v-if="time"
+            icon="mdi:close"
+            size="sm"
+            variant="subtle"
+            :aria-label="t('clear')"
+            @click="time = ''"
+          /></span>
+          <small>{{ denied ? t('unavailable') : t('reminderNote') }}</small>
+        </div>
+      </div>
+    </section>
     <div class="actions">
-      <button type="button" @click="emit('close')">
+      <KitBtn size="sm" variant="subtle" @click="emit('close')">
         {{ t('close') }}
-      </button>
-      <button class="primary" type="submit">
+      </KitBtn>
+      <KitBtn size="sm" variant="solid" type="submit">
         {{ t('save') }}
-      </button>
+      </KitBtn>
     </div>
   </form>
 </template>
@@ -128,9 +150,11 @@ async function save() {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 18px;
-  margin-bottom: 22px;
+  margin-top: 16px;
 }
-label {
+label,
+.field {
+  min-width: 0;
   display: grid;
   gap: 7px;
   color: var(--fg-secondary-color);
@@ -146,14 +170,50 @@ label {
   justify-content: flex-end;
   margin-top: 20px;
 }
-.weight {
-  grid-template-columns: minmax(90px, 1fr) 45% 36px;
+.group-title {
+  display: flex;
   align-items: center;
-  min-height: 40px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
 }
-input[type='range'] {
-  width: 100%;
-  min-width: 0;
-  accent-color: var(--fg-accent-color);
+.weights {
+  margin-top: 12px;
+}
+.weight {
+  display: grid;
+  grid-template-columns: minmax(140px, 30%) minmax(0, 1fr) 42px;
+  gap: 16px;
+  align-items: center;
+  padding: 4px 0;
+  font-size: 0.88rem;
+}
+.weight + .weight {
+  border-top: 1px solid var(--border-secondary-color);
+}
+output {
+  background: var(--bg-primary-color);
+  border-radius: 7px;
+  padding: 4px 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.kit-checkbox {
+  color: var(--fg-primary-color);
+  padding-inline: 0;
+}
+html:is([data-theme='dark'], [data-theme='oled']) .time-input :deep(input) {
+  color-scheme: dark;
+}
+@media (max-width: 580px) {
+  .weight {
+    grid-template-columns: 1fr 42px;
+    gap: 0 8px;
+    padding: 10px 0 2px;
+  }
+  .weight .kit-slider {
+    grid-area: 2 / 1 / 3 / -1;
+  }
 }
 </style>

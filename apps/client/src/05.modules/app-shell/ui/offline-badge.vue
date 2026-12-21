@@ -13,6 +13,7 @@ const { t } = useI18n()
 const settings = useGlobalSettingsStore()
 
 const { isForcedOffline, effectiveOffline } = storeToRefs(networkStore)
+const showSyncDetails = ref(false)
 const isDialogOpen = ref(false)
 
 async function retryChanges() {
@@ -58,13 +59,62 @@ function handleReconnect() {
     <div v-if="networkStore.failedChanges && !effectiveOffline" class="offline-badge sync-error" role="status">
       <span>{{ t('network.progressFailed', { count: networkStore.failedChanges }) }}</span>
       <KitBtn
-        size="sm"
+        icon="mdi:information-outline"
+        variant="text"
+        :aria-label="t('network.syncDetails')"
+        :title="t('network.syncDetails')"
+        aria-haspopup="dialog"
+        @click="showSyncDetails = true"
+      />
+      <KitBtn
+        icon="mdi:refresh"
+        :aria-label="t('network.retryBtn')"
+        :title="t('network.retryBtn')"
         :loading="networkStore.isSyncing"
         @click="retryChanges"
-      >
-        {{ t('network.retryBtn') }}
-      </KitBtn>
+      />
     </div>
+
+    <KitDialog
+      v-model:visible="showSyncDetails"
+      :title="t('network.syncDetails')"
+      icon="mdi:information-outline"
+      :max-width="420"
+      :resizable="false"
+      :minimizable="false"
+      :z-index="2000"
+    >
+      <div v-if="networkStore.failedChanges" class="dialog-content">
+        <p class="dialog-description">
+          {{ t('network.syncExplanation') }}
+        </p>
+        <ul class="sync-list">
+          <li v-for="item in networkStore.failedChangeCounts" :key="item.type">
+            <span>{{ t(`network.changes.${item.type}`) }}</span>
+            <strong>{{ item.count }}</strong>
+          </li>
+        </ul>
+        <p v-if="networkStore.unassignedChanges" class="dialog-description">
+          {{ t('network.syncLanguage', { count: networkStore.unassignedChanges }) }}
+        </p>
+        <p v-if="networkStore.conflictedChanges" class="dialog-description">
+          {{ t('network.syncConflict', { count: networkStore.conflictedChanges }) }}
+        </p>
+      </div>
+      <p v-else class="dialog-description">
+        {{ t('network.noFailures') }}
+      </p>
+      <template #footer>
+        <KitBtn
+          v-if="networkStore.failedChanges && !effectiveOffline"
+          icon="mdi:refresh"
+          :loading="networkStore.isSyncing"
+          @click="retryChanges"
+        >
+          {{ t('network.retryBtn') }}
+        </KitBtn>
+      </template>
+    </KitDialog>
 
     <KitDialog
       v-model:visible="isDialogOpen"
@@ -119,7 +169,9 @@ function handleReconnect() {
 
   &.sync-error {
     max-width: min(420px, calc(100vw - 40px));
-    font-size: 0.9rem;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+    transition: none;
     border-radius: 12px;
   }
 
@@ -158,6 +210,19 @@ function handleReconnect() {
   color: var(--fg-secondary-color);
   margin: 0;
   line-height: 1.5;
+}
+
+.sync-list {
+  margin: 4px 0;
+  padding: 0;
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-primary-color);
+  }
 }
 
 .reconnect-btn {

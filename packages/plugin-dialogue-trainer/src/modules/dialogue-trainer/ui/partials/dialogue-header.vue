@@ -4,7 +4,7 @@ import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { KitBtn, KitCheckbox, KitDropdown } from '~/02.kit'
+import { KitBtn, KitDropdown, KitSlider } from '~/02.kit'
 import {
   DIFFICULTY_OPTIONS,
   STYLE_OPTIONS,
@@ -65,23 +65,8 @@ const volumeIcon = computed(() => {
 
   return 'mdi:volume-high'
 })
-const volumeSliderStyle = computed(() => {
-  const percent = volumePercent.value
-
-  return {
-    background: `linear-gradient(to right, var(--fg-accent-color) 0%, var(--fg-accent-color) ${percent}%, var(--border-primary-color) ${percent}%, var(--border-primary-color) 100%)`,
-  }
-})
 const speedValue = computed(() => Number((props.speed ?? 1).toFixed(2)))
 const speedLabel = computed(() => `${Number(speedValue.value.toFixed(2))}x`)
-const speedSliderStyle = computed(() => {
-  const percent = Math.round(((speedValue.value - 0.5) / 1.5) * 100)
-
-  return {
-    background: `linear-gradient(to right, var(--fg-accent-color) 0%, var(--fg-accent-color) ${percent}%, var(--border-primary-color) ${percent}%, var(--border-primary-color) 100%)`,
-  }
-})
-
 function toggleMute() {
   if (volumePercent.value > 0) {
     lastNonZeroVolume = props.volume || 1
@@ -91,9 +76,8 @@ function toggleMute() {
     emit('update:volume', lastNonZeroVolume > 0 ? lastNonZeroVolume : 1)
   }
 }
-function onVolumeInput(e: Event) {
-  const target = e.target as HTMLInputElement
-  const val = Number(target.value) / 100
+function onVolumeInput(value: number) {
+  const val = value / 100
 
   if (val > 0) {
     lastNonZeroVolume = val
@@ -103,12 +87,6 @@ function onVolumeInput(e: Event) {
 }
 function resetSpeed() {
   emit('update:speed', 1)
-}
-function onSpeedInput(e: Event) {
-  const target = e.target as HTMLInputElement
-  const val = Number(target.value)
-
-  emit('update:speed', val)
 }
 </script>
 
@@ -130,17 +108,17 @@ function onSpeedInput(e: Event) {
         </h1>
 
         <!-- Mobile & Compact Subtitle (Clickable parameters) -->
-        <div class="header-subtitle-row" @click="emit('openSettings')">
+        <button type="button" class="header-subtitle-row" @click="emit('openSettings')">
           <span class="sub-badge">{{ targetLanguageName }}</span>
           <span class="sub-sep">·</span>
           <span class="sub-topic">{{ settings.topic || difficultyName }}</span>
-        </div>
+        </button>
       </div>
     </div>
 
     <!-- Active Settings Tags (Desktop >= 900px) -->
     <div class="header-center">
-      <div class="param-tags" @click="emit('openSettings')">
+      <button type="button" class="param-tags" @click="emit('openSettings')">
         <span class="param-tag">
           <Icon icon="mdi:translate" />
           {{ targetLanguageName }}
@@ -153,7 +131,7 @@ function onSpeedInput(e: Event) {
           <Icon icon="mdi:emoticon-outline" />
           {{ styleName }}
         </span>
-      </div>
+      </button>
     </div>
 
     <!-- Header Actions (Compact Three-dots Popover Menu) -->
@@ -171,27 +149,44 @@ function onSpeedInput(e: Event) {
         </template>
 
         <div class="header-menu-list">
-          <button type="button" class="header-menu-item" @click="emit('newDialogue')">
+          <KitBtn
+            size="sm"
+            variant="subtle"
+            class="header-menu-item"
+            @click="emit('newDialogue')"
+          >
             <Icon icon="mdi:plus" class="item-icon new-icon" />
             <span class="item-label">{{ t('plugins.dialogue-trainer.newDialogue') }}</span>
-          </button>
+          </KitBtn>
 
-          <button type="button" class="header-menu-item" @click="emit('openSettings')">
+          <KitBtn
+            size="sm"
+            variant="subtle"
+            class="header-menu-item"
+            @click="emit('openSettings')"
+          >
             <Icon icon="mdi:tune" class="item-icon" />
             <span class="item-label">{{ t('plugins.dialogue-trainer.setupTitle') }}</span>
-          </button>
+          </KitBtn>
 
-          <button type="button" class="header-menu-item" @click="emit('openHistory')">
+          <KitBtn
+            size="sm"
+            variant="subtle"
+            class="header-menu-item"
+            @click="emit('openHistory')"
+          >
             <Icon icon="mdi:history" class="item-icon" />
             <span class="item-label">{{ t('plugins.dialogue-trainer.history') }}</span>
-          </button>
+          </KitBtn>
 
           <div class="header-menu-divider" />
 
           <!-- Quick Toggle for Auto-expanding Transcriptions -->
-          <button
-            type="button"
+          <KitBtn
+            size="sm"
+            variant="subtle"
             class="header-menu-item header-menu-toggle-item"
+            :aria-pressed="Boolean(settings.autoExpandTranscriptions)"
             @click="emit('toggleAutoExpandTranscriptions')"
           >
             <Icon
@@ -200,17 +195,15 @@ function onSpeedInput(e: Event) {
               :class="{ 'is-active-icon': settings.autoExpandTranscriptions }"
             />
             <span class="item-label">{{ t('plugins.dialogue-trainer.autoExpandTranscriptions') }}</span>
-            <KitCheckbox
-              :model-value="Boolean(settings.autoExpandTranscriptions)"
-              class="menu-checkbox"
-              tabindex="-1"
-            />
-          </button>
+            <Icon aria-hidden="true" :icon="Boolean(settings.autoExpandTranscriptions) ? 'mdi:checkbox-marked' : 'mdi:checkbox-blank-outline'" />
+          </KitBtn>
 
           <!-- Quick Toggle for Auto-expanding Translations -->
-          <button
-            type="button"
+          <KitBtn
+            size="sm"
+            variant="subtle"
             class="header-menu-item header-menu-toggle-item"
+            :aria-pressed="Boolean(settings.autoExpandTranslations)"
             @click="emit('toggleAutoExpandTranslations')"
           >
             <Icon
@@ -219,12 +212,8 @@ function onSpeedInput(e: Event) {
               :class="{ 'is-active-icon': settings.autoExpandTranslations }"
             />
             <span class="item-label">{{ t('plugins.dialogue-trainer.autoExpandTranslations') }}</span>
-            <KitCheckbox
-              :model-value="Boolean(settings.autoExpandTranslations)"
-              class="menu-checkbox"
-              tabindex="-1"
-            />
-          </button>
+            <Icon aria-hidden="true" :icon="Boolean(settings.autoExpandTranslations) ? 'mdi:checkbox-marked' : 'mdi:checkbox-blank-outline'" />
+          </KitBtn>
 
           <div class="header-menu-divider" />
 
@@ -235,28 +224,26 @@ function onSpeedInput(e: Event) {
             @mousedown.stop
             @touchstart.stop
           >
-            <button
-              type="button"
+            <KitBtn
+              size="sm"
+              variant="subtle"
               class="volume-btn"
               :title="volumePercent === 0 ? t('plugins.dialogue-trainer.volumeUnmute') : t('plugins.dialogue-trainer.volumeMute')"
               :aria-label="volumePercent === 0 ? t('plugins.dialogue-trainer.volumeUnmute') : t('plugins.dialogue-trainer.volumeMute')"
               @click="toggleMute"
             >
               <Icon :icon="volumeIcon" class="item-icon" />
-            </button>
+            </KitBtn>
 
             <div class="volume-slider-wrapper">
-              <input
-                type="range"
-                min="0"
-                max="100"
-                step="1"
-                :value="volumePercent"
-                class="volume-slider"
-                :style="volumeSliderStyle"
-                :aria-label="t('plugins.dialogue-trainer.volume')"
-                @input="onVolumeInput"
-              >
+              <KitSlider
+                :model-value="volumePercent"
+                :min="0"
+                :max="100"
+                :step="1"
+                :label="t('plugins.dialogue-trainer.volume')"
+                @update:model-value="onVolumeInput"
+              />
             </div>
 
             <span class="volume-percent">{{ volumePercent }}%</span>
@@ -269,28 +256,26 @@ function onSpeedInput(e: Event) {
             @mousedown.stop
             @touchstart.stop
           >
-            <button
-              type="button"
+            <KitBtn
+              size="sm"
+              variant="subtle"
               class="volume-btn"
               :title="t('plugins.dialogue-trainer.voiceSpeedReset')"
               :aria-label="t('plugins.dialogue-trainer.voiceSpeedReset')"
               @click="resetSpeed"
             >
               <Icon icon="mdi:play-speed" class="item-icon" />
-            </button>
+            </KitBtn>
 
             <div class="volume-slider-wrapper">
-              <input
-                type="range"
-                min="0.5"
-                max="2"
-                step="0.05"
-                :value="speedValue"
-                class="volume-slider"
-                :style="speedSliderStyle"
-                :aria-label="t('plugins.dialogue-trainer.voiceSpeed')"
-                @input="onSpeedInput"
-              >
+              <KitSlider
+                :model-value="speedValue"
+                :min="0.5"
+                :max="2"
+                :step="0.05"
+                :label="t('plugins.dialogue-trainer.voiceSpeed')"
+                @update:model-value="emit('update:speed', $event)"
+              />
             </div>
 
             <span class="volume-percent">{{ speedLabel }}</span>
@@ -298,15 +283,17 @@ function onSpeedInput(e: Event) {
 
           <div v-if="hasMessages" class="header-menu-divider" />
 
-          <button
+          <KitBtn
             v-if="hasMessages"
-            type="button"
-            class="header-menu-item is-danger"
+            size="sm"
+            variant="subtle"
+            class="header-menu-item"
+            color="error"
             @click="emit('deleteDialogue')"
           >
             <Icon icon="mdi:delete-outline" class="item-icon" />
             <span class="item-label">{{ t('plugins.dialogue-trainer.deleteSession') }}</span>
-          </button>
+          </KitBtn>
         </div>
       </KitDropdown>
     </div>
@@ -389,6 +376,15 @@ function onSpeedInput(e: Event) {
   }
 }
 
+.header-subtitle-row,
+.param-tags {
+  border: 0;
+  font: inherit;
+  background: none;
+  color: inherit;
+  padding: 0;
+  text-align: start;
+}
 .header-subtitle-row {
   display: flex;
   align-items: center;
@@ -496,74 +492,30 @@ function onSpeedInput(e: Event) {
   flex-direction: column;
 }
 
-.header-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: var(--fg-primary-color);
-  font-size: 0.9rem;
-  font-weight: 500;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
-
-  .item-icon {
-    font-size: 1.15rem;
-    color: var(--fg-secondary-color);
-    flex-shrink: 0;
-
-    &.new-icon {
-      color: var(--fg-accent-color);
-    }
+.header-menu-list .header-menu-item {
+  height: auto;
+  min-height: 36px;
+  padding: 8px 10px;
+  text-align: start;
+  white-space: normal;
+  :deep(.kit-btn-content) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
   }
-
   .item-label {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
-
-  &:hover {
-    background: var(--bg-hover-color);
-    color: var(--fg-primary-color);
-
-    .item-icon {
-      color: var(--fg-accent-color);
-    }
+  .item-icon {
+    font-size: 1.1rem;
+    flex-shrink: 0;
   }
-
-  &.is-danger {
-    color: rgb(239, 68, 68);
-
-    .item-icon {
-      color: rgb(239, 68, 68);
-    }
-
-    &:hover {
-      background: rgba(239, 68, 68, 0.1);
-    }
-  }
-
-  &.header-menu-toggle-item {
-    .menu-checkbox {
-      pointer-events: none;
-      padding: 0;
-      flex-shrink: 0;
-    }
-
-    .item-icon.is-active-icon {
-      color: var(--fg-accent-color);
-    }
+  &[aria-pressed='true'] .item-icon,
+  .new-icon {
+    color: var(--fg-accent-color);
   }
 }
 
@@ -581,79 +533,15 @@ function onSpeedInput(e: Event) {
   user-select: none;
 
   .volume-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 26px;
-    height: 26px;
     padding: 0;
-    border: none;
-    background: transparent;
-    color: var(--fg-secondary-color);
-    cursor: pointer;
-    border-radius: 6px;
-    transition:
-      color 0.15s,
-      background 0.15s;
+    width: 32px;
     flex-shrink: 0;
-
-    &:hover {
-      color: var(--fg-accent-color);
-      background: var(--bg-hover-color);
-    }
-
-    .item-icon {
-      font-size: 1.15rem;
-    }
   }
-
   .volume-slider-wrapper {
     flex: 1;
     display: flex;
     align-items: center;
     min-width: 0;
-  }
-
-  .volume-slider {
-    width: 100%;
-    height: 5px;
-    -webkit-appearance: none;
-    appearance: none;
-    border-radius: 3px;
-    outline: none;
-    cursor: pointer;
-    transition: background 0.15s;
-
-    &::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: var(--fg-accent-color);
-      cursor: pointer;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-      transition: transform 0.12s;
-    }
-
-    &::-moz-range-thumb {
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: var(--fg-accent-color);
-      border: none;
-      cursor: pointer;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-      transition: transform 0.12s;
-    }
-
-    &:hover::-webkit-slider-thumb {
-      transform: scale(1.15);
-    }
-
-    &:hover::-moz-range-thumb {
-      transform: scale(1.15);
-    }
   }
 
   .volume-percent {
@@ -663,6 +551,23 @@ function onSpeedInput(e: Event) {
     min-width: 34px;
     text-align: right;
     font-variant-numeric: tabular-nums;
+  }
+}
+@media (max-width: 350px) {
+  .dialogue-header {
+    height: calc(68px + var(--safe-area-top, 0px));
+  }
+  .sub-sep {
+    display: none;
+  }
+  .sub-topic {
+    flex-basis: 100%;
+    white-space: nowrap;
+  }
+  .header-titles .header-subtitle-row {
+    row-gap: 1px;
+    flex-wrap: wrap;
+    white-space: normal;
   }
 }
 </style>

@@ -21,6 +21,7 @@ export const ReadingProfileSchema = z.object({
   words: z.array(z.object({
     word: z.string(),
     name: z.boolean(),
+    forms: z.array(z.string()).optional(),
     functional: z.boolean().optional(),
     // Sparse occurrences preserve page numbers even when manga OCR is incomplete.
     pages: z.array(z.tuple([z.number(), z.number()])),

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { KitBtn, KitInput } from '~/02.kit'
 import { useText } from '../locales'
 import { localDate, summarize } from '../model/plan'
 import { useToday } from '../model/runtime'
@@ -86,12 +87,12 @@ onScopeDispose(() => controller.abort())
         {{ Number(value.slice(-2)) }}
       </button>
     </div>
-    <input
+    <KitInput
       v-model="selected"
       type="date"
       :max="date"
       :aria-label="t('calendar')"
-    >
+    />
     <p v-if="!record || !Object.keys(record.tasks).length">
       {{ t('noPlan') }}
     </p>
@@ -101,9 +102,14 @@ onScopeDispose(() => controller.abort())
     <details v-if="!api.offline() && weekly.count">
       <summary>{{ t('advice') }}</summary>
       <p>{{ t('aiNote') }}</p>
-      <button type="button" :disabled="waiting" @click="suggest">
+      <KitBtn
+        size="sm"
+        variant="subtle"
+        :disabled="waiting"
+        @click="suggest"
+      >
         {{ waiting ? '…' : t('advice') }}
-      </button>
+      </KitBtn>
       <p>{{ advice }}</p>
     </details>
   </section>
@@ -132,6 +138,12 @@ strong {
   margin: 12px 0 18px;
 }
 .calendar button {
+  background: var(--bg-primary-color);
+  border: 1px solid var(--border-secondary-color);
+  color: inherit;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
   padding: 8px 0;
 }
 .calendar .studied {

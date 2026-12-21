@@ -47,6 +47,7 @@ export async function getReadingProfile(userId: number, bookId: number, target: 
     return {
       word,
       name,
+      forms: forms.length ? forms : undefined,
       functional: functional || undefined,
       pages,
       card,

@@ -5,7 +5,6 @@ export const settingsSchema = z.object({
   showDifficulty: z.boolean().default(true),
   showPercent: z.boolean().default(true),
   showTime: z.boolean().default(true),
-  prompt: z.boolean().default(false),
   fsrs: z.boolean().default(true),
   hideNames: z.boolean().default(true),
   today: z.boolean().default(true),
@@ -33,13 +32,15 @@ export const journalSchema = z.object({
 export type InsightJournal = z.infer<typeof journalSchema>
 export type InsightSettings = z.infer<typeof settingsSchema>
 type Entry = ReadingProfile['words'][number]
-export type Knowledge = 'known' | 'learning' | 'weak' | 'unknown'
+export type Knowledge = 'known' | 'saved' | 'weak' | 'unknown'
 
 export interface ChapterWord {
   word: string
   page: number
   status: Knowledge
   count: number
+  forms?: string[]
+  inDictionary: boolean
   functional?: boolean
   translation?: string | null
 }
@@ -69,8 +70,8 @@ function mergeEntries<T extends { at: number }>(local: Record<string, T>, remote
 export function classify(entry: Entry, language: string, journal: InsightJournal): Knowledge {
   const mark = journal.marks[`${language}:${entry.word}`]?.value
 
-  if (mark && mark !== 'auto')
-    return mark
+  if (mark === 'known')
+    return 'known'
 
   return classifyCard(entry.card, journal.settings.fsrs)
 }
@@ -87,7 +88,7 @@ function classifyCard(card: Entry['card'], fsrs: boolean): Knowledge {
       return 'known'
   }
 
-  return 'learning'
+  return 'saved'
 }
 
 function validPage(page: number, total: number) {
@@ -112,7 +113,7 @@ export function ranges(book: LearningBook) {
   }))
 }
 
-const weight = { known: 0, learning: 1, weak: 2, unknown: 1 }
+const weight = { known: 0, saved: 1, weak: 2, unknown: 1 }
 
 function priority(word: ChapterWord) {
   // Retain function words in statistics, but favour vocabulary with meaning for preparation.
@@ -142,7 +143,7 @@ function chapterIndex(book: LearningBook, profile: ReadingProfile) {
       pages,
       total: 0,
       words: [] as ChapterWord[],
-      counts: { known: 0, weak: 0, learning: 0, unknown: 0 },
+      counts: { known: 0, weak: 0, saved: 0, unknown: 0 },
       pageCounts: new Map<number, { total: number, difficult: number }>(),
     }
   })
@@ -158,7 +159,12 @@ function pace(journal: InsightJournal, profile: ReadingProfile) {
     : journal.settings.speed
 }
 
-function countWord(entry: Entry, status: Knowledge, { byPage, results }: ReturnType<typeof chapterIndex>) {
+function countWord(
+  entry: Entry,
+  status: Knowledge,
+  { byPage, results }: ReturnType<typeof chapterIndex>,
+  translation?: string,
+) {
   const grouped = new Map<number, ChapterWord>()
 
   for (const [page, count] of entry.pages) {
@@ -171,7 +177,7 @@ function countWord(entry: Entry, status: Knowledge, { byPage, results }: ReturnT
     const pageCount = chapter.pageCounts.get(page) ?? { total: 0, difficult: 0 }
     pageCount.total += count
 
-    if (status === 'weak' || status === 'learning')
+    if (status === 'weak' || status === 'saved')
       pageCount.difficult += count
 
     chapter.pageCounts.set(page, pageCount)
@@ -185,11 +191,13 @@ function countWord(entry: Entry, status: Knowledge, { byPage, results }: ReturnT
 
     const word = {
       word: entry.word,
+      forms: entry.forms,
+      inDictionary: !!entry.card || !!translation,
       functional: entry.functional,
       status,
       count,
       page,
-      translation: entry.card?.translation,
+      translation: entry.card?.translation ?? translation,
     }
     chapter.counts[status]++
     chapter.words.push(word)
@@ -197,7 +205,12 @@ function countWord(entry: Entry, status: Knowledge, { byPage, results }: ReturnT
   }
 }
 
-export function describeBook(book: LearningBook, profile: ReadingProfile, journal: InsightJournal) {
+export function describeBook(
+  book: LearningBook,
+  profile: ReadingProfile,
+  journal: InsightJournal,
+  added?: ReadonlyMap<string, string>,
+) {
   const index = chapterIndex(book, profile)
   const wordsPerMinute = pace(journal, profile)
   let known = 0
@@ -207,13 +220,20 @@ export function describeBook(book: LearningBook, profile: ReadingProfile, journa
     if (entry.name && journal.settings.hideNames)
       continue
 
-    const status = classify(entry, profile.language, journal)
+    const translation = added?.get(entry.word)
+    const evidence = classify(entry, profile.language, journal)
+    const status = translation && evidence === 'unknown' ? 'saved' : evidence
     unique++
 
     if (status === 'known')
       known++
 
-    countWord(entry, status, index)
+    countWord(
+      entry,
+      status,
+      index,
+      translation,
+    )
   }
 
   return {

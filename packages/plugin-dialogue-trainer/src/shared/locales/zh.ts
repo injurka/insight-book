@@ -108,6 +108,7 @@ export default {
   hideTranscriptionSentence: '隐藏音标 / 拼音',
 
   // Sessions history
+  messages: '消息',
   history: '历史对话',
   noSessions: '暂无保存的历史对话',
   deleteSession: '删除对话',

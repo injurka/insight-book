@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { DifficultyOption, LanguageOption, StyleOption, TopicPreset } from '../../../../shared/constants/presets'
+import type { DifficultyOption, LanguageOption, StyleOption } from '../../../../shared/constants/presets'
 import type { DialogueSettings } from '../../../../shared/types/dialogue'
 import type { KitSelectOption } from '~/02.kit'
 import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { KitBtn, KitCheckbox, KitDialog, KitInput, KitSelect } from '~/02.kit'
+import { KitBtn, KitCheckbox, KitChipGroup, KitDialog, KitInput, KitSelect } from '~/02.kit'
 import {
   DIFFICULTY_OPTIONS,
   STYLE_OPTIONS,
@@ -70,9 +70,6 @@ watch(() => props.settings, (val) => {
   }
 }, { immediate: true, deep: true })
 
-function selectTopicPreset(preset: TopicPreset) {
-  form.value.topic = t(preset.titleKey, preset.fallbackTitle)
-}
 function handleStart() {
   emit('start', { ...form.value })
   emit('update:visible', false)
@@ -160,21 +157,8 @@ function handleClose() {
       <!-- Suggested Topic Chips -->
       <div class="form-group">
         <span class="chips-label">{{ t('plugins.dialogue-trainer.suggestedTopics') }}:</span>
-        <div class="topic-chips">
-          <button
-            v-for="preset in TOPIC_PRESETS"
-            :key="preset.id"
-            type="button"
-            class="topic-chip"
-            :class="{ active: form.topic === t(preset.titleKey, preset.fallbackTitle) }"
-            @click="selectTopicPreset(preset)"
-          >
-            <Icon :icon="preset.icon" />
-            <span>{{ t(preset.titleKey, preset.fallbackTitle) }}</span>
-          </button>
-        </div>
+        <KitChipGroup v-model="form.topic" :aria-label="t('plugins.dialogue-trainer.suggestedTopics')" :items="TOPIC_PRESETS.map(preset => ({ value: t(preset.titleKey, preset.fallbackTitle), label: t(preset.titleKey, preset.fallbackTitle), icon: preset.icon }))" />
       </div>
-
       <!-- Auto Play Toggle -->
       <div class="form-group checkbox-row">
         <label class="checkbox-label">
@@ -287,38 +271,6 @@ function handleClose() {
   font-size: 0.8rem;
   font-weight: 500;
   color: var(--fg-secondary-color);
-}
-
-.topic-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 2px;
-}
-
-.topic-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 20px;
-  font-size: 0.82rem;
-  background: var(--bg-secondary-color);
-  border: 1px solid var(--border-secondary-color);
-  color: var(--fg-secondary-color);
-  cursor: pointer;
-  transition: all 0.2s;
-
-  &:hover {
-    border-color: var(--fg-accent-color);
-    color: var(--fg-primary-color);
-  }
-
-  &.active {
-    background: var(--fg-accent-color);
-    border-color: var(--fg-accent-color);
-    color: #fff;
-  }
 }
 
 .checkbox-row {

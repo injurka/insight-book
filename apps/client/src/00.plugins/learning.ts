@@ -1,12 +1,34 @@
 import type { LearningApi, LearningProgress, LearningProvider } from '@injurka/insight-book-plugin-api'
 import type { Router } from 'vue-router'
+import type { PagePayload } from '~/01.shared/types/models'
 import { defineAsyncComponent, shallowReactive } from 'vue'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { learningRepository, learningScope } from '~/01.shared/repositories/learning.repository'
 import { useNetworkStore } from '~/01.shared/store/network.store'
+import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { useRepos } from './di'
 
 const quoteDialog = defineAsyncComponent(() => import('~/04.features/quote-practice').then(m => m.QuotePractice))
 const reviewDialog = defineAsyncComponent(() => import('~/05.modules/srs-training/ui/dialog/srs-training-dialog.vue'))
+
+function findContext(payload: PagePayload, forms: string[]) {
+  const template = document.createElement('template')
+  template.innerHTML = payload.content
+  const targets = new Set(forms.map(form => form.normalize('NFKC').toLowerCase()))
+
+  for (const token of template.content.querySelectorAll('.word[data-word]')) {
+    const value = decodeURIComponent(token.getAttribute('data-word')!).normalize('NFKC').replaceAll('’', '\'').toLowerCase()
+
+    if (targets.has(value))
+      return decodeURIComponent(token.closest('[data-raw-sent]')?.getAttribute('data-raw-sent') ?? '')
+  }
+
+  return payload.ocrBlocks?.find(block => forms.some(form => block.text.toLowerCase().includes(form)))?.text ?? ''
+}
+
+function isMissingWord(error: unknown) {
+  return error instanceof Error && 'status' in error && error.status === 404
+}
 
 export function createLearningHub() {
   const providers = shallowReactive(new Map<string, LearningProvider>())
@@ -57,6 +79,71 @@ export function createLearningHub() {
       },
       reviewDialog,
       quoteDialog,
+      async translateWord(book, word, signal) {
+        const { analysis } = useRepos()
+        const result = useNetworkStore().effectiveOffline
+          ? await analysis.getLocalAnalysis(word, book.language)
+          : await analysis.analyze(
+              book.id,
+              word,
+              book.language,
+              undefined,
+              signal,
+              'word',
+            )
+
+        return result?.translation?.trim() ?? ''
+      },
+      async wordContext(
+        book,
+        page,
+        forms,
+        signal,
+      ) {
+        const payload = await useRepos().book.getPage(
+          book.id,
+          page,
+          !useNetworkStore().effectiveOffline,
+          { signal },
+        )
+
+        return payload ? findContext(payload, forms) : ''
+      },
+      async addStudyWord(
+        book,
+        word,
+        translation,
+        context,
+      ) {
+        const { dictionary } = useRepos()
+        const language = book.language.split('-')[0].toLowerCase()
+        const scope = learningScope()
+
+        if (!scope || !translation.trim() || language === useGlobalSettingsStore().appLanguage)
+          throw new Error('Invalid study card')
+
+        try {
+          const existing = await dictionary.get(word, language)
+
+          return existing.translation || translation
+        }
+        catch (error) {
+          if (!isMissingWord(error))
+            throw error
+        }
+
+        if (scope !== learningScope())
+          throw new Error('Learning account changed')
+
+        await dictionary.upsert({
+          word,
+          language,
+          translation,
+          ...(context && { contextSentence: context, contextBookId: book.id }),
+        })
+
+        return translation
+      },
       async lookup(word, element) {
         const { useAnalysisStore } = await import('~/01.shared/store/analysis/analysis.store')
         await useAnalysisStore().lookupStandaloneWord(word, 'x', element)

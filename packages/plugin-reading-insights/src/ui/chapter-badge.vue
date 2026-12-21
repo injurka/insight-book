@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { LearningBook } from '@injurka/insight-book-plugin-api'
 import { computed, watch } from 'vue'
-import { useText } from '../locales'
+import { knownShare, useText } from '../locales'
 import { useInsights } from '../model/runtime'
 
 interface Props {
@@ -23,7 +23,7 @@ watch(() => props.book.id, () => {
 <template>
   <span v-if="chapter && chapter.total && (settings.showDifficulty || settings.showPercent || settings.showTime)" class="chapter-badge" :class="settings.showDifficulty ? chapter.difficulty : undefined">
     <span v-if="settings.showDifficulty">{{ t(chapter.difficulty) }}</span>
-    <span v-if="settings.showPercent" :title="t('known')">{{ chapter.percent }}%</span>
+    <span v-if="settings.showPercent" :title="t('known')">{{ knownShare(chapter.counts.known, chapter.words.length) }}</span>
     <span v-if="settings.showTime">~{{ chapter.minutes }} {{ t('minute') }}</span>
   </span>
 </template>

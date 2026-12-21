@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { CanvasSelectedNode, RussianLexemeToken, RussianSentenceOverview } from '../../model'
 import { Icon } from '@iconify/vue'
+import { AnalyzerActions } from '@injurka/insight-book-analyzer-core'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { KitBtn } from '~/02.kit'
 import { getCaseClass, getPosClass } from '../../../../shared/lib/russian-utils'
 import {
   groupTokensBySentence,
@@ -93,40 +95,24 @@ function onTokenClick(token: RussianLexemeToken): void {
         </span>
       </div>
 
-      <div class="overview-actions">
-        <button
-          type="button"
-          class="action-pill"
-          :class="{ active: props.showStressMarks }"
+      <AnalyzerActions
+        :copied="isCopied"
+        :playing="props.isPlayingAudio"
+        :copy-label="t(isCopied ? 'plugins.russian-analyzer.copied' : 'plugins.russian-analyzer.copySentence')"
+        :listen-label="t('plugins.russian-analyzer.listenSentence')"
+        @copy="copySentence"
+        @speak="emit('speak', props.sentence.plainText)"
+      >
+        <KitBtn
+          size="sm"
+          :variant="props.showStressMarks ? 'tonal' : 'text'"
+          :aria-label="t('plugins.russian-analyzer.toggleStressMarks')"
+          :aria-pressed="props.showStressMarks"
           @click="emit('update:showStressMarks', !props.showStressMarks)"
         >
-          <Icon icon="mdi:format-letter-case" />
-          <span class="pill-text-desktop">{{ t('plugins.russian-analyzer.toggleStressMarks') }}</span>
-          <span class="pill-text-mobile">а́</span>
-        </button>
-
-        <button
-          type="button"
-          class="action-pill"
-          :title="t('plugins.russian-analyzer.copySentence')"
-          @click="copySentence"
-        >
-          <Icon :icon="isCopied ? 'mdi:check' : 'mdi:content-copy'" />
-          <span class="pill-text-desktop">
-            {{ isCopied ? t('plugins.russian-analyzer.copied') : t('plugins.russian-analyzer.copySentence') }}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          class="action-pill primary-pill"
-          :class="{ playing: props.isPlayingAudio }"
-          @click="emit('speak', props.sentence.plainText)"
-        >
-          <Icon :icon="props.isPlayingAudio ? 'mdi:stop' : 'mdi:volume-high'" />
-          <span>{{ t('plugins.russian-analyzer.listenSentence') }}</span>
-        </button>
-      </div>
+          а́
+        </KitBtn>
+      </AnalyzerActions>
     </div>
 
     <!-- Original Query Banner (when translated from ZH or EN) -->
@@ -305,76 +291,6 @@ function onTokenClick(token: RussianLexemeToken): void {
 
     &.badge-type {
       background: var(--bg-secondary-color);
-    }
-  }
-}
-
-.overview-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.pill-text-mobile {
-  display: none;
-}
-
-.action-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border-secondary-color);
-  background: var(--bg-primary-color);
-  color: var(--fg-primary-color);
-  font-family: inherit;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.18s ease;
-
-  &:hover {
-    border-color: var(--fg-accent-color);
-    color: var(--fg-accent-color);
-  }
-
-  &.active {
-    background: rgba(var(--fg-accent-color-rgb), 0.12);
-    border-color: var(--fg-accent-color);
-    color: var(--fg-accent-color);
-  }
-
-  &.primary-pill {
-    background: var(--fg-accent-color);
-    border-color: var(--fg-accent-color);
-    color: #ffffff;
-
-    &:hover {
-      filter: brightness(1.08);
-      color: #ffffff;
-    }
-
-    &.playing {
-      background: var(--fg-error-color);
-      border-color: var(--fg-error-color);
-    }
-  }
-
-  @include media-down(sm) {
-    padding: 5px 9px;
-    font-size: 0.74rem;
-    border-radius: 9px;
-    background: var(--bg-secondary-color);
-
-    .pill-text-desktop {
-      display: none;
-    }
-
-    .pill-text-mobile {
-      display: inline;
-      font-weight: 700;
     }
   }
 }
