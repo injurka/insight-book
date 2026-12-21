@@ -620,6 +620,8 @@
     "retryPublishRequest": "重新提交请求",
     "series": "系列",
     "seriesPlaceholder": "例如：哈利·波特",
+    "volumesAscending": "卷号升序",
+    "volumesDescending": "卷号降序",
     "volumeNumber": "卷号",
     "dateAdded": "添加日期",
     "addBookTitle": "添加书籍",

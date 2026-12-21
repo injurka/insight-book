@@ -621,6 +621,8 @@
     "retryPublishRequest": "Resubmit request",
     "series": "Series",
     "seriesPlaceholder": "E.g. Harry Potter",
+    "volumesAscending": "First volume first",
+    "volumesDescending": "Last volume first",
     "volumeNumber": "Volume (No.)",
     "dateAdded": "Date added",
     "addBookTitle": "Add book",

@@ -25,6 +25,7 @@ const activeFolder = defineModel<string | null>('activeFolder')
 
 const { t } = useI18n()
 
+const descending = ref(false)
 const emptyKeys: Record<string, string> = {
   'favorites': 'library.emptyFavorites',
   'to-read': 'library.emptyToRead',
@@ -32,6 +33,28 @@ const emptyKeys: Record<string, string> = {
   'reading-now': 'library.emptyReading',
 }
 
+const canSortVolumes = computed(() => props.currentView === 'series'
+  && props.groups[0]?.isFolderContent
+  && props.groups[0].books?.some(book => book.seriesNumber != null))
+const visibleGroups = computed(() => {
+  if (!canSortVolumes.value)
+    return props.groups
+
+  const direction = descending.value ? -1 : 1
+
+  return props.groups.map(group => ({
+    ...group,
+    books: group.books?.slice().sort((a, b) => {
+      if (a.seriesNumber == null)
+        return b.seriesNumber == null ? 0 : 1
+
+      if (b.seriesNumber == null)
+        return -1
+
+      return direction * (a.seriesNumber - b.seriesNumber)
+    }),
+  }))
+})
 const emptyKey = computed(() => props.filtered ? 'library.noMatches' : emptyKeys[props.currentView] || 'library.emptySection')
 // Only one folder index is active at a time.
 const folders = computed(() => props.groups[0]?.folders ?? [])
@@ -65,7 +88,7 @@ function getFolderIcon(view: string) {
 
 <template>
   <div class="library-groups">
-    <template v-for="(group, index) in groups" :key="group.period || group.seriesName">
+    <template v-for="(group, index) in visibleGroups" :key="group.period || group.seriesName">
       <div class="series-section">
         <h3 v-if="!group.period || index === 0" class="series-title" :class="{ grouped: group.period }">
           <KitBtn
@@ -79,6 +102,17 @@ function getFolderIcon(view: string) {
           />
           <Icon v-else :icon="group.icon || 'mdi:folder-outline'" />
           <span class="text">{{ group.seriesName }}</span>
+          <KitBtn
+            v-if="canSortVolumes"
+            class="volume-sort"
+            variant="tonal"
+            size="sm"
+            :prepend-icon="descending ? 'mdi:sort-numeric-descending' : 'mdi:sort-numeric-ascending'"
+            :aria-label="t(descending ? 'library.volumesAscending' : 'library.volumesDescending')"
+            @click="descending = !descending"
+          >
+            {{ t(descending ? 'library.volumesDescending' : 'library.volumesAscending') }}
+          </KitBtn>
         </h3>
         <h4 v-if="group.period" class="reading-period">
           {{ t(group.period) }}
@@ -155,6 +189,9 @@ function getFolderIcon(view: string) {
   min-height: 28px;
   overflow-wrap: anywhere;
 
+  .volume-sort {
+    flex-shrink: 0;
+  }
   .back-btn {
     margin-right: -4px;
     margin-left: -8px;

@@ -67,3 +67,22 @@ it('offers retry on failure and filter reset on a successful empty search', asyn
   expect(wrapper.emitted('reset')).toHaveLength(1)
   wrapper.unmount()
 })
+
+it('sorts series numerically in either direction and keeps unnumbered books last', async () => {
+  const books = [10, null, 2, 1].map((seriesNumber, id) => ({ id, seriesNumber } as Book))
+  const wrapper = mount(LibraryPersonalGroups, {
+    props: {
+      groups: [{ seriesName: 'Series', isFolderContent: true, books }],
+      currentView: 'series',
+      filtered: false,
+    },
+  })
+  const order = () => wrapper.findAll('.book-card').map(card => Number(card.text()))
+  expect(order()).toEqual([3, 2, 0, 1])
+  await wrapper.get('.volume-sort').trigger('click')
+  expect(order()).toEqual([0, 2, 3, 1])
+  await wrapper.setProps({ currentView: 'authors' })
+  expect(wrapper.find('.volume-sort').exists()).toBe(false)
+  expect(order()).toEqual([0, 1, 2, 3])
+  wrapper.unmount()
+})

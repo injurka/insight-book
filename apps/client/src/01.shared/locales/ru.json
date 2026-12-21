@@ -621,6 +621,8 @@
     "retryPublishRequest": "Отправить повторно",
     "series": "Серия",
     "seriesPlaceholder": "Например: Гарри Поттер",
+    "volumesAscending": "С первого тома",
+    "volumesDescending": "С последнего тома",
     "volumeNumber": "Том (№)",
     "dateAdded": "Дата добавления",
     "addBookTitle": "Добавление книги",
