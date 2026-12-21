@@ -109,6 +109,9 @@ function begin(count?: number, completed = new Set<string>()) {
   preparing.value = practice.value.length > 0
 }
 function rate(known: boolean) {
+  if (!chapter.value || !current.value)
+    return
+
   completeWord(
     props.book,
     chapter.value.first,
