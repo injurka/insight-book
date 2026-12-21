@@ -10,8 +10,10 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3'
 import { logger } from '../utils/logger'
+import { instrumentS3 } from './s3-diagnostics'
 
 export interface S3Config {
+  target?: 'media' | 'dump'
   bucket: string
   region: string
   endpoint?: string
@@ -38,6 +40,7 @@ class S3Service {
       forcePathStyle: true,
       requestStreamBufferSize: STREAM_BUFFER_BYTES,
     })
+    instrumentS3(this.client, config.target ?? 'media')
   }
 
   async uploadStream(key: string, stream: StorageStream) {
@@ -80,7 +83,7 @@ class S3Service {
       if (strict)
         throw error
 
-      logger.error(error, `S3 Delete Error for key ${key}:`)
+      logger.error('[S3] Delete failed')
     }
   }
 
@@ -97,7 +100,7 @@ class S3Service {
       if (strict)
         throw error
 
-      logger.error(error, `S3 DeleteFolder Error for prefix ${prefix}:`)
+      logger.error('[S3] DeleteFolder failed')
     }
   }
 
@@ -184,8 +187,8 @@ class S3Service {
 
       return response.CommonPrefixes?.map(p => p.Prefix as string).filter(Boolean) || []
     }
-    catch (error) {
-      logger.error(error, `S3 ListDumpFolders Error for prefix ${prefix}:`)
+    catch {
+      logger.error('[S3] ListDumpFolders failed')
 
       return []
     }
@@ -231,7 +234,7 @@ class S3Service {
       if (options?.strict)
         throw error
 
-      logger.error(error, `S3 ListFilesInFolder Error for prefix ${prefix}:`)
+      logger.error('[S3] ListFilesInFolder failed')
 
       return []
     }

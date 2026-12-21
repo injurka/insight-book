@@ -22,6 +22,7 @@ interface Props {
   color?: 'primary' | 'secondary' | 'accent' | 'error' | 'success' | 'warning' | 'info' | 'default'
   icon?: string
   prependIcon?: string
+  wrapLabels?: boolean
   multiple?: boolean
 }
 
@@ -156,7 +157,7 @@ onUnmounted(() => {
       :class="[
         `kit-select-trigger--size-${size}`,
         color && color !== 'default' ? `kit-select-trigger--color-${color}` : '',
-        { 'is-open': isOpen, 'has-prepend': hasPrepend },
+        { 'wrap-labels': wrapLabels, 'is-open': isOpen, 'has-prepend': hasPrepend },
       ]"
       @click="toggle"
       @keydown.enter.prevent="toggle"
@@ -191,6 +192,7 @@ onUnmounted(() => {
           v-if="isOpen"
           ref="floatingRef"
           class="kit-select-dropdown"
+          :class="{ 'wrap-labels': wrapLabels }"
           :style="{
             position: strategy,
             top: `${y ?? 0}px`,
@@ -497,5 +499,16 @@ onUnmounted(() => {
 .select-fade-leave-to {
   opacity: 0;
   transform: translateY(-4px);
+}
+
+.kit-select-trigger.wrap-labels {
+  height: auto;
+  padding-block: 8px;
+}
+
+.wrap-labels .selected-label,
+.wrap-labels .option-label-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 </style>

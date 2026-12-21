@@ -211,3 +211,13 @@ export type PagePayloadDomain = z.infer<typeof PagePayloadSchema>
 export type UpdateBookDto = z.infer<typeof UpdateBookSchema>
 export type UpdateStatsDto = z.infer<typeof UpdateStatsSchema>
 export type CreateCustomBookDto = z.infer<typeof CreateCustomBookSchema>
+
+export const BookMetadataSuggestionSchema = z.object({
+  title: z.string().trim().min(1).max(500).optional(),
+  author: z.string().trim().min(1).max(500).optional(),
+  language: z.enum(['en', 'zh', 'ru', 'ja']).optional(),
+  series: z.string().trim().min(1).max(255).optional(),
+  seriesNumber: z.number().int().positive().max(9999).optional(),
+  textDirection: z.enum(['ltr', 'rtl', 'v_rtl']).optional(),
+})
+export type BookMetadataSuggestion = z.infer<typeof BookMetadataSuggestionSchema>

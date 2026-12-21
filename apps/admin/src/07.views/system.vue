@@ -3,11 +3,13 @@ import { KitPanel, KitStatCard, KitTable } from '@injurka/insight-book-ui-kit'
 import { useRepos } from '~/00.plugins/di'
 import { useReport } from '~/01.shared/composables/use-report'
 import { bytes } from '~/01.shared/lib/report-format'
+import { duration } from '~/05.modules/reports/import-format'
 import ProviderTable from '~/05.modules/reports/provider-table.vue'
 import ReportShell from '~/05.modules/reports/report-shell.vue'
 
 const { reports } = useRepos()
 const { data, loading, error, load } = useReport(reports.system)
+const targets: Record<string, string> = { 'media': 'Медиа', 'dump': 'Копии', 'dump-source': 'Источник копии' }
 const version = import.meta.env.VITE_APP_VERSION || 'dev'
 </script>
 
@@ -69,6 +71,33 @@ const version = import.meta.env.VITE_APP_VERSION || 'dev'
         </p>
         <p v-if="!data.sentry">
           Ссылка на проект Sentry не настроена. На сервере задайте ADMIN_SENTRY_ISSUES_URL.
+        </p>
+      </KitPanel>
+      <KitPanel title="Запросы к S3" subtitle="Последние 25 событий за 7 дней · ошибки, повторы и запросы от 2 с. Для чтения указано время до ответа без скачивания файла.">
+        <KitTable v-if="data.s3Events.length" aria-label="Запросы к S3" flush>
+          <thead>
+            <tr><th>Время</th><th>Операция</th><th>Размер</th><th>Время запроса</th><th>Попытки</th><th>Паузы SDK</th><th>HTTP</th><th>Импорт</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="event in data.s3Events" :key="event.id">
+              <td>{{ new Date(event.created).toLocaleString('ru-RU') }}</td>
+              <td>{{ targets[event.target] ?? event.target }} · {{ event.operation }}</td>
+              <td>{{ event.bytes === null ? '—' : bytes(event.bytes) }}</td>
+              <td>{{ duration(event.durationMs) }}</td>
+              <td>{{ event.attempts ?? '—' }}</td>
+              <td>{{ duration(event.retryDelayMs) }}</td>
+              <td>{{ event.status ?? '—' }} {{ event.error }}</td>
+              <td>
+                <RouterLink v-if="event.jobId" :to="{ path: '/imports', query: { id: event.jobId } }">
+                  {{ event.jobId.slice(0, 8) }}{{ event.page ? ` · стр. ${event.page}` : '' }}
+                </RouterLink>
+                <span v-else>—</span>
+              </td>
+            </tr>
+          </tbody>
+        </KitTable>
+        <p v-else>
+          За последние 7 дней таких запросов не зарегистрировано.
         </p>
       </KitPanel>
       <KitPanel title="Доступность AI" subtitle="По фактическим запросам за последние 7 дней. Время последней попытки помогает оценить актуальность статуса.">

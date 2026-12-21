@@ -7,7 +7,10 @@ import { JWT_SECRET } from '../../../config'
 import { closeDatabases, db } from '../../../db'
 import { dumpLogs, importDiagnostics, users } from '../../../db/schema'
 import { app } from '../../../index'
+import { hasActiveImport } from '../../../services/dump-priority'
 import { currentImport, observeImport, pruneImportDiagnostics, uploadImportAsset } from '../../../services/import-diagnostics'
+import { storageContext } from '../../../services/s3-diagnostics'
+import { S3Service } from '../../../services/s3.service'
 import { storageService } from '../../../services/storage.service'
 
 function request(
@@ -74,7 +77,54 @@ try {
     storage: 'local',
     updated: Date.now(),
   })
-  SystemReportSchema.parse(await admin('reports/system'))
+  assert.equal(await hasActiveImport(), true)
+  const stale = ImportReportSchema.parse(await admin('reports/imports?kind=manga'))
+  assert.equal(stale.data[0]?.overlapsDump, false)
+  await db.insert(dumpLogs).values({ prefix: 'active', createdAt: new Date(Date.now() - 60_000).toISOString(), heartbeat: Date.now() })
+  let puts = 0
+  const endpoint = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      if (request.method === 'PUT')
+        return new Response(null, { status: ++puts === 1 ? 503 : 200 })
+
+      return new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 })
+    },
+  })
+
+  try {
+    const s3 = new S3Service({
+      bucket: 'local',
+      region: 'us-east-1',
+      endpoint: endpoint.url.href,
+      accessKey: 'test',
+      secretKey: 'test',
+    })
+    await storageContext.run({ jobId: 'test-job', page: 17 }, () => s3.uploadFile('private-name', new Uint8Array(31)))
+    await assert.rejects(s3.getFile('another-private-name'))
+
+    for (let i = 0; i < 100 && (await db.query.s3Events.findMany()).length < 2; i++)
+      await Bun.sleep(10)
+
+    const report = SystemReportSchema.parse(await admin('reports/system'))
+    assert.equal(report.s3Events.length, 2)
+    const put = report.s3Events.find(event => event.operation === 'PutObject')
+    assert.equal(put?.attempts, 2)
+    assert.equal(put?.bytes, 31)
+    assert.equal(put?.status, 200)
+    assert.equal(put?.page, 17)
+    assert.equal(put?.jobId, 'test-job')
+    assert.ok(typeof put?.retryDelayMs === 'number')
+    const get = report.s3Events.find(event => event.operation === 'GetObject')
+    assert.equal(get?.status, 403)
+    assert.equal(get?.jobId, null)
+    assert.equal(JSON.stringify(report).includes('private-name'), false)
+  }
+  finally {
+    endpoint.stop(true)
+  }
+
   const active = ImportReportSchema.parse(await admin('reports/imports?kind=manga&status=active'))
   assert.equal(active.total, 1)
   assert.equal(active.data[0]?.saved, 32)
@@ -177,6 +227,10 @@ try {
     { field: 'price', before: '5', after: '10' },
     { field: 'dailyTokenLimit', before: null, after: '75' },
   ])
+}
+catch (error) {
+  process.exitCode = 1
+  throw error
 }
 finally {
   await closeDatabases()

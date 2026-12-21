@@ -50,8 +50,9 @@ function search() {
   <ReportShell
     class="import-page"
     title="Журнал импорта"
-    subtitle="За последние 30 дней. Выберите загрузку, чтобы увидеть время каждого этапа."
-    :loading="loading"
+    subtitle="За последние 30 дней. Раскройте загрузку, чтобы сравнить время этапов."
+    :loading="loading && !data"
+    :refreshing="loading && !!data"
     :error="error"
     @refresh="load"
   >

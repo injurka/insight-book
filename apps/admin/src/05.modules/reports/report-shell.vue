@@ -2,7 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { KitBtn, KitError, KitPageHeader, KitSkeleton } from '@injurka/insight-book-ui-kit'
 
-interface Props { title: string, subtitle: string, loading: boolean, error: string }
+interface Props { title: string, subtitle: string, loading: boolean, error: string, refreshing?: boolean }
 defineProps<Props>()
 defineEmits<{ refresh: [] }>()
 </script>
@@ -15,7 +15,7 @@ defineEmits<{ refresh: [] }>()
         <KitBtn
           variant="outline"
           size="sm"
-          :loading="loading"
+          :loading="loading || refreshing"
           @click="$emit('refresh')"
         >
           <Icon v-if="!loading" icon="mdi:refresh" />Обновить

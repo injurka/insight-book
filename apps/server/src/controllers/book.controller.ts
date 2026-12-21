@@ -15,6 +15,7 @@ import { CORS_HEADERS } from '../config'
 import { ERROR_CODES } from '../constants/error-codes'
 import { bookRepository } from '../repositories/book.repository'
 import { bookAnalysisService } from '../services/book-analysis.service'
+import { suggestBookMetadata } from '../services/book-metadata'
 import { getBookAssetFolder, verifyBookAssetSignature } from '../services/book-parsers/book-asset.utils'
 import { bookUploadService } from '../services/book-upload.service'
 import { bookService } from '../services/book.service'
@@ -28,6 +29,7 @@ import { isSafePublicImageFilename, PUBLIC_MEDIA_SECURITY_HEADERS } from '../uti
 import { createRateLimiter, getClientIp } from '../utils/rate-limit'
 
 const bookUploadLimiter = createRateLimiter(60, 60_000)
+const metadataLimiter = createRateLimiter(10, 60_000)
 const ttsLimiter = createRateLimiter(60, 60_000)
 
 export const bookController = new Elysia({ prefix: '/api/books' })
@@ -66,6 +68,11 @@ export const bookController = new Elysia({ prefix: '/api/books' })
       (userId as number) || null,
     )
   })
+  .post('/:id/suggest-metadata', ({ params: { id }, userId, request }) => {
+    metadataLimiter(`book-metadata:${userId}`)
+
+    return suggestBookMetadata(Number(id), userId!, extractLlmConfig(request))
+  }, { requireAuth: true, params: t.Object({ id: t.Numeric({ minimum: 1 }) }) })
   .get('/:id/info', async ({ params: { id }, userId, query }) => {
     const targetLang = (query.targetLang as string) || 'ru'
     const info = await bookService.getBookInfo(Number(id), userId, targetLang)

@@ -5,6 +5,7 @@ export interface ModelMessagePart {
 }
 
 export interface ModelMessage {
+  jpegImages?: string[]
   role: 'system' | 'user' | 'assistant' | 'tool'
   content: string | ModelMessagePart[]
 }

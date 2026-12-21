@@ -29,7 +29,12 @@ export async function importReport({ kind, page = 1, status, id }: ImportFilters
       overlapsDump: sql<number>`exists (
         select 1 from ${dumpLogs}
         where unixepoch(${dumpLogs.createdAt}) <= ${imports.updated} / 1000
-          and coalesce(unixepoch(${dumpLogs.completedAt}), unixepoch()) >= coalesce(${imports.started}, ${imports.updated}) / 1000
+          and coalesce(
+            unixepoch(${dumpLogs.completedAt}) * 1000 + 999,
+            case when ${dumpLogs.status} = 'in-progress' then
+              case when ${dumpLogs.heartbeat} >= ${Date.now() - 45_000} then ${Date.now()} else ${dumpLogs.heartbeat} end
+            end
+          ) >= coalesce(${imports.started}, ${imports.updated})
       )`.mapWith(Boolean),
     }).from(imports).where(where).orderBy(desc(imports.updated), desc(imports.id)).limit(25).offset((page - 1) * 25),
     db.select({ value: count() }).from(imports).where(where),

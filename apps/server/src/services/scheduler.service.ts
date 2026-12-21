@@ -6,6 +6,7 @@ import { logger } from '../utils/logger'
 import { executeDump } from './dump.service'
 import { pruneImportDiagnostics } from './import-diagnostics'
 import { sendDailyMotivations } from './push.service'
+import { S3_RETENTION_MS } from './s3-diagnostics'
 import { userEventService } from './user-event.service'
 
 const SQLITE_UTC_DATETIME_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
@@ -163,6 +164,9 @@ export function initScheduler() {
     schedule('Резервная копия', '0 3 * * *', checkAndRunDump)
   }
 
+  schedule('Очистка событий S3', '40 4 * * *', async () => {
+    await db.delete(schema.s3Events).where(lte(schema.s3Events.created, Date.now() - S3_RETENTION_MS))
+  })
   schedule('Очистка журнала импорта', '45 4 * * *', pruneImportDiagnostics)
   schedule('Сброс лимитов', '*/15 * * * *', checkAndResetLimits)
   schedule('Уведомления', '*/15 * * * *', () => sendDailyMotivations())

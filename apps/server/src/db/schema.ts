@@ -22,7 +22,23 @@ export const dumpLogs = sqliteTable('dump_logs', {
   error: text('error'),
   createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),
   completedAt: text('completedAt'),
+  heartbeat: integer('heartbeat'),
 })
+
+export const s3Events = sqliteTable('s3_events', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  created: integer('created').notNull(),
+  target: text('target').notNull(),
+  operation: text('operation').notNull(),
+  jobId: text('jobId'),
+  page: integer('page'),
+  bytes: integer('bytes'),
+  durationMs: integer('durationMs').notNull(),
+  status: integer('status'),
+  attempts: integer('attempts'),
+  retryDelayMs: integer('retryDelayMs'),
+  error: text('error'),
+}, table => [index('s3_events_created').on(table.created)])
 
 export const users = sqliteTable('users', {
   id: integer('id').primaryKey({ autoIncrement: true }),

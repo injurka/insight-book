@@ -28,11 +28,15 @@ vi.mock('~/01.shared/composables/use-toast', () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn() }),
 }))
 
+const suggestMetadata = vi.fn()
+vi.mock('~/00.plugins/di', () => ({ useRepos: () => ({ book: { suggestMetadata } }) }))
+
 const updateBookInfoMock = vi.fn()
 const fetchBooksMock = vi.fn()
 
 vi.mock('../../store/library.store', () => ({
   useLibraryStore: () => ({
+    books: [],
     updateBookInfo: updateBookInfoMock,
     fetchBooks: fetchBooksMock,
   }),
@@ -167,5 +171,23 @@ describe('edit-book-modal publish request', () => {
     expect(payload).toBeTruthy()
     expect(payload![0][0]).not.toHaveProperty('bookData.currentPage')
     expect(payload![0][0]).toMatchObject({ bookData: { id: 42, publicStatus: 'pending' } })
+  })
+})
+
+it('previews AI suggestions and only persists the draft on explicit save', async () => {
+  suggestMetadata.mockResolvedValueOnce({ title: 'New title', author: 'Creator', textDirection: 'v_rtl' })
+  const book = makeBook({ type: 'manga' })
+  const wrapper = mountModal(book)
+  const button = (key: string) => wrapper.findAll('button').find(btn => btn.text().includes(key))!
+
+  await button('library.fillMetadata').trigger('click')
+  await flushPromises()
+  expect(suggestMetadata).toHaveBeenCalledWith(42)
+  await button('library.applyMetadata').trigger('click')
+  expect(wrapper.emitted('save')).toBeUndefined()
+  expect(book.title).toBe('Test book')
+  await saveButton(wrapper)!.trigger('click')
+  expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
+    bookData: { title: 'New title', author: 'Creator', textDirection: 'v_rtl' },
   })
 })

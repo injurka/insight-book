@@ -6,6 +6,7 @@ import { db } from '../db'
 import { importDiagnostics } from '../db/schema'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
+import { storageContext } from './s3-diagnostics'
 import { storageService } from './storage.service'
 
 export const IMPORT_RETENTION_MS = 30 * 86400_000
@@ -141,7 +142,7 @@ class ImportTrace {
     }, 10_000)
 
     try {
-      const result = await operation()
+      const result = await storageContext.run({ jobId, page }, operation)
       const elapsed = performance.now() - start
       this.writeMs += elapsed
       this.metrics.writes = (this.metrics.writes ?? 0) + 1
@@ -176,7 +177,7 @@ class ImportTrace {
     this.since = performance.now()
 
     try {
-      const result = await context.run(this, action)
+      const result = await storageContext.run({ jobId: this.job.id }, () => context.run(this, action))
       await this.enter(finish)
 
       return result

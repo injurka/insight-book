@@ -17,12 +17,12 @@ interface Billing {
 
 interface OpenAiChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
-  content: string
+  content: ModelMessage['content']
 }
 
 interface GeminiContent {
   role: 'user' | 'model'
-  parts: Array<{ text: string }>
+  parts: Array<{ text: string } | { inlineData: { mimeType: string, data: string } }>
 }
 
 export interface TokenUsage {
@@ -55,9 +55,11 @@ async function callLlmApi(
     await assertSafeOutboundUrl(config.url, { label: 'Custom LLM URL' })
   }
 
-  const input = JSON.stringify(messages)
+  // Never store image bytes in the usage log. Budget each resized image separately.
+  const input = JSON.stringify(messages, (key, value) => key === 'jpegImages' ? undefined : value)
+  const imageBudget = messages.reduce((sum, message) => sum + (message.jpegImages?.length ?? 0) * 2048, 0)
   // Budget UTF-8 bytes plus message framing, then reconcile provider counts.
-  const inputBudget = Buffer.byteLength(input) + messages.length * 12 + 8
+  const inputBudget = imageBudget + Buffer.byteLength(input) + messages.length * 12 + 8
   await using reservation = billing ? await reserveTokens(billing.userId, inputBudget, MAX_OUTPUT_TOKENS) : undefined
 
   try {
@@ -576,7 +578,9 @@ function toOpenAiMessages(messages: ModelMessage[]): OpenAiChatMessage[] {
 
     return {
       role,
-      content: contentToText(message.content),
+      content: message.jpegImages?.length
+        ? [{ type: 'text', text: contentToText(message.content) }, ...message.jpegImages.map(data => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${data}` } }))]
+        : contentToText(message.content),
     }
   })
 }
@@ -588,6 +592,7 @@ function toOllamaMessages(messages: ModelMessage[]) {
     return {
       role,
       content: contentToText(message.content),
+      images: message.jpegImages,
     }
   })
 }
@@ -613,7 +618,7 @@ function toGeminiMessages(messages: ModelMessage[]): {
 
     contents.push({
       role: message.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text }],
+      parts: [{ text }, ...(message.jpegImages ?? []).map(data => ({ inlineData: { mimeType: 'image/jpeg', data } }))],
     })
   }
 

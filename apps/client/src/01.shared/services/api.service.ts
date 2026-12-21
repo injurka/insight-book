@@ -167,6 +167,13 @@ export const api = {
 
     startReading: async (id: number) => request<{ success: boolean }>(`/api/books/${id}/start`, { method: 'POST' }),
 
+    suggestMetadata: (id: number) => request<unknown>(`/api/books/${id}/suggest-metadata`, {
+      method: 'POST',
+      retry: 0,
+      timeout: 90000,
+      withLlm: true,
+    }),
+
     updateInfo: async (id: number, data: Partial<Book>) =>
       request<{ success: boolean }>(`/api/books/${id}`, {
         method: 'PATCH',

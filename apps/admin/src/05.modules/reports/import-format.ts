@@ -1,4 +1,5 @@
 import type { ImportDiagnostic, ImportKind, ImportStage } from '@injurka/insight-book-contracts'
+import { bytes } from '~/01.shared/lib/report-format'
 
 export const kinds: Record<ImportKind, string> = {
   book: 'Книга',
@@ -56,15 +57,55 @@ export function timings(row: ImportDiagnostic) {
   const values: [string, number | null][] = [
     ['Приём частей', between(row.started, row.uploaded)],
     ['Запись на диск', row.kind === 'book' ? between(row.started, row.queuedAt) : null],
-    ['Ожидание обработчика', between(row.queuedAt, row.workerStarted)],
+    ['В очереди', between(row.queuedAt, row.workerStarted)],
     [row.kind === 'manga' ? 'Разбор архива' : 'Обработка', row.parseMs],
     ['Обложка', row.coverMs],
     [row.kind === 'plugin' ? 'Сохранение файлов' : 'Сохранение страниц', row.pagesMs],
-    ['Проверка страницы · макс.', row.decodeMaxMs],
-    ['Запись в хранилище · среднее', row.writeMeanMs],
-    [row.slowPage ? `Самая долгая запись · стр. ${row.slowPage}` : 'Самая долгая запись', row.writeMaxMs],
     ['Сохранение в БД', row.dbMs],
   ]
 
-  return values.filter(([, ms]) => ms !== null)
+  const stages = values.filter((pair): pair is [string, number] => pair[1] !== null && pair[1] >= 0)
+  const longest = Math.max(1, ...stages.map(([, ms]) => ms))
+
+  return stages.map(([label, ms]) => ({ label, ms, width: 100 * ms / longest }))
+}
+
+const units: Partial<Record<ImportKind, string>> = { dictionary: 'строк', plugin: 'файлов' }
+
+function percentage(current: number, total: number) {
+  return Math.max(0, Math.min(100, Math.floor(current * 100 / total)))
+}
+
+export function importProgress({
+  stage,
+  received,
+  size,
+  kind,
+  saved,
+  total,
+}: ImportDiagnostic) {
+  if (stage === 'upload' && received !== null && size)
+    return { label: `${bytes(received)} / ${bytes(size)}`, percent: percentage(received, size) }
+
+  if (total === null)
+    return { label: '—', percent: null }
+
+  const unit = units[kind] ?? 'стр.'
+  const count = saved === null ? total : `${saved} / ${total}`
+
+  return {
+    label: `${count} ${unit}`,
+    percent: stage === 'pages' && saved !== null && total > 0 ? percentage(saved, total) : null,
+  }
+}
+
+export function stageVariant(stage: ImportStage) {
+  switch (stage) {
+    case 'done': return 'success'
+    case 'failed':
+    case 'expired': return 'danger'
+    case 'interrupted':
+    case 'cleanup': return 'warning'
+    default: return 'info'
+  }
 }

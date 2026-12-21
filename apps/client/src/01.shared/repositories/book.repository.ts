@@ -1,8 +1,8 @@
-import type { BookSentenceCoverage } from '@injurka/insight-book-contracts'
+import type { BookMetadataSuggestion, BookSentenceCoverage } from '@injurka/insight-book-contracts'
 import type { ApiRequestOptions } from '~/01.shared/services/api.service'
 import type { MangaCacheRequirements } from '~/01.shared/services/offline-eviction'
 import type { Book, BookStats, PageDictEntry, PagePayload, TocItem, UploadProgress } from '~/01.shared/types/models'
-import { BookSentenceCoverageSchema } from '@injurka/insight-book-contracts'
+import { BookMetadataSuggestionSchema, BookSentenceCoverageSchema } from '@injurka/insight-book-contracts'
 import { z } from 'zod'
 import { applyAcl } from '~/01.shared/lib/acl'
 import { getAuthContext } from '~/01.shared/lib/auth-context'
@@ -29,6 +29,7 @@ export interface IBookRepository {
   getInfo: (id: number, options?: ApiRequestOptions) => Promise<Book | null>
   getSentenceCoverage: (id: number, signal?: AbortSignal) => Promise<BookSentenceCoverage>
   startReading: (id: number) => Promise<{ success: boolean }>
+  suggestMetadata: (id: number) => Promise<BookMetadataSuggestion>
   updateInfo: (id: number, data: Partial<Book>) => Promise<{ success: boolean }>
   analyzeBook: (id: number) => Promise<{ success: boolean, stats: Book['stats'] }>
   analyzeVocabulary: (id: number) => Promise<{ success: boolean, lexicalStats: Pick<BookStats, 'posDistribution' | 'topWords' | 'lexicalDiversity' | 'totalWords' | 'totalSentences'> }>
@@ -227,6 +228,10 @@ export class DefaultBookRepository implements IBookRepository {
 
   async startReading(id: number) {
     return api.books.startReading(id)
+  }
+
+  async suggestMetadata(id: number) {
+    return applyAcl(BookMetadataSuggestionSchema, await api.books.suggestMetadata(id), 'book.suggestMetadata')
   }
 
   async updateInfo(id: number, data: Partial<Book>) {

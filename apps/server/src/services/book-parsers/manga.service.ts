@@ -18,13 +18,13 @@ import { logger } from '../../utils/logger'
 import { currentImport, uploadImportAsset } from '../import-diagnostics'
 import { storageService } from '../storage.service'
 import { parseBookContent, unreadableBook } from './book-parser.utils'
+import { uploadPages } from './page-uploads'
 
 export interface ArchiveEntry {
   name: string
   getData: () => Buffer
 }
 
-const PAGE_UPLOAD_CONCURRENCY = 8
 const MAX_ARCHIVE_ENTRIES = 2000
 const MAX_ARCHIVE_ENTRY_BYTES = 30 * 1024 * 1024 // 30 MB
 const MAX_ARCHIVE_TOTAL_BYTES = 500 * 1024 * 1024 // 500 MB
@@ -191,8 +191,7 @@ export async function processCbz(
       throw new Error('Inactive manga import')
 
     const checkpoint = job?.pages ?? []
-    const resumed = checkpoint.length
-    let saved = resumed
+    const saved = checkpoint.length
     report?.(saved, imageEntries.length)
     const coverMetadata = await readImageMetadata(coverBuffer)
     const coverExt = `.${coverMetadata.format}`
@@ -209,19 +208,12 @@ export async function processCbz(
 
     // Perform image decoding and storage I/O outside the SQLite write transaction
     // so large manga archives never hold a database write lock while uploading.
-    const uploadedPages: { pageNum: number, imageUrl: string, imageWidth: number, imageHeight: number }[] = []
-
-    for (let start = 0; start < imageEntries.length; start += PAGE_UPLOAD_CONCURRENCY) {
-      const batch = imageEntries.slice(start, start + PAGE_UPLOAD_CONCURRENCY)
-      // Wait for every write before cleanup, even if a sibling fails.
-      const results = await Promise.allSettled(batch.map(async (entry, offset) => {
-        const pageNum = start + offset + 1
-
-        if (checkpoint[start + offset])
-          return checkpoint[start + offset]!
-
+    const pages = await uploadPages(
+      imageEntries.length,
+      checkpoint,
+      async (pageNum) => {
         const decodeStart = performance.now()
-        const buffer = pageNum === 1 ? coverBuffer : entry.getData()
+        const buffer = pageNum === 1 ? coverBuffer : imageEntries[pageNum - 1].getData()
         const dimensions = pageNum === 1 ? coverMetadata : await readImageMetadata(buffer)
         const ext = `.${dimensions.format}`
         const key = `${storageFolder}/page_${pageNum}${ext}`
@@ -233,8 +225,6 @@ export async function processCbz(
           pageNum,
         )
 
-        report?.(++saved, imageEntries.length)
-
         return {
           imageBytes: buffer.byteLength,
           pageNum,
@@ -242,30 +232,31 @@ export async function processCbz(
           imageWidth: dimensions.width,
           imageHeight: dimensions.height,
         }
-      }))
+      },
+      count => report?.(count, imageEntries.length),
+      async (completed) => {
+        if (job) {
+          const [updated] = await db.update(schema.mangaImports)
+            .set({ pages: completed, updated: Date.now() })
+            .where(and(eq(schema.mangaImports.id, job.id), eq(schema.mangaImports.state, 'running'), eq(schema.mangaImports.attempts, job.attempts)))
+            .returning({ id: schema.mangaImports.id })
 
-      // allSettled preserves input order across chapter boundaries.
-      for (const result of results) {
-        if (result.status === 'rejected')
-          throw result.reason
+          if (!updated)
+            throw new Error('Import superseded')
+        }
 
-        const { imageBytes, ...page } = result.value
-        chapter = chapters.get(page.pageNum) ?? chapter
+        await trace?.progress(completed.length, imageEntries.length)
+      },
+    )
 
-        if (chapter)
-          chapter.imageBytes = (chapter.imageBytes ?? 0) + imageBytes
+    const uploadedPages = pages.map(({ imageBytes, ...page }) => {
+      chapter = chapters.get(page.pageNum) ?? chapter
 
-        uploadedPages.push(page)
+      if (chapter)
+        chapter.imageBytes = (chapter.imageBytes ?? 0) + imageBytes
 
-        if (page.pageNum > checkpoint.length)
-          checkpoint.push(result.value)
-      }
-
-      if (job && start + batch.length > resumed)
-        await db.update(schema.mangaImports).set({ pages: checkpoint, updated: Date.now() }).where(eq(schema.mangaImports.id, job.id))
-
-      await trace?.progress(saved, imageEntries.length)
-    }
+      return page
+    })
 
     await trace?.enter('database')
     const bookId = await db.transaction(async (tx) => {

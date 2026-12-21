@@ -14,6 +14,7 @@ export const LLM_ACTION_LABELS: Record<string, string> = {
   analyze_batch: 'Пакетный анализ (оффлайн-синхронизация)',
   analyze_book: 'Анализ книги (жанры, теги)',
   analyze_manga: 'Анализ манги (жанры, теги)',
+  book_metadata: 'Автозаполнение данных книги',
   dict_examples: 'Генерация примеров (словарь)',
   dict_autofill: 'Автозаполнение карточки (словарь)',
   tts_generation: 'Озвучка (TTS)',

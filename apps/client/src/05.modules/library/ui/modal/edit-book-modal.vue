@@ -14,6 +14,7 @@ import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 import { useEditBookForm } from '../../composables/use-edit-book-form'
 import { useLibraryStore } from '../../store/library.store'
+import MetadataSuggestions from './metadata-suggestions.vue'
 import PublishRequestBlock from './publish-request-block.vue'
 
 type PublishStatus = NonNullable<Book['publicStatus']>
@@ -175,9 +176,16 @@ function onPublishCancel() {
         </div>
       </div>
 
+      <MetadataSuggestions
+        v-if="visible && !isReadOnly && editingBook.id"
+        :key="editingBook.id"
+        v-model="editingBook"
+        :books="store.books"
+      />
+
       <div class="metadata-grid">
         <div class="form-field">
-          <label>{{ t('settings.appLanguage') }}</label>
+          <label>{{ t('library.bookLanguage') }}</label>
           <KitSelect v-if="editingBook.language !== undefined" v-model="editingBook.language" :options="bookLanguageOptions" />
         </div>
         <div class="form-field">
@@ -185,9 +193,14 @@ function onPublishCancel() {
           <KitSelect v-if="editingBook.status !== undefined" v-model="editingBook.status" :options="statusOptions" />
         </div>
 
-        <div v-if="editingBook.type === 'manga'" class="form-field">
+        <div v-if="editingBook.type === 'manga'" class="form-field metadata-field--full">
           <label>{{ t('library.textDirection') }}</label>
-          <KitSelect v-if="editingBook.textDirection !== undefined" v-model="textDirectionModel" :options="textDirectionOptions" />
+          <KitSelect
+            v-if="editingBook.textDirection !== undefined"
+            v-model="textDirectionModel"
+            :options="textDirectionOptions"
+            wrap-labels
+          />
         </div>
 
         <div class="form-field metadata-field--full">

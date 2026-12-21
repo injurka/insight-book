@@ -359,6 +359,7 @@ function resolveDumpStorage(): IStorageService {
     return new LocalStorageService(DUMPS_PATH)
 
   const config: S3Config = {
+    target: 'dump',
     bucket: process.env.DUMP_S3_BUCKET || 'insight-book-dumps',
     region: process.env.DUMP_S3_REGION || 'default',
     endpoint: process.env.DUMP_S3_ENDPOINT,

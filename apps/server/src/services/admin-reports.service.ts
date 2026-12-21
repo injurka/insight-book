@@ -1,14 +1,15 @@
 import type { SystemReportSchema } from '@injurka/insight-book-contracts'
 import type { z } from 'zod'
-import { and, count, eq, getTableColumns, gte, lt, sql } from 'drizzle-orm'
+import { and, count, desc, eq, getTableColumns, gte, lt, sql } from 'drizzle-orm'
 import { APP_VERSION, UPLOAD_STORAGE } from '../config'
 import { USER_EVENTS_RETENTION_DAYS } from '../constants/product-events'
 import { db } from '../db'
-import { aiMetrics, books, llmCache, nlpCache, tokenUsage, ttsCache, userEvents, users } from '../db/schema'
+import { aiMetrics, books, llmCache, nlpCache, s3Events, tokenUsage, ttsCache, userEvents, users } from '../db/schema'
 import { getAiConfig } from '../utils/ai-config'
 import { computeAiReport, summarizeProviders } from './admin-ai-report'
 import { computeRetention } from './admin-retention'
 import { providerName } from './ai-metrics'
+import { S3_RETENTION_MS } from './s3-diagnostics'
 import { scheduledJobs } from './scheduler.service'
 import { storageService } from './storage.service'
 import { shiftDateStr } from './user-engagement'
@@ -96,15 +97,16 @@ function sentryLink() {
 }
 
 export async function systemReport(): Promise<z.infer<typeof SystemReportSchema>> {
-  const [size, storageBytes, samples, caches] = await Promise.all([
+  const [size, storageBytes, samples, caches, events] = await Promise.all([
     db.get<{ bytes: number }>(sql`select page_count*page_size as bytes from pragma_page_count(),pragma_page_size()`).catch(() => null),
-    storageSize(),
+    Promise.race([storageSize(), Bun.sleep(2000).then(() => null)]),
     db.select().from(aiMetrics).where(gte(aiMetrics.date, shiftDateStr(todayUtc(), -6))),
     Promise.all([llmCache, ttsCache, nlpCache].map(async (table, i) => {
       const [row] = await db.select({ value: count() }).from(table)
 
       return { name: ['Разборы AI', 'Озвучка', 'NLP'][i], count: row.value }
     })),
+    db.select().from(s3Events).where(gte(s3Events.created, Date.now() - S3_RETENTION_MS)).orderBy(desc(s3Events.created), desc(s3Events.id)).limit(25),
   ])
   const config = getAiConfig()
   const providers = summarizeProviders(samples.filter(row => row.provider !== 'custom'))
@@ -133,6 +135,7 @@ export async function systemReport(): Promise<z.infer<typeof SystemReportSchema>
     storage: UPLOAD_STORAGE,
     dbBytes: size?.bytes ?? null,
     storageBytes,
+    s3Events: events,
     sentry: sentryLink(),
     caches,
     providers,

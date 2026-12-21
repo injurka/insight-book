@@ -212,3 +212,19 @@ it('passes cancellation to the provider transport without retrying', async () =>
   expect(transport).toHaveBeenCalledTimes(1)
   expect(transport.mock.calls[0]?.[1]?.signal).toBe(controller.signal)
 })
+
+it('sends bounded JPEG samples as images alongside the metadata request', async () => {
+  transport.mockResolvedValueOnce(openAiResponse('{}'))
+  await callLlmApi(
+    'vision',
+    [{ role: 'user', content: 'Book', jpegImages: ['YWJj'] }],
+    0,
+    AbortSignal.timeout(1000),
+    openAi,
+  )
+  const body = JSON.parse(String(transport.mock.calls[0]?.[1]?.body))
+  expect(body.messages[0].content).toEqual([
+    { type: 'text', text: 'Book' },
+    { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,YWJj' } },
+  ])
+})

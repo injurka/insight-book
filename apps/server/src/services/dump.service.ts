@@ -10,6 +10,8 @@ import { catalogClient } from '../db/catalog'
 import * as schema from '../db/schema'
 import { logger } from '../utils/logger'
 import { catalogDumpDatabase, dumpManifestName, isDumpFile, mainDumpDatabase, readDumpManifest } from './dump-manifest'
+import { dumpPriority } from './dump-priority'
+import { storageContext } from './s3-diagnostics'
 import { dumpStorageService, storageService } from './storage.service'
 
 export interface DumpRuntimeOptions {
@@ -29,6 +31,7 @@ export async function snapshotAndUploadSqlite(
   label: string,
   targetDumpStorage: IStorageService,
   log: (msg: string) => void,
+  priority: ReturnType<typeof dumpPriority>,
 ): Promise<void> {
   const tmpPath = path.join(os.tmpdir(), `insight-book-dump-${crypto.randomUUID()}.sqlite`)
 
@@ -36,6 +39,7 @@ export async function snapshotAndUploadSqlite(
     log(`🗄️ Creating atomic SQLite snapshot for ${label} via VACUUM INTO...`)
     await dbClient.execute({ sql: 'VACUUM INTO ?', args: [tmpPath] })
     const file = Bun.file(tmpPath)
+    await priority()
     await targetDumpStorage.uploadStream(remoteKey, { body: file.stream(), size: file.size, contentType: 'application/x-sqlite3' })
     log(`✅ Uploaded ${label} snapshot (${(file.size / (1024 * 1024)).toFixed(2)} MB)`)
   }
@@ -50,16 +54,18 @@ async function copyPrefixToDump(
   sourceStorage: IStorageService,
   targetDumpStorage: IStorageService,
   log: (msg: string) => void,
+  priority: ReturnType<typeof dumpPriority>,
 ): Promise<string[]> {
+  await priority()
   const keys = await sourceStorage.listFilesInFolder(prefix, { strict: true })
   const files = keys.filter(key => !key.endsWith('/'))
   // Bound memory by active streams, independent of file size. Never publish a partial batch.
-  const concurrency = 3
   const maxBytes = 16 * 1024 * 1024
   const transfers = new Set<Promise<void>>()
   let activeBytes = 0
 
-  for (let i = 0; i < files.length; i += concurrency) {
+  for (let i = 0; i < files.length;) {
+    const concurrency = await priority()
     const results = await Promise.allSettled(files.slice(i, i + concurrency).map(async (key) => {
       if (!key.startsWith(prefix) || !isDumpFile(`uploads/${key}`))
         throw new Error(`Invalid dump path: ${key}`)
@@ -93,6 +99,8 @@ async function copyPrefixToDump(
 
     if (i % 300 === 0)
       log(`Copied ${Math.min(i + concurrency, files.length)}/${files.length} ${prefix} files`)
+
+    i += concurrency
   }
 
   return files.map(key => `uploads/${key}`)
@@ -120,7 +128,12 @@ async function pruneOldDumps(targetDumpStorage: IStorageService, log: (msg: stri
   }
 }
 
-async function snapshotDatabases(dumpPrefix: string, runtime: Required<Pick<DumpRuntimeOptions, 'mainClient' | 'catalogDbClient' | 'databaseUrl' | 'catalogDatabaseUrl' | 'targetDumpStorage'>>, log: (msg: string) => void): Promise<string[]> {
+async function snapshotDatabases(
+  dumpPrefix: string,
+  runtime: Required<Pick<DumpRuntimeOptions, 'mainClient' | 'catalogDbClient' | 'databaseUrl' | 'catalogDatabaseUrl' | 'targetDumpStorage'>>,
+  log: (msg: string) => void,
+  priority: ReturnType<typeof dumpPriority>,
+): Promise<string[]> {
   const files: string[] = []
 
   if (runtime.databaseUrl.startsWith('file:')) {
@@ -130,6 +143,7 @@ async function snapshotDatabases(dumpPrefix: string, runtime: Required<Pick<Dump
       'main DB',
       runtime.targetDumpStorage,
       log,
+      priority,
     )
     files.push(mainDumpDatabase)
   }
@@ -144,6 +158,7 @@ async function snapshotDatabases(dumpPrefix: string, runtime: Required<Pick<Dump
       'catalog DB',
       runtime.targetDumpStorage,
       log,
+      priority,
     )
     files.push(catalogDumpDatabase)
   }
@@ -151,7 +166,11 @@ async function snapshotDatabases(dumpPrefix: string, runtime: Required<Pick<Dump
   return files
 }
 
-export async function executeDump(logCallback?: (msg: string) => void, options: DumpRuntimeOptions = {}): Promise<string> {
+export function executeDump(logCallback?: (msg: string) => void, options: DumpRuntimeOptions = {}) {
+  return storageContext.run({ backup: true }, () => runDump(logCallback, options))
+}
+
+async function runDump(logCallback: ((msg: string) => void) | undefined, options: DumpRuntimeOptions): Promise<string> {
   const log = logCallback || ((msg: string) => logger.info(`[Dump Service] ${msg}`))
   const mainClient = options.mainClient ?? client
   const catalogDbClient = options.catalogDbClient ?? catalogClient
@@ -161,6 +180,8 @@ export async function executeDump(logCallback?: (msg: string) => void, options: 
   const sourceStorage = options.sourceStorage ?? storageService
   const targetDumpStorage = options.targetDumpStorage ?? dumpStorageService
 
+  const priority = dumpPriority(log, options.skipDumpLog ? async () => false : undefined)
+  await priority()
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
   const dumpPrefix = `dumps/${timestamp}-v1-${crypto.randomUUID()}`
 
@@ -169,17 +190,27 @@ export async function executeDump(logCallback?: (msg: string) => void, options: 
     : (await db.insert(schema.dumpLogs).values({
         prefix: dumpPrefix,
         status: 'in-progress',
+        heartbeat: Date.now(),
       }).returning())[0]
+
+  const heartbeat = logEntry && setInterval(() => {
+    db.update(schema.dumpLogs).set({ heartbeat: Date.now() }).where(eq(schema.dumpLogs.id, logEntry.id)).catch(() => logger.warn('[Dump Service] Could not update heartbeat'))
+  }, 15_000)
 
   try {
     log(`📦 Creating dump: ${dumpPrefix}`)
-    const files = await snapshotDatabases(dumpPrefix, {
-      mainClient,
-      catalogDbClient,
-      databaseUrl,
-      catalogDatabaseUrl,
-      targetDumpStorage,
-    }, log)
+    const files = await snapshotDatabases(
+      dumpPrefix,
+      {
+        mainClient,
+        catalogDbClient,
+        databaseUrl,
+        catalogDatabaseUrl,
+        targetDumpStorage,
+      },
+      log,
+      priority,
+    )
 
     // Book images extracted out of SQLite (uploads/books/*) are required to restore illustrated books intact.
     const mediaPrefixes = ['books/', 'plugins/', ...(includeExtraMedia ? ['covers/', 'avatars/'] : [])]
@@ -192,6 +223,7 @@ export async function executeDump(logCallback?: (msg: string) => void, options: 
         sourceStorage,
         targetDumpStorage,
         log,
+        priority,
       )
 
       for (const file of copiedFiles)
@@ -228,5 +260,9 @@ export async function executeDump(logCallback?: (msg: string) => void, options: 
     }
 
     throw error
+  }
+  finally {
+    if (heartbeat)
+      clearInterval(heartbeat)
   }
 }
