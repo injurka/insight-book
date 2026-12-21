@@ -4,7 +4,7 @@ import type { ChapterWord } from '../model/profile'
 import { Icon } from '@iconify/vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { KitBtn, KitCollapsible, KitSelect } from '~/02.kit'
+import { KitBtn } from '~/02.kit'
 import { knownShare, useText } from '../locales'
 import { useInsights } from '../model/runtime'
 import PracticeWord from './practice-word.vue'
@@ -20,11 +20,10 @@ const t = useText()
 const {
   api,
   load,
-  journal,
+  pageStats,
   settings,
   chapters,
   result,
-  mark,
   completeWord,
   takeCompleted,
   error,
@@ -37,14 +36,25 @@ const seconds = ref(0)
 const selected = ref(0)
 const practice = ref<ChapterWord[]>([])
 const index = ref(0)
-const expanded = ref(false)
-const explain = ref(false)
-const limit = ref(30)
+const pageOnly = ref(0)
 const preparing = ref(false)
 const states = ['known', 'saved', 'weak', 'unknown'] as const
 
 const current = computed(() => practice.value[index.value])
-const chapter = computed(() => chapters.value[selected.value])
+const chapter = computed(() => pageOnly.value ? pageStats(pageOnly.value) : chapters.value[selected.value])
+const options = computed(() => {
+  const parts = chapters.value.map(part => ({
+    value: part.first,
+    label: `${part.title || t('introChapter')} · ${t('page')} ${part.first === part.last ? part.first : `${part.first}–${part.last}`}`,
+  }))
+
+  if (parts.length === 1 && props.book.totalPages > 1) {
+    for (let page = 1; page <= props.book.totalPages; page++)
+      parts.push({ value: -page, label: `${t('page')} ${page}` })
+  }
+
+  return parts
+})
 
 watch(loading, (busy, _, cleanup) => {
   if (!busy)
@@ -63,7 +73,7 @@ watch(error, (failed) => {
     open.value = true
 })
 
-watch([() => props.book.id, () => route.query.prepare, api.scope], async (_, __, cleanup) => {
+watch([() => props.book.id, () => props.book.toc, () => route.query.prepare, api.scope], async (_, __, cleanup) => {
   let cancelled = false
   cleanup(() => {
     cancelled = true
@@ -86,13 +96,11 @@ watch([() => props.book.id, () => route.query.prepare, api.scope], async (_, __,
   }
 }, { immediate: true })
 
-const manualKey = (word: string) => `${props.book.language.split('-')[0].toLowerCase()}:${word}`
 function select(first: number) {
   const match = chapters.value.findIndex(ch => ch.first <= first && first <= ch.last)
   selected.value = Math.max(0, match)
   preparing.value = false
-  expanded.value = false
-  limit.value = 30
+  pageOnly.value = first < 0 ? -first : 0
 }
 function begin(count?: number, completed = new Set<string>()) {
   const size = count && count > 0 ? count : settings.value.limit
@@ -108,10 +116,6 @@ function rate(known: boolean) {
     known,
   )
   index.value++
-}
-function lookup(event: MouseEvent, word: string) {
-  if (event.currentTarget instanceof HTMLElement)
-    void api.lookup(word, event.currentTarget)
 }
 </script>
 
@@ -132,18 +136,20 @@ function lookup(event: MouseEvent, word: string) {
     <template v-if="!loading && open">
       <div class="ri-row controls">
         <template v-if="chapter && !preparing">
-          <KitSelect
-            v-if="chapters.length > 1"
+          <select
+            v-if="options.length > 1"
             class="chapter-picker"
-            size="sm"
-            :model-value="chapter.first"
-            :aria-label="t('profile')"
-            :options="chapters.map(part => ({ value: part.first, label: `${part.title || t('introChapter')} · ${part.first}–${part.last}` }))"
-            @update:model-value="select(Number($event))"
-          />
-          <b v-else>{{ chapter.title || t('introChapter') }} · {{ chapter.first }}–{{ chapter.last }}</b>
+            :value="pageOnly ? -pageOnly : chapter.first"
+            :aria-label="t('chooseChapter')"
+            @change="select(Number(($event.target as HTMLSelectElement).value))"
+          >
+            <option v-for="option in options" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+          <b v-else>{{ options[0]?.label }}</b>
         </template>
-        <span v-else-if="preparing">{{ chapter?.title || t('introChapter') }}</span>
+        <span v-else-if="preparing">{{ pageOnly ? `${t('page')} ${pageOnly}` : chapter?.title || t('introChapter') }}</span>
         <KitBtn
           v-if="!preparing"
           size="sm"
@@ -167,18 +173,6 @@ function lookup(event: MouseEvent, word: string) {
         {{ t('error') }}
       </p>
       <template v-else-if="chapter">
-        <div v-if="!preparing && chapters.length > 1 && settings.showDifficulty && chapters.some(part => part.difficulty !== 'insufficient')" class="chapter-map" :aria-label="t('name')">
-          <button
-            v-for="part in chapters"
-            :key="part.first"
-            type="button"
-            :class="settings.showDifficulty ? part.difficulty : undefined"
-            :aria-label="part.title || t('introChapter')"
-            :aria-pressed="part.first === chapter.first"
-            :title="settings.showDifficulty ? [part.title, t(part.difficulty)].join(' · ') : part.title"
-            @click="select(part.first)"
-          />
-        </div>
         <p v-if="!chapter.total">
           {{ t('empty') }} <KitBtn size="sm" variant="tonal" @click="api.openReader(book.id, chapter.first)">
             {{ t('read') }}
@@ -224,88 +218,36 @@ function lookup(event: MouseEvent, word: string) {
             </h3>
           </div>
           <div v-else-if="chapter.recommendations.length" class="ri-row">
-            <span>{{ t('suggestions') }}</span>
-            <span v-for="item in chapter.recommendations" :key="item.word" class="word">{{ item.word }} ×{{ item.count }}</span>
+            <h4>{{ t('suggestions') }}</h4>
+            <span v-for="item in chapter.recommendations" :key="item.word" class="word">{{ item.word }} <small>×{{ item.count }}</small></span>
           </div>
-          <template v-if="!preparing">
-            <KitCollapsible v-model="explain" :title="t('explain')">
-              <div class="statistics">
-                <dl>
-                  <div v-for="state in states" :key="state">
-                    <dt>{{ t(state) }}</dt><dd>{{ chapter.counts[state].toLocaleString() }}</dd>
-                  </div>
-                </dl>
-                <div class="ri-row">
-                  <span>{{ t('total') }} · {{ chapter.total.toLocaleString() }}</span>
-                  <span>{{ t('counted') }} · {{ chapter.pages }}/{{ chapter.last - chapter.first + 1 }}</span>
-                  <span v-if="settings.showTime">{{ Math.round(result?.wordsPerMinute ?? 0) }} {{ t('estimated') }}</span>
-                  <span v-if="settings.showPercent && chapter.difficulty !== 'insufficient'">{{ t('known') }} · {{ knownShare(chapter.counts.known, chapter.words.length) }}</span>
-                </div>
-
-                <p>{{ t('details') }}</p>
-
-                <div v-if="chapter.hardest.length" class="ri-row">
-                  {{ t('trouble') }}
-                  <KitBtn
-                    v-for="page in chapter.hardest"
-                    :key="page"
-                    size="sm"
-                    variant="subtle"
-                    @click="api.openReader(book.id, page)"
-                  >
-                    {{ page }} ↗
-                  </KitBtn>
-                </div>
+          <section v-if="!preparing" class="statistics">
+            <h4>{{ t('explain') }}</h4>
+            <dl>
+              <div v-for="state in states" :key="state">
+                <dt>{{ t(state) }}</dt><dd>{{ chapter.counts[state].toLocaleString() }}</dd>
               </div>
-            </KitCollapsible>
-            <KitBtn
-              variant="tonal"
-              size="sm"
-              :append-icon="expanded ? 'mdi:chevron-up' : 'mdi:chevron-down'"
-              :aria-expanded="expanded"
-              @click="expanded = !expanded; limit = 30"
-            >
-              {{ t('words') }} · {{ chapter.words.length.toLocaleString() }}
-            </KitBtn>
-            <div v-if="expanded">
-              <div v-for="item in chapter.words.slice(0, limit)" :key="item.word" class="ri-row word-row">
-                <b>{{ item.word }} ×{{ item.count }}</b>
-                <span>{{ item.translation }} · {{ t(item.status) }}</span>
-                <KitBtn
-                  v-if="!api.offline()"
-                  size="sm"
-                  variant="subtle"
-                  @click="lookup($event, item.word)"
-                >
-                  {{ t('lookup') }}
-                </KitBtn>
-                <KitBtn
-                  v-if="item.status !== 'known'"
-                  size="sm"
-                  variant="subtle"
-                  @click="mark(item.word, 'known')"
-                >
-                  {{ t('know') }}
-                </KitBtn>
-                <KitBtn
-                  v-if="journal.marks[manualKey(item.word)] && journal.marks[manualKey(item.word)].value === 'known'"
-                  size="sm"
-                  variant="subtle"
-                  @click="mark(item.word, 'auto')"
-                >
-                  {{ t('reset') }}
-                </KitBtn>
-              </div>
+            </dl>
+            <div class="ri-row">
+              <span>{{ t('total') }} · {{ chapter.total.toLocaleString() }}</span>
+              <span>{{ t('counted') }} · {{ chapter.pages }}/{{ chapter.last - chapter.first + 1 }}</span>
+              <span v-if="settings.showTime">{{ Math.round(result?.wordsPerMinute ?? 0) }} {{ t('estimated') }}</span>
+              <span v-if="settings.showPercent && chapter.difficulty !== 'insufficient'">{{ t('known') }} · {{ knownShare(chapter.counts.known, chapter.words.length) }}</span>
+            </div>
+
+            <div v-if="chapter.hardest.length" class="ri-row">
+              {{ t('trouble') }}
               <KitBtn
-                v-if="limit < chapter.words.length"
+                v-for="page in chapter.hardest"
+                :key="page"
                 size="sm"
                 variant="subtle"
-                @click="limit += 30"
+                @click="api.openReader(book.id, page)"
               >
-                {{ t('more') }}
+                {{ page }} ↗
               </KitBtn>
             </div>
-          </template>
+          </section>
         </template>
       </template>
     </template>
@@ -391,41 +333,28 @@ p {
   color: var(--fg-primary-color);
   border: 1px solid var(--border-secondary-color);
   border-radius: 10px;
-  padding: 8px 12px;
-  font: inherit;
-  cursor: pointer;
+  padding: 5px 9px;
   max-width: 100%;
-  min-width: 0;
+}
+small {
+  color: var(--fg-secondary-color);
+}
+h4 {
+  margin: 0;
+  width: 100%;
+  font-size: 0.9rem;
 }
 .chapter-picker {
   min-width: 0;
-  flex: 1 1 0;
-  text-overflow: ellipsis;
-}
-.word {
-  cursor: default;
-  padding: 5px 8px;
-}
-.chapter-map {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  overflow-x: auto;
-}
-.chapter-map button {
   flex: 1;
-  padding: 0;
-  min-width: 10px;
-  border: 0;
-  height: 18px;
-  background: currentColor;
-  opacity: 0.6;
-  border-radius: 4px;
-}
-.chapter-map button[aria-pressed='true'] {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-  opacity: 1;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--bg-primary-color);
+  color: var(--fg-primary-color);
+  border: 1px solid var(--border-secondary-color);
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
 .easy {
   color: var(--fg-success-color, #299764);
@@ -435,9 +364,6 @@ p {
 }
 .hard {
   color: var(--fg-error-color, #cf594e);
-}
-.insufficient {
-  color: var(--fg-secondary-color);
 }
 dl {
   display: grid;
@@ -467,18 +393,22 @@ dd {
 }
 .statistics {
   display: grid;
-  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-secondary-color);
+  gap: 12px;
+}
+.statistics > .ri-row {
+  column-gap: 20px;
 }
 @media (max-width: 640px) {
+  .insights {
+    padding: 14px;
+  }
   dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-.word-row {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border-secondary-color);
-}
 .practice {
   display: grid;
   gap: 12px;

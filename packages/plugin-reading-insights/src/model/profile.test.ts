@@ -38,6 +38,20 @@ describe('Reading Insights', () => {
     expect(ranges({ ...book, totalPages: 0 })).toEqual([])
   })
 
+  it('limits page practice and statistics to the selected page without a TOC', () => {
+    const result = describeBook(
+      { ...book, toc: [] },
+      profile,
+      journalSchema.parse({}),
+      undefined,
+      [{ first: 2, last: 2, title: '' }],
+    )
+    const [page] = result.chapters
+    expect(page.total).toBe(3)
+    expect(page.words.map(item => item.word)).toEqual(['sun'])
+    expect(page.recommendations).toHaveLength(0)
+  })
+
   it('counts unique words once per chapter while retaining page frequencies and OCR gaps', () => {
     const result = describeBook(book, profile, journalSchema.parse({}))
     expect(result).toMatchObject({ unique: 3, known: 1 })

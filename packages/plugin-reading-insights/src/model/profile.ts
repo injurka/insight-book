@@ -122,8 +122,7 @@ function priority(word: ChapterWord) {
   return weight[word.status] * word.count * penalty
 }
 
-function chapterIndex(book: LearningBook, profile: ReadingProfile) {
-  const chapters = ranges(book)
+function chapterIndex(book: LearningBook, profile: ReadingProfile, chapters = ranges(book)) {
   const byPage = new Map<number, number>()
   const covered = new Set(profile.covered)
   const results = chapters.map(({ first, last, title }, index) => {
@@ -210,8 +209,9 @@ export function describeBook(
   profile: ReadingProfile,
   journal: InsightJournal,
   added?: ReadonlyMap<string, string>,
+  sections = ranges(book),
 ) {
-  const index = chapterIndex(book, profile)
+  const index = chapterIndex(book, profile, sections)
   const wordsPerMinute = pace(journal, profile)
   let known = 0
   let unique = 0

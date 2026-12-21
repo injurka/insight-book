@@ -204,6 +204,20 @@ function createInsights(api: LearningApi) {
     result,
     chapters,
     chapterMap,
+    pageStats(page: number) {
+      if (!book.value || !profile.value)
+        return
+
+      return describeBook(
+        book.value,
+        profile.value,
+        journal.value,
+        added.value,
+        [
+          { first: page, last: page, title: '' },
+        ],
+      ).chapters[0]
+    },
     status,
     sync,
     loading,
