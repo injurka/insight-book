@@ -11,6 +11,7 @@ import { BOOKS_PATH, MAX_REQUEST_BODY_SIZE, UPLOADS_PATH } from '../../../config
 import { bookController, uploadsController } from '../../../controllers/book.controller'
 import { client, db } from '../../../db'
 import * as schema from '../../../db/schema'
+import { beginImport, importStatus, recoverImports } from '../../../services/manga-import.service'
 import { storageService } from '../../../services/storage.service'
 import { compressData } from '../../../utils/compression'
 import { handleElysiaError } from '../../../utils/errors'
@@ -21,7 +22,7 @@ import { png, uploadFixtures, widePng } from './book-upload-fixtures'
 async function seedDatabase() {
   const dialect = new SQLiteSyncDialect()
 
-  for (const table of [schema.users, schema.books, schema.bookPages, schema.mangaPages, schema.readingProgress, schema.nlpCache, schema.llmCache, schema.bookLlmCache]) {
+  for (const table of [schema.users, schema.mangaImports, schema.books, schema.bookPages, schema.mangaPages, schema.readingProgress, schema.nlpCache, schema.llmCache, schema.bookLlmCache]) {
     const config = getTableConfig(table)
     const columns = config.columns.map((column) => {
       const defaultValue = column.default === undefined ? '' : ` DEFAULT ${dialect.sqlToQuery(sql`${column.default}`.inlineParams()).sql}`
@@ -303,6 +304,72 @@ async function verifyCustomManga() {
   ])
 }
 
+async function verifyImportRecovery() {
+  const before = (await readdir(UPLOADS_PATH, { recursive: true })).sort()
+  const { jobId } = await beginImport(1, 'abandoned.cbz', 10)
+  await assert.rejects(importStatus(2, jobId))
+  await Bun.write(`${BOOKS_PATH}/${jobId}.cbz`, 'partial')
+  await db.update(schema.mangaImports).set({ updated: 0 }).where(eq(schema.mangaImports.id, jobId))
+  await recoverImports()
+  await assert.rejects(importStatus(1, jobId))
+
+  const { jobId: interrupted } = await beginImport(1, 'interrupted.cbz', 10)
+  const cover = `covers/${interrupted}.jpg`
+  await storageService.uploadFile(cover, png)
+  await storageService.uploadFile(`books/${interrupted}/page_1.png`, png)
+  await db.update(schema.mangaImports).set({ state: 'running', attempts: 3, cover }).where(eq(schema.mangaImports.id, interrupted))
+  const original = storageService.deleteFolder
+
+  try {
+    storageService.deleteFolder = async () => {
+      throw new Error('test cleanup outage')
+    }
+    await recoverImports()
+    const pending = await db.query.mangaImports.findFirst({ where: eq(schema.mangaImports.id, interrupted) })
+    assert.equal(pending?.state, 'cleanup')
+  }
+  finally {
+    storageService.deleteFolder = original
+  }
+
+  await recoverImports()
+  assert.deepEqual((await readdir(UPLOADS_PATH, { recursive: true })).sort(), before)
+  // Simulate an in-flight write that reached storage after the first sweep.
+  await storageService.uploadFile(`books/${interrupted}/page_2.png`, png)
+  await db.update(schema.mangaImports).set({ updated: 0 }).where(eq(schema.mangaImports.id, interrupted))
+  await recoverImports()
+  assert.deepEqual((await readdir(UPLOADS_PATH, { recursive: true })).sort(), before)
+}
+
+async function verifyChunks() {
+  const zip = new AdmZip()
+  zip.addFile('1.png', png)
+  const bytes = zip.toBuffer()
+  const response = await fetch(new URL('/api/books/upload/start', server.url), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: 'chunks.cbz', size: bytes.length }),
+  })
+  const { jobId } = await response.json() as { jobId: string }
+  assert(jobId)
+  const body = new FormData()
+  body.append('file', new File([Uint8Array.from(bytes)], 'part.bin'))
+  const send = (offset: number) => multipart(`upload/${jobId}/chunk?offset=${offset}`, body)
+  assert.equal((await send(1)).status, 400)
+  const count = await db.$count(schema.books)
+  assert.equal((await send(0)).status, 200)
+  assert.equal((await send(0)).status, 200)
+
+  for (let i = 0; i < 200; i++) {
+    if ('book' in await importStatus(1, jobId))
+      break
+
+    await Bun.sleep(20)
+  }
+
+  assert.equal(await db.$count(schema.books), count + 1)
+}
+
 try {
   await seedDatabase()
   const uploads = uploadFixtures.flatMap(fixture => fixture.names.map(name => ({ fixture, name })))
@@ -371,6 +438,8 @@ try {
   )
 
   assert((await readdir(BOOKS_PATH, { withFileTypes: true })).every(entry => entry.isDirectory()), 'temporary source files were left in the books directory')
+  await verifyChunks()
+  await verifyImportRecovery()
   await verifyCustomManga()
   await verifySentenceCoverage(server.url)
 

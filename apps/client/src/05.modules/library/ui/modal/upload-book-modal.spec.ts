@@ -212,6 +212,8 @@ describe('upload-book-modal.vue', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('library.savingPages')
     expect(wrapper.text()).toContain('21%')
+    expect(dialog.props('closable')).toBe(true)
+    expect(dialog.props('persistent')).toBe(false)
 
     // Finish upload
     resolveUpload({ id: 1 })

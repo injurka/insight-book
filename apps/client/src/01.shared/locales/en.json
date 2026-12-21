@@ -629,6 +629,7 @@
     "uploadElapsed": "Elapsed: {seconds}s",
     "uploadIdle": "No progress updates for {seconds}s. Check your connection.",
     "preparingPages": "File received. Preparing pages…",
+    "importBackground": "You can close this window. Import will continue on the server.",
     "savingPages": "Saving pages on the server",
     "finishingImport": "Adding to library…",
     "savedPages": "Pages saved: {saved} of {total}",

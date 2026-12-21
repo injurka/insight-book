@@ -44,6 +44,51 @@ async function loginSession(path: 'login' | 'register', data: AuthLoginDto | Aut
   return request(`/api/auth/session/${path}`, { method: 'POST', body: JSON.stringify(data), silentErrors: true })
 }
 
+async function retryTransfer<T>(send: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send()
+    }
+    catch (error) {
+      const status = (error as { status?: number })?.status
+
+      if (attempt >= 3 || (status && status < 500 && status !== 408))
+        throw error
+
+      await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt))
+    }
+  }
+}
+
+async function sendArchive(file: File, report?: (progress: UploadProgress) => void) {
+  const { jobId, chunkSize } = await request<{ jobId: string, chunkSize: number }>('/api/books/upload/start', {
+    method: 'POST',
+    body: { filename: file.name, size: file.size },
+  })
+
+  if (!Number.isSafeInteger(chunkSize) || chunkSize <= 0)
+    throw new Error('Invalid upload chunk size')
+
+  for (let offset = 0; offset < file.size; offset += chunkSize) {
+    const part = file.slice(offset, offset + chunkSize)
+    const body = new FormData()
+    body.append('file', part, 'part.bin')
+    await retryTransfer(() => request(`/api/books/upload/${encodeURIComponent(jobId)}/chunk`, {
+      method: 'POST',
+      query: { offset },
+      body,
+      timeout: BOOK_UPLOAD_TIMEOUT_MS,
+      onUploadProgress: ({ loaded, total }: UploadProgress) => {
+        const bytes = total ? Math.floor(part.size * loaded / total) : Math.min(part.size, loaded)
+        report?.({ loaded: offset + bytes, total: file.size })
+      },
+    }))
+    report?.({ loaded: offset + part.size, total: file.size })
+  }
+
+  return { jobId, saved: 0, total: 0 }
+}
+
 export const api = {
   auth: {
     login: async (data: AuthLoginDto) => loginSession('login', data),
@@ -155,19 +200,22 @@ export const api = {
       fd.append('file', file)
 
       type UploadResult = { success: boolean, book: Book } | { jobId: string, saved: number, total: number }
-      let result = await request<UploadResult>('/api/books/upload', {
-        query: { background: '1' },
-        method: 'POST',
-        body: fd,
-        onUploadProgress,
-        timeout: 15 * 60_000,
-      })
+      const archive = /\.(?:cbz|cbr|rar|zip)$/i.test(file.name) && !/\.fb2\.zip$/i.test(file.name)
+      let result: UploadResult = archive
+        ? await sendArchive(file, onUploadProgress)
+        : await request<UploadResult>('/api/books/upload', {
+            query: { background: '1' },
+            method: 'POST',
+            body: fd,
+            onUploadProgress,
+            timeout: 15 * 60_000,
+          })
 
       while (result && 'jobId' in result) {
         const { jobId, saved, total } = result
         onUploadProgress?.({ loaded: file.size, total: file.size, pages: { saved, total } })
         await new Promise(resolve => setTimeout(resolve, 1500))
-        result = await request<UploadResult>(`/api/books/upload/${encodeURIComponent(jobId)}`, { cache: 'no-store' })
+        result = await retryTransfer(() => request<UploadResult>(`/api/books/upload/${encodeURIComponent(jobId)}`, { cache: 'no-store' }))
       }
 
       return result

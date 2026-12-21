@@ -65,6 +65,7 @@ self.onmessage = async (event: MessageEvent) => {
           payload.filename,
           payload.userId,
           (saved, total) => self.postMessage({ id, progress: { saved, total } }),
+          payload.importId,
         )
         break
       case 'tokenizeHtmlPage':

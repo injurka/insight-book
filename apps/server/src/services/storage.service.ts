@@ -47,8 +47,8 @@ export interface IStorageService {
   uploadStream: (key: string, stream: StorageStream) => Promise<void>
   sizeBytes: (prefix?: string) => Promise<number>
   uploadFile: (key: string, buffer: Uint8Array | Buffer | ArrayBuffer, contentType?: string) => Promise<string>
-  deleteFile: (key: string) => Promise<void>
-  deleteFolder: (prefix: string) => Promise<void>
+  deleteFile: (key: string, strict?: boolean) => Promise<void>
+  deleteFolder: (prefix: string, strict?: boolean) => Promise<void>
   getFile: (key: string) => Promise<{ buffer: Uint8Array, contentType: string } | null>
   listDumpFolders: (prefix: string) => Promise<string[]>
   listFilesInFolder: (prefix: string, options?: { strict?: boolean }) => Promise<string[]>
@@ -148,22 +148,28 @@ export class LocalStorageService implements IStorageService {
     return key
   }
 
-  async deleteFile(key: string): Promise<void> {
+  async deleteFile(key: string, strict = false): Promise<void> {
     const fullPath = resolveSafeStoragePath(this.rootPath, key)
 
     try {
-      await fs.rm(fullPath)
+      await fs.rm(fullPath, { force: true })
     }
-    catch {}
+    catch (error) {
+      if (strict)
+        throw error
+    }
   }
 
-  async deleteFolder(prefix: string): Promise<void> {
+  async deleteFolder(prefix: string, strict = false): Promise<void> {
     const fullPath = resolveSafeStoragePath(this.rootPath, prefix)
 
     try {
       await fs.rm(fullPath, { recursive: true, force: true })
     }
-    catch {}
+    catch (error) {
+      if (strict)
+        throw error
+    }
   }
 
   async getFile(key: string): Promise<{ buffer: Uint8Array, contentType: string } | null> {
@@ -317,12 +323,12 @@ class S3StorageAdapter implements IStorageService {
     return key
   }
 
-  async deleteFile(key: string): Promise<void> {
-    await this.s3.deleteFile(key)
+  async deleteFile(key: string, strict = false): Promise<void> {
+    await this.s3.deleteFile(key, strict)
   }
 
-  async deleteFolder(prefix: string): Promise<void> {
-    await this.s3.deleteFolder(prefix)
+  async deleteFolder(prefix: string, strict = false): Promise<void> {
+    await this.s3.deleteFolder(prefix, strict)
   }
 
   async getFile(key: string): Promise<{ buffer: Uint8Array, contentType: string } | null> {

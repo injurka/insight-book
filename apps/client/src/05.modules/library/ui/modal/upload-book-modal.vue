@@ -176,6 +176,7 @@ async function uploadArchive(file: File) {
   }
   finally {
     archiveName.value = ''
+    pages.value = undefined
     isUploading.value = false
   }
 }
@@ -267,8 +268,8 @@ async function submitCustomManga() {
     :title="t('library.addBookTitle')"
     :minimizable="false"
     :max-width="600"
-    :persistent="isUploading"
-    :closable="!isUploading"
+    :persistent="isUploading && !pages"
+    :closable="!isUploading || !!pages"
     icon="mdi:book-plus-outline"
   >
     <div v-if="isUploading" class="uploading-state">
@@ -295,6 +296,9 @@ async function submitCustomManga() {
           <KitProgress :value="percent" :label="t('library.sendingArchive')" />
           <p><strong>{{ percent }}%</strong> · {{ (sent / 1_048_576).toFixed(1) }} / {{ (total / 1_048_576).toFixed(1) }} {{ t('library.uploadUnit') }}</p>
         </template>
+        <p v-if="pages">
+          {{ t('library.importBackground') }}
+        </p>
         <p>{{ t('library.uploadElapsed', { seconds: elapsed }) }}</p>
         <p v-if="percent < 100 && idle >= 15" role="status">
           {{ t('library.uploadIdle', { seconds: idle }) }}

@@ -4,7 +4,7 @@ import { unlink } from 'node:fs/promises'
 import path from 'node:path'
 import AdmZip from 'adm-zip'
 import * as cheerio from 'cheerio'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { createExtractorFromData } from 'node-unrar-js'
 import sharp from 'sharp'
 import { normalizeLanguageCode } from '~/utils/helpers'
@@ -29,7 +29,7 @@ const MAX_ARCHIVE_ENTRY_BYTES = 30 * 1024 * 1024 // 30 MB
 const MAX_ARCHIVE_TOTAL_BYTES = 500 * 1024 * 1024 // 500 MB
 
 export async function extractArchiveEntries(filePath: string, filename: string): Promise<ArchiveEntry[]> {
-  const bytes = await Bun.file(filePath).bytes()
+  const bytes = await Bun.file(filePath).slice(0, 4).bytes()
   const isRarMagic = bytes.length >= 4
     && bytes[0] === 0x52
     && bytes[1] === 0x61
@@ -38,7 +38,7 @@ export async function extractArchiveEntries(filePath: string, filename: string):
   const isRarExt = /\.(?:cbr|rar)$/i.test(filename) || /\.(?:cbr|rar)$/i.test(filePath)
 
   if (isRarMagic || isRarExt) {
-    const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+    const arrayBuffer = await Bun.file(filePath).arrayBuffer()
     const extractor = await createExtractorFromData({ data: arrayBuffer })
     const extracted = extractor.extract()
     const entries: ArchiveEntry[] = []
@@ -119,6 +119,7 @@ export async function processCbz(
   filename: string,
   userId: number,
   report?: (saved: number, total: number) => void,
+  importId?: string,
 ): Promise<number> {
   const mangaDir = filePath.replace(/\.(cbz|cbr|zip|rar)$/i, '')
   const storageFolder = `books/${path.basename(mangaDir)}`
@@ -180,11 +181,22 @@ export async function processCbz(
     let chapter: TocItem | undefined
     const coverEntry = imageEntries[0]
     const coverBuffer = coverEntry.getData()
-    let saved = 0
+    const job = importId ? await db.query.mangaImports.findFirst({ where: eq(schema.mangaImports.id, importId) }) : undefined
+
+    if (importId && (!job || job.state !== 'running' || job.userId !== userId))
+      throw new Error('Inactive manga import')
+
+    const checkpoint = job?.pages ?? []
+    const resumed = checkpoint.length
+    let saved = resumed
     report?.(saved, imageEntries.length)
     const coverMetadata = await readImageMetadata(coverBuffer)
     const coverExt = `.${coverMetadata.format}`
-    coverKey = `covers/${crypto.randomUUID()}${coverExt}`
+    coverKey = job?.cover ?? `covers/${crypto.randomUUID()}${coverExt}`
+
+    if (job)
+      await db.update(schema.mangaImports).set({ total: imageEntries.length, cover: coverKey }).where(eq(schema.mangaImports.id, job.id))
+
     await storageService.uploadFile(coverKey, coverBuffer, imageMime(coverExt))
     const coverUrl = `/api/uploads/${coverKey}`
 
@@ -199,6 +211,10 @@ export async function processCbz(
       // Wait for every write before cleanup, even if a sibling fails.
       const results = await Promise.allSettled(batch.map(async (entry, offset) => {
         const pageNum = start + offset + 1
+
+        if (checkpoint[start + offset])
+          return checkpoint[start + offset]!
+
         const buffer = pageNum === 1 ? coverBuffer : entry.getData()
         const dimensions = pageNum === 1 ? coverMetadata : await readImageMetadata(buffer)
         const ext = `.${dimensions.format}`
@@ -228,7 +244,13 @@ export async function processCbz(
           chapter.imageBytes = (chapter.imageBytes ?? 0) + imageBytes
 
         uploadedPages.push(page)
+
+        if (page.pageNum > checkpoint.length)
+          checkpoint.push(result.value)
       }
+
+      if (job && start + batch.length > resumed)
+        await db.update(schema.mangaImports).set({ pages: checkpoint, updated: Date.now() }).where(eq(schema.mangaImports.id, job.id))
     }
 
     const bookId = await db.transaction(async (tx) => {
@@ -264,17 +286,27 @@ export async function processCbz(
         currentPage: 1,
       }).onConflictDoNothing()
 
+      if (job) {
+        const [committed] = await tx.update(schema.mangaImports).set({ state: 'committed', bookId: bId, updated: Date.now(), pages: [] }).where(and(eq(schema.mangaImports.id, job.id), eq(schema.mangaImports.state, 'running'), eq(schema.mangaImports.attempts, job.attempts))).returning({ id: schema.mangaImports.id })
+
+        if (!committed)
+          throw new Error('Import superseded')
+      }
+
       return bId
     })
 
     return bookId
   }
   catch (error) {
-    await cleanupMangaAssets(storageFolder, coverKey)
+    if (!importId)
+      await cleanupMangaAssets(storageFolder, coverKey)
+
     throw error
   }
   finally {
-    await unlink(filePath).catch(() => {})
+    if (!importId)
+      await unlink(filePath).catch(() => {})
   }
 }
 

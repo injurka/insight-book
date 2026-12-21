@@ -628,6 +628,7 @@
     "uploadElapsed": "已用时 {seconds} 秒",
     "uploadIdle": "已有 {seconds} 秒没有进度更新。请检查网络连接。",
     "preparingPages": "服务器已收到文件，正在准备页面…",
+    "importBackground": "可以关闭此窗口，服务器将继续导入。",
     "savingPages": "正在保存页面",
     "finishingImport": "正在添加到书库…",
     "savedPages": "已保存 {saved} / {total} 页",

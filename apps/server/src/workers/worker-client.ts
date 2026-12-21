@@ -119,6 +119,9 @@ function createWorker(): Worker {
     const task = taskCallbacks.get(id)
 
     if (task && event.data.progress) {
+      if (task.type === 'processCbz')
+        task.timer?.refresh()
+
       task.onProgress?.(event.data.progress.saved, event.data.progress.total)
 
       return

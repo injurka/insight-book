@@ -1,6 +1,6 @@
 {
   "name": "@injurka/insight-book",
-  "version": "4.4.20",
+  "version": "4.4.21",
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.5",

@@ -629,6 +629,7 @@
     "uploadElapsed": "Прошло {seconds} с",
     "uploadIdle": "Нет данных о продвижении уже {seconds} с. Проверьте соединение.",
     "preparingPages": "Сервер принял файл. Подготовка страниц…",
+    "importBackground": "Можно закрыть окно. Сервер продолжит импорт.",
     "savingPages": "Сохранение страниц на сервере",
     "finishingImport": "Добавление в библиотеку…",
     "savedPages": "Сохранено страниц: {saved} из {total}",

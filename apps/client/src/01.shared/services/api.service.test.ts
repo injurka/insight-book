@@ -228,6 +228,30 @@ describe('api service', () => {
     expect(await tauriBlob.text()).toBe('tauri-img')
   })
 
+  it('retries only the interrupted chunk and then polls for the saved book', async () => {
+    const { api } = await import('./api.service')
+    const report = vi.fn()
+    transportMocks.rawFetch.mockResolvedValueOnce(jsonResponse({ jobId: 'abc', chunkSize: 3 }))
+      .mockResolvedValueOnce(jsonResponse({ received: 3 }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse({ received: 5 }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, book: { id: 8 } }))
+
+    vi.useFakeTimers()
+
+    try {
+      const upload = api.books.upload(new File(['12345'], 'large.cbz'), report)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect((await upload).book.id).toBe(8)
+      const offsets = transportMocks.rawFetch.mock.calls.map(([url]) => new URL(url).searchParams.get('offset'))
+      expect(offsets).toEqual([null, '0', '3', '3', null])
+      expect(report).toHaveBeenCalledWith({ loaded: 3, total: 5 })
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('builds URLs, methods, query params, and FormData across all API domains', async () => {
     const { api } = await import('./api.service')
     transportMocks.rawFetch.mockImplementation(async () => jsonResponse({ success: true }))

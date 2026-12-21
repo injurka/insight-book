@@ -20,6 +20,7 @@ import { subscriptionRouter } from './controllers/subscription.controller'
 import { pluginRouter } from './controllers/user-plugin.controller'
 import { createServer, stopServer } from './server'
 import { configureAiMetrics, flushAiMetrics } from './services/ai-metrics'
+import { recoverImports } from './services/manga-import.service'
 import { initScheduler } from './services/scheduler.service'
 import { handleElysiaError } from './utils/errors'
 import { logger } from './utils/logger'
@@ -112,6 +113,12 @@ async function startServer() {
   if (isShuttingDown)
     return
 
+  const recover = () => {
+    if (!isShuttingDown)
+      void recoverImports().catch(err => logger.error({ err }, 'Manga import recovery failed'))
+  }
+  recover()
+  setInterval(recover, 60_000).unref()
   createServer(app)
   stopScheduler = initScheduler()
 }

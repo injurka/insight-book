@@ -69,7 +69,7 @@ class S3Service {
     }))
   }
 
-  async deleteFile(key: string) {
+  async deleteFile(key: string, strict = false) {
     try {
       await this.client.send(new DeleteObjectCommand({
         Bucket: this.bucket,
@@ -77,20 +77,26 @@ class S3Service {
       }))
     }
     catch (error) {
+      if (strict)
+        throw error
+
       logger.error(error, `S3 Delete Error for key ${key}:`)
     }
   }
 
-  async deleteFolder(prefix: string) {
+  async deleteFolder(prefix: string, strict = false) {
     try {
-      const keys = await this.listFilesInFolder(prefix)
+      const keys = await this.listFilesInFolder(prefix, { strict })
 
       for (let index = 0; index < keys.length; index += S3_DELETE_CONCURRENCY) {
         const batch = keys.slice(index, index + S3_DELETE_CONCURRENCY)
-        await Promise.all(batch.map(key => this.deleteFile(key)))
+        await Promise.all(batch.map(key => this.deleteFile(key, strict)))
       }
     }
     catch (error) {
+      if (strict)
+        throw error
+
       logger.error(error, `S3 DeleteFolder Error for prefix ${prefix}:`)
     }
   }

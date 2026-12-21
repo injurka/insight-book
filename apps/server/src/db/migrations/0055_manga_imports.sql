@@ -1,0 +1,14 @@
+CREATE TABLE manga_imports (
+  id TEXT PRIMARY KEY NOT NULL,
+  userId INTEGER NOT NULL,
+  filename TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  received INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT 'upload',
+  updated INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL DEFAULT 0,
+  cover TEXT,
+  pages TEXT NOT NULL DEFAULT '[]',
+  bookId INTEGER
+);

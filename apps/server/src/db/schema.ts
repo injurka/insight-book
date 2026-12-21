@@ -704,3 +704,18 @@ export const adminAudit = sqliteTable('admin_audit', {
   reason: text('reason'),
   createdAt: text('created_at').notNull().default(sql`(datetime('now'))`),
 }, t => [index('admin_audit_target_idx').on(t.entity, t.target, t.id)])
+
+export const mangaImports = sqliteTable('manga_imports', {
+  id: text('id').primaryKey(),
+  userId: integer('userId').notNull(),
+  filename: text('filename').notNull(),
+  size: integer('size').notNull(),
+  received: integer('received').notNull().default(0),
+  state: text('state').notNull().default('upload'),
+  updated: integer('updated').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  total: integer('total').notNull().default(0),
+  cover: text('cover'),
+  pages: text('pages', { mode: 'json' }).$type<{ pageNum: number, imageUrl: string, imageWidth: number, imageHeight: number, imageBytes: number }[]>().notNull().default(sql`'[]'`),
+  bookId: integer('bookId'),
+})

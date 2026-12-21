@@ -18,6 +18,7 @@ import { bookAnalysisService } from '../services/book-analysis.service'
 import { getBookAssetFolder, verifyBookAssetSignature } from '../services/book-parsers/book-asset.utils'
 import { bookUploadService } from '../services/book-upload.service'
 import { bookService } from '../services/book.service'
+import { appendImport, beginImport, importStatus } from '../services/manga-import.service'
 import { storageService } from '../services/storage.service'
 import { getCachedTts, transcribeAudio } from '../services/tts.service'
 import { optionalAuthPlugin } from '../utils/auth'
@@ -121,10 +122,25 @@ export const bookController = new Elysia({ prefix: '/api/books' })
     requireAuth: true,
     body: t.Object({ file: t.File() }),
   })
+  .post('/upload/start', ({ userId, body, request }) => {
+    bookUploadLimiter(`book-upload:${userId}:${getClientIp(request)}`)
+
+    return beginImport(userId!, body.filename, body.size)
+  }, { requireAuth: true, body: t.Object({ filename: t.String({ maxLength: 512 }), size: t.Integer() }) })
+  .post('/upload/:jobId/chunk', ({ userId, params, body, query }) =>
+    appendImport(
+      userId!,
+      params.jobId,
+      Number(query.offset),
+      body.file,
+    ), {
+    requireAuth: true,
+    body: t.Object({ file: t.File({ maxSize: 4194304 }) }),
+  })
   .get('/upload/:jobId', ({ userId, params, set }) => {
     set.headers['cache-control'] = 'no-store'
 
-    return bookUploadService.getImport(userId!, params.jobId)
+    return importStatus(userId!, params.jobId)
   }, { requireAuth: true })
   .post('/upload', async ({ userId, body, request, query }) => {
     bookUploadLimiter(`book-upload:${userId}:${getClientIp(request)}`)
