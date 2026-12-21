@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { useAuthStore } from '~/01.shared/store/auth.store'
 import { useNetworkStore } from '~/01.shared/store/network.store'
+import { KitProgress } from '~/02.kit'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
@@ -21,6 +22,7 @@ const networkStore = useNetworkStore()
 const { t } = useI18n()
 const authStore = useAuthStore()
 const archiveInputRef = useTemplateRef<HTMLInputElement>('archiveInputRef')
+
 // Android's picker can report books without a known extension as generic binary files.
 const archiveExtensions = '.epub,.fb2,.docx,.txt,.md,.markdown,.srt,.vtt,.ass,.ssa,.html,.htm,.pdf,.mobi,.azw,.azw3,.prc,.cbz,.cbr,.zip,.rar'
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/avif']
@@ -28,9 +30,11 @@ const dropTarget = ref<'book' | number>()
 const archiveAccept = /android/i.test(navigator.userAgent)
   ? undefined
   : archiveExtensions
-
 const activeTab = ref<'file' | 'images'>('file')
 const isUploading = ref(false)
+const archiveName = ref('')
+const sent = ref(0)
+const total = ref(0)
 const uploadProgressText = ref('')
 const uploadId = ref(uuidv4())
 const createdBookId = ref<number>()
@@ -44,6 +48,7 @@ const customManga = ref({
   ],
 })
 
+const percent = computed(() => total.value ? Math.min(100, Math.floor(sent.value * 100 / total.value)) : 0)
 const tabItems = computed(() => [
   { id: 'file', label: t('library.readyFile') },
   { id: 'images', label: t('library.buildFromImages') },
@@ -76,12 +81,10 @@ function onDragOver(event: DragEvent, target: 'book' | number) {
   event.dataTransfer.dropEffect = 'copy'
   dropTarget.value = target
 }
-
 function onDragLeave(event: DragEvent) {
   if (!(event.relatedTarget instanceof Node && (event.currentTarget as HTMLElement).contains(event.relatedTarget)))
     dropTarget.value = undefined
 }
-
 function onDrop(event: DragEvent, idx?: number) {
   dropTarget.value = undefined
   const files = Array.from(event.dataTransfer?.files ?? [])
@@ -108,7 +111,6 @@ function onDrop(event: DragEvent, idx?: number) {
 
   void uploadArchive(file)
 }
-
 function onArchiveSelected(e: Event) {
   const target = e.target as HTMLInputElement
   const file = target.files?.[0]
@@ -117,7 +119,6 @@ function onArchiveSelected(e: Event) {
   if (file)
     void uploadArchive(file)
 }
-
 async function uploadArchive(file: File) {
   if (networkStore.effectiveOffline) {
     toast.warn(t('network.needOnline'))
@@ -126,10 +127,15 @@ async function uploadArchive(file: File) {
   }
 
   isUploading.value = true
-  uploadProgressText.value = t('library.uploadingAndProcessing')
+  archiveName.value = file.name
+  sent.value = 0
+  total.value = file.size
 
   try {
-    const book = await store.uploadBook(file)
+    const book = await store.uploadBook(file, (progress) => {
+      sent.value = progress.loaded
+      total.value = progress.total || file.size
+    })
     void authStore.checkAuth().catch(error => console.warn('Could not refresh account after book upload', error))
     toast.success(t('library.uploadSuccess'))
     visible.value = false
@@ -141,6 +147,7 @@ async function uploadArchive(file: File) {
     toast.error(err instanceof Error ? err.message : t('library.uploadError'))
   }
   finally {
+    archiveName.value = ''
     isUploading.value = false
   }
 }
@@ -238,8 +245,20 @@ async function submitCustomManga() {
   >
     <div v-if="isUploading" class="uploading-state">
       <Icon icon="mdi:cloud-upload-outline" class="spin-icon pulse" />
-      <h3>{{ t('library.uploadingWait') }}</h3>
-      <p>{{ uploadProgressText }}</p>
+      <template v-if="archiveName">
+        <h3 role="status">
+          {{ t(percent === 100 ? 'library.processingArchive' : 'library.sendingArchive') }}
+        </h3>
+        <p class="archive-name">
+          {{ archiveName }}
+        </p>
+        <KitProgress :value="percent" :label="t('library.sendingArchive')" />
+        <p>{{ percent }}% · {{ (sent / 1_048_576).toFixed(1) }} / {{ (total / 1_048_576).toFixed(1) }} {{ t('library.uploadUnit') }}</p>
+      </template>
+      <template v-else>
+        <h3>{{ t('library.uploadingWait') }}</h3>
+        <p>{{ uploadProgressText }}</p>
+      </template>
     </div>
 
     <div v-else class="upload-modal-content">
@@ -533,6 +552,13 @@ async function submitCustomManga() {
   text-align: center;
   padding: 48px 16px;
 
+  .archive-name {
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+  .kit-progress {
+    margin: 12px 0;
+  }
   .spin-icon {
     font-size: 4rem;
     color: var(--fg-accent-color);

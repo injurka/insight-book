@@ -150,14 +150,15 @@ export const api = {
         body: JSON.stringify(data),
       }),
 
-    upload: async (file: File) => {
+    upload: async (file: File, onUploadProgress?: (progress: UploadProgress) => void) => {
       const fd = new FormData()
       fd.append('file', file)
 
       return request<{ success: boolean, book: Book }>('/api/books/upload', {
         method: 'POST',
         body: fd,
-        timeout: BOOK_UPLOAD_TIMEOUT_MS,
+        onUploadProgress,
+        timeout: 15 * 60_000,
       })
     },
 

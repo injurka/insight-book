@@ -142,7 +142,7 @@ describe('upload-book-modal.vue', () => {
     expect(pane.classes()).toContain('drag-active')
     await pane.get('h4').trigger('drop', { dataTransfer })
     await flushPromises()
-    expect(uploadBookMock.mock.calls).toEqual([[file]])
+    expect(uploadBookMock.mock.calls).toEqual([[file, expect.any(Function)]])
     expect(wrapper.emitted('update:visible')).toEqual([[false]])
   })
 
@@ -191,6 +191,14 @@ describe('upload-book-modal.vue', () => {
     expect(dialog.props('persistent')).toBe(true)
     expect(wrapper.find('.close-button').exists()).toBe(false)
 
+    const report = uploadBookMock.mock.calls[0]![1]
+    report({ loaded: 3, total: 10 })
+    await flushPromises()
+    expect(wrapper.text()).toContain('30%')
+    report({ loaded: 10, total: 10 })
+    await flushPromises()
+    expect(wrapper.text()).toContain('library.processingArchive')
+
     // Finish upload
     resolveUpload({ id: 1 })
     await flushPromises()
@@ -210,7 +218,7 @@ describe('upload-book-modal.vue', () => {
       await flushPromises()
     }
 
-    expect(uploadBookMock.mock.calls).toEqual([[file], [file]])
+    expect(uploadBookMock.mock.calls).toEqual([[file, expect.any(Function)], [file, expect.any(Function)]])
     expect(toastError).toHaveBeenCalledWith('Unreadable file')
     expect(toastSuccess).toHaveBeenCalledWith('library.uploadSuccess')
   })

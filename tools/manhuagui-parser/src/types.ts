@@ -26,5 +26,6 @@ export interface MangaConfig {
   url?: string
   series?: string
   groups?: string[]
+  legacy?: string[]
   volumes: VolumeConfig[]
 }

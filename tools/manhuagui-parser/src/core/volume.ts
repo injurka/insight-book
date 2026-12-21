@@ -1,6 +1,6 @@
 import type { ChapterInfo } from '../types'
 import type { BookmarkInfo } from './metadata'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { writeComicInfo } from './metadata'
 import { packToCbz } from './zipper'
@@ -27,6 +27,8 @@ export function createVolume(base: string, title: string) {
   const content = path.join(temp, 'content')
   mkdirSync(content)
   let pageCount = 0
+  const records: { url: string, folder: string }[] = []
+  let finished = false
   const bookmarks: BookmarkInfo[] = []
   const skipped: string[] = []
 
@@ -52,6 +54,10 @@ export function createVolume(base: string, title: string) {
             throw new Error(`Неверная страница ${number}`)
         }
         renameSync(work, path.join(content, folder))
+        records.push({ url: chapter.url, folder })
+        const manifest = path.join(temp, 'chapters.json')
+        writeFileSync(manifest, JSON.stringify(records))
+        renameSync(manifest, path.join(content, 'chapters.json'))
         bookmarks.push({ pageIndex: pageCount, title: chapter.title })
         pageCount += pages
       }
@@ -68,9 +74,12 @@ export function createVolume(base: string, title: string) {
       const output = nextOutput(base, title + (skipped.length ? '.partial' : ''), cbz)
       const ready = cbz ? packToCbz(content, temp, 'complete') : content
       renameSync(ready, output)
+      finished = true
       return output
     },
     dispose() {
+      if (!finished && bookmarks.length)
+        return
       rmSync(temp, { recursive: true, force: true })
     },
   }

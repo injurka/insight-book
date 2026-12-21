@@ -1,7 +1,7 @@
 import type { BookSentenceCoverage } from '@injurka/insight-book-contracts'
 import type { ApiRequestOptions } from '~/01.shared/services/api.service'
 import type { MangaCacheRequirements } from '~/01.shared/services/offline-eviction'
-import type { Book, BookStats, PageDictEntry, PagePayload, TocItem } from '~/01.shared/types/models'
+import type { Book, BookStats, PageDictEntry, PagePayload, TocItem, UploadProgress } from '~/01.shared/types/models'
 import { BookSentenceCoverageSchema } from '@injurka/insight-book-contracts'
 import { z } from 'zod'
 import { applyAcl } from '~/01.shared/lib/acl'
@@ -34,7 +34,7 @@ export interface IBookRepository {
   analyzeVocabulary: (id: number) => Promise<{ success: boolean, lexicalStats: Pick<BookStats, 'posDistribution' | 'topWords' | 'lexicalDiversity' | 'totalWords' | 'totalSentences'> }>
   updateCover: (id: number, file: File) => Promise<{ success: boolean, coverUrl: string }>
   updateStats: (id: number, data: Partial<BookStats>) => Promise<{ success: boolean, stats: BookStats }>
-  upload: (file: File) => Promise<{ success: boolean, book: Book }>
+  upload: (file: File, onUploadProgress?: (progress: UploadProgress) => void) => Promise<{ success: boolean, book: Book }>
   createCustomManga: (params: { title: string, author?: string | null, language: string, type: string, requestId?: string }) => Promise<{ success: boolean, book: Book }>
   appendMangaChapter: (bookId: number, fd: FormData) => Promise<{ success: boolean, book: Book }>
   delete: (id: number) => Promise<{ success: boolean }>
@@ -274,8 +274,8 @@ export class DefaultBookRepository implements IBookRepository {
     return api.books.updateStats(id, data)
   }
 
-  async upload(file: File) {
-    return api.books.upload(file)
+  async upload(file: File, onUploadProgress?: (progress: UploadProgress) => void) {
+    return api.books.upload(file, onUploadProgress)
   }
 
   async createCustomManga(params: { title: string, author?: string | null, language: string, type: string, requestId?: string }) {

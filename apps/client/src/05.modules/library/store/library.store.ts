@@ -1,6 +1,6 @@
 import type { SyncProgressNotificationOptions } from '../model'
 import type { BookSyncOptions } from '../services/book-sync.service'
-import type { Book, BookStats } from '~/01.shared/types/models'
+import type { Book, BookStats, UploadProgress } from '~/01.shared/types/models'
 import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
 import { v4 as uuidv4 } from 'uuid'
 import { useRepos } from '~/00.plugins/di'
@@ -441,8 +441,8 @@ export const useLibraryStore = defineStore('library', () => {
 
   // --- MUTATION: Upload Book ---
   const { mutateAsync: uploadBookMutation, isLoading: isUploadingBook } = useMutation({
-    mutation: async (file: File) => repos.book.upload(file),
-    async onSuccess(res, file) {
+    mutation: async ({ file, onUploadProgress }: { file: File, onUploadProgress?: (progress: UploadProgress) => void }) => repos.book.upload(file, onUploadProgress),
+    async onSuccess(res, { file }) {
       const book = 'book' in res ? res.book : (res as unknown as Book)
       const ext = file.name.split('.').pop()?.toLowerCase() || 'unknown'
 
@@ -465,8 +465,8 @@ export const useLibraryStore = defineStore('library', () => {
     },
   })
 
-  async function uploadBook(file: File) {
-    const res = await uploadBookMutation(file)
+  async function uploadBook(file: File, onUploadProgress?: (progress: UploadProgress) => void) {
+    const res = await uploadBookMutation({ file, onUploadProgress })
 
     return 'book' in res ? res.book : (res as unknown as Book)
   }

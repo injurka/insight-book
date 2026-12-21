@@ -7,9 +7,10 @@ import { cancel, intro, isCancel, log, multiselect, outro, select, spinner, text
 import pc from 'picocolors'
 import { launchBrowser } from './core/browser'
 import { downloadImageNode } from './core/downloader'
+import { safeName, scanLibrary } from './core/library'
 import { downloadChapter, getMangaInfo } from './core/parser'
 import { createVolume } from './core/volume'
-import { parseMangaConfig } from './utils/config'
+import { bookId, parseCatalog, parseMangaConfig, positions } from './utils/config'
 
 const DOWNLOADS_DIR = path.resolve(process.cwd(), 'downloads')
 
@@ -22,57 +23,53 @@ function getTimestamp(): string {
 async function main() {
   intro(pc.bgCyan(pc.black(' 📖 Manhuagui Parser ')))
 
-  const targetArg = process.argv[2]
-  let targetUrl: string | undefined
+  let target = process.argv[2] || (existsSync('manga-config.json') ? 'manga-config.json' : '')
   let autoConfig: MangaConfig | undefined
-
-  if (targetArg && targetArg.toLowerCase().endsWith('.json')) {
-    const fullPath = path.resolve(process.cwd(), targetArg)
-    if (!existsSync(fullPath)) {
-      cancel(`Файл конфига не найден: ${fullPath}`)
-      process.exit(1)
+  let catalogBook: MangaConfig | undefined
+  while (true) {
+    if (target.endsWith('.json')) {
+      const content = readFileSync(target, 'utf8')
+      if (JSON.parse(content)?.books) {
+        const books = parseCatalog(content)
+        const choice = await select({
+          message: 'Что открыть?',
+          options: [
+            ...books.map((book, i) => ({ value: i, label: book.series || book.url!, hint: book.url })),
+            { value: -1, label: 'Другая манга или JSON-файл' },
+          ],
+        })
+        if (isCancel(choice))
+          return
+        if (choice >= 0) {
+          catalogBook = books[choice]
+          target = catalogBook.url!
+          break
+        }
+        target = ''
+      }
+      else {
+        autoConfig = parseMangaConfig(content)
+        target = autoConfig.url || ''
+      }
     }
-    try {
-      const content = readFileSync(fullPath, 'utf-8')
-      autoConfig = parseMangaConfig(content)
-      targetUrl = autoConfig.url
-    }
-    catch (err) {
-      cancel(`❌ Ошибка чтения конфига: ${err instanceof Error ? err.message : String(err)}`)
-      process.exit(1)
-    }
+    if (target)
+      break
+    const input = await text({ message: 'URL манги или путь к JSON', validate: v => v?.trim() ? undefined : 'Введите адрес' })
+    if (isCancel(input))
+      return
+    target = input.trim()
   }
-  else {
-    targetUrl = targetArg
-  }
-
-  if (!targetUrl) {
-    const urlPrompt = await text({
-      message: autoConfig
-        ? 'URL не найден в JSON-конфиге. Введите URL манги вручную:'
-        : 'Введите URL манги (или путь к .json конфигу):',
-      placeholder: 'https://www.manhuagui.com/comic/19430/',
-      validate(value) {
-        if (!value!.trim())
-          return 'Обязательное поле'
-        if (!value!.includes('manhuagui.com'))
-          return 'Пожалуйста, введите корректный URL manhuagui.com'
-      },
-    })
-
-    if (isCancel(urlPrompt)) {
-      cancel('Операция отменена.')
-      process.exit(0)
-    }
-    targetUrl = urlPrompt as string
-  }
-
+  const targetUrl = target
+  const id = bookId(target)
+  const preset = catalogBook || autoConfig
   const s = spinner()
   s.start('Запуск браузера и обход защиты...')
 
-  const { browser, page } = await launchBrowser()
-
+  let browser: Awaited<ReturnType<typeof launchBrowser>>['browser'] | undefined
   try {
+    const session = await launchBrowser()
+    browser = session.browser
+    const { page } = session
     s.message(`Открываем: ${targetUrl}`)
     const mangaInfo = await getMangaInfo(page, targetUrl)
 
@@ -87,8 +84,8 @@ async function main() {
     let selectedGroups: typeof mangaInfo.groups = []
 
     // Автоматический выбор групп на основе конфига
-    if (autoConfig && autoConfig.groups && autoConfig.groups.length > 0) {
-      const filters = autoConfig.groups
+    if (preset?.groups?.length) {
+      const filters = preset.groups
       selectedGroups = mangaInfo.groups.filter(g =>
         filters.some(filter => g.name.toLowerCase().includes(filter.toLowerCase())),
       )
@@ -122,41 +119,61 @@ async function main() {
       selectedGroups = (selectedIndices as number[]).map(i => mangaInfo.groups[i])
     }
 
-    const chaptersToDownload = selectedGroups.flatMap(g => g.chapters).filter(c => c.pages > 0)
-
-    const batches: { title: string, chapters: typeof chaptersToDownload }[] = []
-    let finalSeriesName = mangaInfo.title
-    let mode: string
-
-    if (autoConfig) {
-      mode = 'split'
-      log.info('⚙️ Используется предзагруженный JSON-конфиг для разбивки на тома.')
-    }
-    else {
-      const modePrompt = await select({
-        message: 'Как скачивать выбранные главы?',
-        options: [
-          { value: 'single', label: 'Одной пачкой (обычный режим)' },
-          { value: 'split', label: 'Разбить на тома/арки по строгому JSON-конфигу' },
-        ],
-      })
-      if (isCancel(modePrompt)) {
-        cancel('Отменено.')
-        return
+    const all = selectedGroups.flatMap(g => g.chapters).filter(c => c.pages > 0)
+    const chaptersToDownload = [...new Map(all.map(c => [c.url, c])).values()]
+    if (!chaptersToDownload.length)
+      throw new Error('В выбранных группах нет доступных глав')
+    const local = scanLibrary(DOWNLOADS_DIR, id, chaptersToDownload, catalogBook?.legacy || [], msg => log.warn(msg))
+    const pending = chaptersToDownload.filter(c => !local.get(c.url)?.ready)
+    const missing = chaptersToDownload.filter(c => !local.has(c.url))
+    const ranges = (list: typeof all) => {
+      const parts: string[] = []
+      let start = 0
+      for (let i = 0; i <= chaptersToDownload.length; i++) {
+        if (list.includes(chaptersToDownload[i])) {
+          start ||= i + 1
+        }
+        else if (start) {
+          parts.push(start === i ? String(i) : `${start}–${i}`)
+          start = 0
+        }
       }
-      mode = modePrompt as string
+      return parts.join(', ') || 'нет'
     }
+    log.info(`На сайте в выбранных группах — ${chaptersToDownload.length}\nВ готовых файлах — ${ranges(chaptersToDownload.filter(c => local.get(c.url)?.ready))}\nПосле обрыва — ${ranges(pending.filter(c => local.has(c.url)))}\nНе хватает — ${ranges(missing)}`)
 
-    if (mode === 'split') {
-      let config = autoConfig
+    const batches: { title: string, chapters: typeof all }[] = []
+    let finalSeriesName = preset?.series || mangaInfo.title
+    const mode = autoConfig
+      ? 'split'
+      : await select({
+          message: 'Что собрать? Сохранённые главы будут использованы повторно.',
+          options: [
+            ...(pending.length ? [{ value: 'resume', label: `Продолжить — ${pending.length} глав, из сети ${missing.length}` }] : [{ value: 'exit', label: 'Всё скачано · выйти' }]),
+            ...(pending.length !== missing.length && missing.length ? [{ value: 'missing', label: 'Только отсутствующие отдельным файлом' }] : []),
+            ...(catalogBook?.volumes.length ? [{ value: 'volumes', label: 'Выбрать тома из каталога' }] : []),
+            { value: 'single', label: 'Все главы или свои диапазоны' },
+            { value: 'split', label: 'Разбить по другому JSON' },
+            ...(pending.length ? [{ value: 'exit', label: 'Выйти' }] : []),
+          ],
+        })
+    if (isCancel(mode) || mode === 'exit')
+      return
+
+    if (mode === 'resume' || mode === 'missing') {
+      const chapters = mode === 'resume' ? pending : missing
+      batches.push({ title: `Главы ${ranges(chapters).slice(0, 60)}`, chapters })
+    }
+    else if (mode === 'split' || mode === 'volumes') {
+      let config = mode === 'volumes' ? catalogBook : autoConfig
       if (!config) {
         const configPath = await text({
           message: 'Укажите путь к JSON-файлу конфига (например, config.json):',
           placeholder: './config.json',
           validate(val) {
-            if (!val!.trim())
+            if (!val?.trim())
               return 'Путь не может быть пустым'
-            if (!existsSync(path.resolve(process.cwd(), val!.trim()))) {
+            if (!existsSync(path.resolve(process.cwd(), val.trim()))) {
               return 'Файл не найден'
             }
           },
@@ -190,7 +207,21 @@ async function main() {
 
       log.info(`✅ Успешно распарсено томов: ${config.volumes.length}`)
 
-      for (const vol of config.volumes) {
+      let volumes = config.volumes
+      if (mode === 'volumes') {
+        const selected = await multiselect({
+          message: 'Выберите тома для сборки',
+          options: volumes.map((vol, value) => {
+            const chapters = chaptersToDownload.slice(vol.start - 1, vol.end)
+            return { value, label: vol.title, hint: `локально ${chapters.filter(c => local.has(c.url)).length}/${chapters.length}` }
+          }),
+          required: true,
+        })
+        if (isCancel(selected))
+          return
+        volumes = volumes.filter((_, i) => selected.includes(i))
+      }
+      for (const vol of volumes) {
         const startIdx = vol.start - 1
         const endIdx = vol.end
         const volChapters = chaptersToDownload.slice(Math.max(0, startIdx), Math.min(chaptersToDownload.length, endIdx))
@@ -213,37 +244,21 @@ async function main() {
     }
     else {
       const rangePrompt = await text({
-        message: `Выбрано ${chaptersToDownload.length} глав. Введите диапазон (например: 1-10, 5) или оставьте пустым для скачивания всех:`,
+        message: `Выбрано ${chaptersToDownload.length} глав. Введите диапазон (например: 1-3, 5, 8-10) или оставьте пустым для скачивания всех:`,
         placeholder: `1-${chaptersToDownload.length}`,
         validate(value) {
-          if (!value!.trim())
-            return
-          const match = value!.match(/^(\d+)(?:\s*-\s*(\d+))?$/)
-          if (!match)
-            return 'Введите в формате "Начало-Конец" (например: 1-5) или просто одно число'
-
-          const start = parseInt(match[1], 10)
-          const end = match[2] ? parseInt(match[2], 10) : start
-
-          if (start < 1 || start > chaptersToDownload.length || end < 1 || end > chaptersToDownload.length || start > end) {
-            return `Допустимый диапазон: от 1 до ${chaptersToDownload.length}`
+          try {
+            positions(value || '', chaptersToDownload.length)
+          }
+          catch (error) {
+            return String(error)
           }
         },
       })
-
-      if (isCancel(rangePrompt)) {
-        cancel('Отменено.')
+      if (isCancel(rangePrompt))
         return
-      }
-
-      let finalChapters = chaptersToDownload
-      if ((rangePrompt as string).trim()) {
-        const match = (rangePrompt as string).match(/^(\d+)(?:\s*-\s*(\d+))?$/)!
-        const start = parseInt(match[1], 10) - 1
-        const end = match[2] ? parseInt(match[2], 10) : start + 1
-        finalChapters = chaptersToDownload.slice(start, end)
-      }
-
+      const chosen = positions(rangePrompt, chaptersToDownload.length)
+      const finalChapters = chaptersToDownload.filter((_, i) => chosen.has(i + 1))
       batches.push({
         title: getTimestamp(),
         chapters: finalChapters,
@@ -264,14 +279,13 @@ async function main() {
     }
 
     const isCbz = format === 'cbz'
-    const safeTitle = finalSeriesName.replace(/[^\w\p{Script=Cyrillic} -]/gu, '_')
-    const baseMangaDir = path.join(DOWNLOADS_DIR, safeTitle)
+    const baseMangaDir = path.join(DOWNLOADS_DIR, id)
 
     log.info(`🚀 Всего будет скачано частей/томов: ${batches.length}`)
 
     const skipped: string[] = []
     for (const [batchIdx, batch] of batches.entries()) {
-      const batchTitleSafe = batch.title.replace(/[^\w\p{Script=Cyrillic} -]/gu, '_')
+      const batchTitleSafe = safeName(`${finalSeriesName} - ${batch.title}`)
       const volume = createVolume(baseMangaDir, batchTitleSafe)
       try {
         log.info(`\n📦 [${batchIdx + 1}/${batches.length}] Подготовка: ${batch.title} (${batch.chapters.length} глав)`)
@@ -289,15 +303,16 @@ async function main() {
 
         for (const [idx, chapter] of batch.chapters.entries()) {
           const folderPrefix = String(idx + 1).padStart(Math.max(3, String(batch.chapters.length).length), '0')
-          const safeChapterTitle = chapter.title.replace(/[^\w\p{Script=Cyrillic} -]/gu, '_')
+          const safeChapterTitle = safeName(chapter.title)
+          const cached = local.get(chapter.url)
           const chapterDirName = `${folderPrefix}_${safeChapterTitle}`
           s.start(`[${idx + 1}/${batch.chapters.length}] Скачивается: ${chapter.title} (0/${chapter.pages} стр.)`)
 
           try {
-            await volume.chapter(chapter, chapterDirName, dir => downloadChapter(page, chapter, dir, (p, total) => {
+            await volume.chapter(chapter, chapterDirName, cached?.copy ?? (dir => downloadChapter(page, chapter, dir, (p, total) => {
               s.message(`[${idx + 1}/${batch.chapters.length}] Скачивается: ${chapter.title} (${p}/${total} стр.)`)
-            }))
-            s.stop(`✅ [${idx + 1}/${batch.chapters.length}] Глава "${chapter.title}" скачана.`)
+            })))
+            s.stop(`✅ [${idx + 1}/${batch.chapters.length}] Глава "${chapter.title}" ${cached ? 'взята с диска' : 'скачана'}.`)
           }
           catch (err) {
             s.stop(`❌ Ошибка в главе "${chapter.title}": ${err instanceof Error ? err.message : String(err)}`)
@@ -305,7 +320,7 @@ async function main() {
           }
         }
 
-        const comicInfoTitle = mode === 'split' ? `${finalSeriesName} - ${batch.title}` : finalSeriesName
+        const comicInfoTitle = mode !== 'single' ? `${finalSeriesName} - ${batch.title}` : finalSeriesName
         const output = volume.finish(comicInfoTitle, isCbz)
         log.info(`Сохранено в ${output}`)
       }
@@ -329,8 +344,11 @@ async function main() {
     cancel(error instanceof Error ? error.message : String(error))
   }
   finally {
-    await browser.close()
+    await browser?.close()
   }
 }
 
-main()
+main().catch((error) => {
+  cancel(String(error))
+  process.exitCode = 1
+})

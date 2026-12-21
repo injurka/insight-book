@@ -6,7 +6,13 @@ import { downloadImageNode } from './downloader'
 import { isNewPageImage } from './volume'
 
 export async function getMangaInfo(page: Page, mangaUrl: string): Promise<MangaInfo> {
-  await page.goto(mangaUrl, { waitUntil: 'domcontentloaded', timeout: 60000 })
+  const url = new URL(mangaUrl)
+  if (/^\/comic\/\d+$/.test(url.pathname))
+    url.pathname += '/'
+
+  const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 60000 })
+  if (response && !response.ok())
+    throw new Error(`Не удалось открыть страницу манги (HTTP ${response.status()})`)
 
   const adultBtn = await page.$('#checkAdult').catch(() => null)
   if (adultBtn) {

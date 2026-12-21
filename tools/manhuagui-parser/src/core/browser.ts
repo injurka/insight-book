@@ -1,8 +1,16 @@
 import type { Browser, Page } from 'puppeteer'
+import { existsSync } from 'node:fs'
+import process from 'node:process'
 import puppeteer from 'puppeteer'
 
 export async function launchBrowser(): Promise<{ browser: Browser, page: Page }> {
+  const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH
+    || (existsSync(await puppeteer.executablePath())
+      ? undefined
+      : Bun.which('google-chrome-stable') ?? Bun.which('google-chrome') ?? Bun.which('chromium') ?? undefined)
+
   const browser = await puppeteer.launch({
+    executablePath,
     headless: true, // Поставьте false для визуальной отладки
     args: [
       '--no-sandbox',
