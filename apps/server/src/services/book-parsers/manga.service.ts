@@ -18,6 +18,7 @@ import { logger } from '../../utils/logger'
 import { currentImport, uploadImportAsset } from '../import-diagnostics'
 import { storageService } from '../storage.service'
 import { parseBookContent, unreadableBook } from './book-parser.utils'
+import { hasChineseChapters } from './manga-language'
 import { uploadPages } from './page-uploads'
 
 export interface ArchiveEntry {
@@ -154,7 +155,7 @@ export async function processCbz(
 
         xmlTitle = $('Title').first().text().trim()
         author = $('Writer').first().text().trim() || null
-        language = normalizeLanguageCode($('LanguageISO').first().text().trim()) || 'ja'
+        const declaredLanguage = normalizeLanguageCode($('LanguageISO').first().text().trim())
 
         $('Page').each((_, el) => {
           const bookmark = $(el).attr('Bookmark')
@@ -173,6 +174,7 @@ export async function processCbz(
           }
         })
 
+        language = declaredLanguage || (hasChineseChapters(tocList.map(item => item.title)) ? 'zh' : 'ja')
         toc.push(...tocList)
       }
       catch (e) {

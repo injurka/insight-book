@@ -116,6 +116,8 @@ const placeholder = { color: 'color-mix(in srgb, var(--fg-secondary-color) 12%, 
 </template>
 
 <style lang="scss" scoped>
+@use './book-cover' as *;
+
 .book-info-skeleton :deep(.kit-skeleton--wave::after) {
   display: none;
 }
@@ -132,7 +134,7 @@ const placeholder = { color: 'color-mix(in srgb, var(--fg-secondary-color) 12%, 
   flex-direction: column;
 }
 .skeleton-cover {
-  aspect-ratio: 2 / 3;
+  @include cover-size;
   margin-bottom: 24px;
 }
 .skeleton-actions {
@@ -163,6 +165,7 @@ const placeholder = { color: 'color-mix(in srgb, var(--fg-secondary-color) 12%, 
   gap: 12px;
 }
 .skeleton-progress-header {
+  min-height: calc(1.2rem + 8px);
   margin-bottom: 8px;
 }
 .skeleton-overview {
@@ -173,7 +176,7 @@ const placeholder = { color: 'color-mix(in srgb, var(--fg-secondary-color) 12%, 
   background: var(--bg-secondary-color);
 }
 .skeleton-overview-header {
-  min-height: 32px;
+  min-height: 44px;
   margin-bottom: 16px;
 }
 .skeleton-tools,
@@ -185,7 +188,8 @@ const placeholder = { color: 'color-mix(in srgb, var(--fg-secondary-color) 12%, 
   flex-shrink: 0;
 }
 .skeleton-tags {
-  margin-bottom: 20px;
+  gap: 6px;
+  margin-bottom: 16px;
 }
 .skeleton-description {
   display: flex;
@@ -204,7 +208,7 @@ const placeholder = { color: 'color-mix(in srgb, var(--fg-secondary-color) 12%, 
 .skeleton-stat {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 .skeleton-lexical {
   padding: 20px 24px;
@@ -214,20 +218,40 @@ const placeholder = { color: 'color-mix(in srgb, var(--fg-secondary-color) 12%, 
   margin-bottom: 32px;
 }
 .skeleton-toc > .kit-skeleton {
-  margin: 16px 0 20px;
+  margin-bottom: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-secondary-color);
 }
 .skeleton-toc-row {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
-  padding: 16px 8px;
-  border-top: 1px solid var(--border-secondary-color);
+  align-items: flex-end;
+  gap: 12px;
+  padding: 10px 8px;
+
+  & + & {
+    margin-top: 6px;
+  }
+
+  &::before {
+    content: '';
+    flex: 1;
+    margin-bottom: 3px;
+    border-bottom: 1px dotted var(--border-secondary-color);
+  }
+
+  > :first-child {
+    order: -1;
+  }
 }
 @include media-down(md) {
   .skeleton-top {
     grid-template-columns: 1fr;
     gap: 24px;
     margin-bottom: 24px;
+  }
+  .skeleton-cover {
+    margin-bottom: 16px;
   }
   .skeleton-actions {
     flex-direction: row;

@@ -316,6 +316,8 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 .reader-view {
+  display: flex;
+  flex-direction: column;
   padding-top: var(--safe-area-top);
   height: 100%;
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -324,12 +326,11 @@ onUnmounted(() => {
   background-color: var(--bg-primary-color);
 }
 .reader-content-wrapper {
-  flex-grow: 1;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   position: relative;
   padding-top: 80px;
-  min-height: calc(100% - 70px);
 }
 .reader-layout-wrapper {
   width: 100%;

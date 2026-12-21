@@ -18,7 +18,7 @@ const days = ref(periods.find(p => p.value === Number(query.read('days')))?.valu
 const { data, error, loading, load } = useReport(() => reports.ai(days.value))
 const totals = computed(() => data.value?.performance.reduce((acc, p) => ({ calls: acc.calls + p.calls, errors: acc.errors + p.errors, ms: acc.ms + p.latencyMs }), { calls: 0, errors: 0, ms: 0 }))
 const sections = computed(() => [
-  { title: 'По операциям', rows: data.value?.actions },
+  { title: 'По операциям', actions: true, rows: data.value?.actions },
   { title: 'Пользователи с наибольшими расходами · топ-20', rows: data.value?.users },
   { title: 'По моделям', rows: data.value?.models },
   { title: 'По провайдерам', rows: data.value?.providers },
@@ -93,7 +93,8 @@ watch(data, async () => {
               <tr v-for="row in section.rows" :key="row.key">
                 <td>
                   <RouterLink v-if="row.userId" :to="`/users/${row.userId}`">{{ row.key }}</RouterLink>
-                  <span v-else>{{ row.key === 'custom' ? 'Свой провайдер' : row.key === 'unknown' ? 'Неизвестно' : getLlmActionLabel(row.key) ?? row.key }}</span>
+                  <span v-else-if="section.actions" :title="row.key">{{ getLlmActionLabel(row.key) }}</span>
+                  <span v-else>{{ row.key === 'custom' ? 'Свой провайдер' : row.key === 'unknown' ? 'Неизвестно' : row.key }}</span>
                 </td>
                 <td>{{ formatTokens(row.tokens) }}</td><td>{{ formatCost(row.cost) }}</td>
               </tr>
@@ -113,7 +114,7 @@ watch(data, async () => {
           <thead><tr><th>Операция</th><th>Попадания</th><th>Промахи</th><th>Доля попаданий</th><th>Экономия</th></tr></thead>
           <tbody>
             <tr v-for="row in data.cache" :key="row.action">
-              <td>{{ getLlmActionLabel(row.action) ?? row.action }}</td><td>{{ row.hits }}</td><td>{{ row.misses }}</td><td>{{ (100 * row.hits / (row.hits + row.misses)).toFixed(1) }}%</td><td>{{ row.saved === null ? '—' : formatCost(row.saved) }}</td>
+              <td>{{ getLlmActionLabel(row.action) }}</td><td>{{ row.hits }}</td><td>{{ row.misses }}</td><td>{{ (100 * row.hits / (row.hits + row.misses)).toFixed(1) }}%</td><td>{{ row.saved === null ? '—' : formatCost(row.saved) }}</td>
             </tr>
           </tbody>
         </KitTable>

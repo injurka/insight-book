@@ -26,11 +26,8 @@ const { t } = useI18n()
 
 <style scoped lang="scss">
 .reader-loading-wrapper {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 20;
+  flex: none;
+  margin: auto;
   pointer-events: none;
   width: calc(100% - 32px);
   max-width: 400px;
@@ -38,6 +35,10 @@ const { t } = useI18n()
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border-radius: 16px;
+
+  &.fade-leave-active {
+    display: none;
+  }
 
   > .reader-loading-content {
     padding: 12px 16px 0;

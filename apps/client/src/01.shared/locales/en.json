@@ -457,8 +457,10 @@
     "autoAnalyzeTitle": "Background Text Analysis",
     "autoAnalyzeSubtitle": "Automatically prepare translations and page breakdowns",
     "fetchModelsTooltip": "Load models list",
+    "otherAiAction": "Other AI operation",
     "actions": {
       "analyze_sentence": "Sentence Translation (Manual)",
+      "regenerate_word_analysis": "Repeat word analysis",
       "chinese_sentence_deep_analyze": "Chinese Sentence Analysis",
       "russian_sentence_deep_analyze": "Russian Sentence Analysis",
       "dialogue_trainer_chat": "Dialogue Trainer Chat",
@@ -483,7 +485,9 @@
       "check_pronunciation_stt": "Speech Recognition (STT)",
       "check_pronunciation_llm": "Pronunciation Analysis (LLM)",
       "chat_ai": "Free Question (AI Chat)",
-      "generate_quiz": "Quiz Generation"
+      "generate_quiz": "Quiz Generation",
+      "push_word": "Word review notification",
+      "push_general": "Study reminder"
     }
   },
   "plugins": {
@@ -518,9 +522,11 @@
     "bookLanguage": "Book language",
     "fillMetadata": "Fill with AI",
     "metadataHint": "AI will receive saved book details and samples from the first pages. Uses tokens.",
+    "aiSuggestion": "AI suggestions",
     "applyMetadata": "Apply selected",
     "metadataEmpty": "No new details. Check the fields manually.",
     "metadataError": "Could not get suggestions. Check AI settings and token quota.",
+    "confirmVolume": "Volume {number} · verify against the edition",
     "volumeExists": "This volume is already in your library — “{title}”.",
     "cancelMetadata": "Cancel",
     "deletePrompt": "Are you sure you want to delete this book?",

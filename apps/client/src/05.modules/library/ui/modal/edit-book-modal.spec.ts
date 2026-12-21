@@ -183,11 +183,31 @@ it('previews AI suggestions and only persists the draft on explicit save', async
   await button('library.fillMetadata').trigger('click')
   await flushPromises()
   expect(suggestMetadata).toHaveBeenCalledWith(42)
+  const title = wrapper.get('.identity-fields .form-field:first-child .suggestion')
+  expect(title.text()).toBe('New title')
+  await title.trigger('click')
+  expect(title.attributes('aria-pressed')).toBe('false')
+  wrapper.findAllComponents({ name: 'KitInput' })[1]!.vm.$emit('update:modelValue', 'Manual author')
+  await wrapper.vm.$nextTick()
+  expect(wrapper.get('.identity-fields .form-field:last-child .suggestion').attributes('aria-pressed')).toBe('false')
   await button('library.applyMetadata').trigger('click')
   expect(wrapper.emitted('save')).toBeUndefined()
   expect(book.title).toBe('Test book')
   await saveButton(wrapper)!.trigger('click')
   expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
-    bookData: { title: 'New title', author: 'Creator', textDirection: 'v_rtl' },
+    bookData: { title: 'Test book', author: 'Manual author', textDirection: 'v_rtl' },
   })
+})
+
+it('requires explicit selection of a manga volume before applying suggestions', async () => {
+  suggestMetadata.mockResolvedValueOnce({ series: 'Series', seriesNumber: 1 })
+  const wrapper = mountModal(makeBook({ type: 'manga' }))
+  await wrapper.get('.ai-tools button').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('.metadata-grid .form-field:last-child .suggestion').attributes('aria-pressed')).toBe('false')
+  await wrapper.get('.ai-tools button').trigger('click')
+  await saveButton(wrapper)!.trigger('click')
+  const payload = wrapper.emitted('save')?.[0]?.[0]
+  expect(payload).toMatchObject({ bookData: { series: 'Series' } })
+  expect(payload).not.toHaveProperty('bookData.seriesNumber')
 })

@@ -13,8 +13,9 @@ import { KitInput } from '~/02.kit/atoms/kit-input/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 import { useEditBookForm } from '../../composables/use-edit-book-form'
+import { useMetadataSuggestions } from '../../composables/use-metadata-suggestions'
 import { useLibraryStore } from '../../store/library.store'
-import MetadataSuggestions from './metadata-suggestions.vue'
+import MetadataSuggestion from './metadata-suggestion.vue'
 import PublishRequestBlock from './publish-request-block.vue'
 
 type PublishStatus = NonNullable<Book['publicStatus']>
@@ -50,6 +51,19 @@ const {
     emit('delete', data as number)
   }
 })
+
+const {
+  options,
+  selected,
+  changes,
+  patch,
+  duplicate,
+  pending,
+  message,
+  suggest,
+  apply,
+  clear,
+} = useMetadataSuggestions(editingBook, () => store.books, visible)
 
 const isPublishLoading = ref(false)
 
@@ -127,6 +141,34 @@ function onPublishCancel() {
     @update:visible="value => { if (!saving) visible = value }"
   >
     <div class="edit-book-form" :inert="saving" :aria-busy="saving">
+      <div v-if="!isReadOnly && editingBook.id" class="ai-tools">
+        <template v-if="changes.length">
+          <small role="status">{{ t('library.aiSuggestion') }} · {{ Object.keys(patch).length }} / {{ changes.length }}</small>
+          <KitBtn
+            size="sm"
+            variant="tonal"
+            :disabled="!Object.keys(patch).length"
+            @click="apply"
+          >
+            {{ t('library.applyMetadata') }}
+          </KitBtn>
+          <KitBtn size="sm" variant="text" @click="clear">
+            {{ t('library.cancelMetadata') }}
+          </KitBtn>
+        </template>
+        <template v-else>
+          <KitBtn
+            size="sm"
+            variant="tonal"
+            :loading="pending"
+            :disabled="networkStore.effectiveOffline"
+            @click="suggest"
+          >
+            {{ t('library.fillMetadata') }}
+          </KitBtn>
+          <small role="status">{{ t(networkStore.effectiveOffline ? 'network.needOnline' : message || 'library.metadataHint') }}</small>
+        </template>
+      </div>
       <div class="book-identity">
         <button
           type="button"
@@ -162,6 +204,12 @@ function onPublishCancel() {
               :placeholder="t('library.bookTitle')"
               :disabled="isReadOnly"
             />
+            <MetadataSuggestion
+              v-if="changes.includes('title')"
+              v-model="selected.title"
+              :label="t('library.bookTitle')"
+              :value="options.title"
+            />
           </div>
 
           <div class="form-field">
@@ -172,21 +220,26 @@ function onPublishCancel() {
               :placeholder="t('library.authorName')"
               :disabled="isReadOnly"
             />
+            <MetadataSuggestion
+              v-if="changes.includes('author')"
+              v-model="selected.author"
+              :label="t('library.author')"
+              :value="options.author"
+            />
           </div>
         </div>
       </div>
-
-      <MetadataSuggestions
-        v-if="visible && !isReadOnly && editingBook.id"
-        :key="editingBook.id"
-        v-model="editingBook"
-        :books="store.books"
-      />
 
       <div class="metadata-grid">
         <div class="form-field">
           <label>{{ t('library.bookLanguage') }}</label>
           <KitSelect v-if="editingBook.language !== undefined" v-model="editingBook.language" :options="bookLanguageOptions" />
+          <MetadataSuggestion
+            v-if="changes.includes('language')"
+            v-model="selected.language"
+            :label="t('library.bookLanguage')"
+            :value="bookLanguageOptions.find(option => option.value === options.language)?.label"
+          />
         </div>
         <div class="form-field">
           <label>{{ t('dictionary.status') }}</label>
@@ -201,6 +254,12 @@ function onPublishCancel() {
             :options="textDirectionOptions"
             wrap-labels
           />
+          <MetadataSuggestion
+            v-if="changes.includes('textDirection')"
+            v-model="selected.textDirection"
+            :label="t('library.textDirection')"
+            :value="textDirectionOptions.find(option => option.value === options.textDirection)?.label"
+          />
         </div>
 
         <div class="form-field metadata-field--full">
@@ -210,6 +269,12 @@ function onPublishCancel() {
             v-model="editingBook.collection"
             :placeholder="t('library.collectionPlaceholder')"
             :disabled="isReadOnly"
+          />
+          <MetadataSuggestion
+            v-if="changes.includes('collection')"
+            v-model="selected.collection"
+            :label="t('library.collection')"
+            :value="options.collection"
           />
         </div>
 
@@ -221,6 +286,12 @@ function onPublishCancel() {
             :placeholder="t('library.seriesPlaceholder')"
             :disabled="isReadOnly"
           />
+          <MetadataSuggestion
+            v-if="changes.includes('series')"
+            v-model="selected.series"
+            :label="t('library.series')"
+            :value="options.series"
+          />
         </div>
         <div class="form-field">
           <label for="edit-book-volume">{{ t('library.volumeNumber') }}</label>
@@ -231,9 +302,16 @@ function onPublishCancel() {
             placeholder="1"
             :disabled="isReadOnly"
           />
+          <MetadataSuggestion
+            v-if="changes.includes('seriesNumber')"
+            v-model="selected.seriesNumber"
+            :label="t('library.volumeNumber')"
+            :value="editingBook.type === 'manga' ? t('library.confirmVolume', { number: options.seriesNumber }) : options.seriesNumber"
+          />
         </div>
       </div>
 
+      <small v-if="duplicate" role="alert">{{ t('library.volumeExists', { title: duplicate.title }) }}</small>
       <div class="book-options-row">
         <KitCheckbox
           v-model="editingBook.isFavorite"
@@ -289,6 +367,20 @@ function onPublishCancel() {
 </template>
 
 <style lang="scss" scoped>
+.ai-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-primary-color);
+
+  small {
+    flex: 1 1 170px;
+    color: var(--fg-secondary-color);
+    line-height: 1.4;
+  }
+}
 .edit-book-form {
   display: flex;
   flex-direction: column;

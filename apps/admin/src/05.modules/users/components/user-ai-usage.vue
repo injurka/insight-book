@@ -65,12 +65,10 @@ const allRows = computed<DisplayRow[]>(() => {
   }
 
   return activeBreakdown.value.byAction.map((item) => {
-    const mapped = getLlmActionLabel(item.action)
-
     return {
       key: item.action,
-      label: mapped ?? item.action,
-      code: mapped ? item.action : '',
+      label: getLlmActionLabel(item.action),
+      code: item.action,
       tokens: item.inputTokens + item.outputTokens,
       cost: item.cost,
     }

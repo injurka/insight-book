@@ -456,8 +456,10 @@
     "autoAnalyzeTitle": "后台文本分析",
     "autoAnalyzeSubtitle": "自动准备页面翻译与解析",
     "fetchModelsTooltip": "加载模型列表",
+    "otherAiAction": "其他 AI 操作",
     "actions": {
       "analyze_sentence": "句子翻译（手动）",
+      "regenerate_word_analysis": "重新分析单词",
       "chinese_sentence_deep_analyze": "中文句子解析",
       "russian_sentence_deep_analyze": "俄语句子解析",
       "dialogue_trainer_chat": "对话练习",
@@ -482,7 +484,9 @@
       "check_pronunciation_stt": "语音识别 (STT)",
       "check_pronunciation_llm": "发音分析 (LLM)",
       "chat_ai": "自由提问 (AI聊天)",
-      "generate_quiz": "测验生成"
+      "generate_quiz": "测验生成",
+      "push_word": "单词复习提醒",
+      "push_general": "学习提醒"
     }
   },
   "plugins": {
@@ -517,9 +521,11 @@
     "bookLanguage": "书籍语言",
     "fillMetadata": "AI 自动填写",
     "metadataHint": "AI 将收到已保存的书籍信息及前几页的样本。此操作将消耗令牌。",
+    "aiSuggestion": "AI 建议",
     "applyMetadata": "应用所选项",
     "metadataEmpty": "没有新信息，请手动检查。",
     "metadataError": "无法获取建议，请检查 AI 设置和令牌额度。",
+    "confirmVolume": "第 {number} 卷 · 请核对版本",
     "volumeExists": "书库中已有此卷《{title}》。",
     "cancelMetadata": "取消",
     "deletePrompt": "您确定要删除这本书吗？",

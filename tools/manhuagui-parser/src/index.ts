@@ -5,6 +5,7 @@ import process from 'node:process'
 
 import { cancel, intro, isCancel, log, multiselect, outro, select, spinner, text } from '@clack/prompts'
 import pc from 'picocolors'
+import { splitCbz } from './core/batches'
 import { launchBrowser } from './core/browser'
 import { downloadImageNode } from './core/downloader'
 import { safeName, scanLibrary } from './core/library'
@@ -137,10 +138,11 @@ async function main() {
     const pending = chaptersToDownload.filter(c => !local.get(c.url)?.ready)
     const missing = chaptersToDownload.filter(c => !local.has(c.url))
     const ranges = (list: typeof all) => {
+      const urls = new Set(list.map(c => c.url))
       const parts: string[] = []
       let start = 0
       for (let i = 0; i <= chaptersToDownload.length; i++) {
-        if (list.includes(chaptersToDownload[i])) {
+        if (urls.has(chaptersToDownload[i]?.url)) {
           start ||= i + 1
         }
         else if (start) {
@@ -160,9 +162,9 @@ async function main() {
           message: 'Что собрать? Сохранённые главы будут использованы повторно.',
           options: [
             ...(pending.length ? [{ value: 'resume', label: `Продолжить — ${pending.length} глав, из сети ${missing.length}` }] : [{ value: 'exit', label: 'Всё скачано · выйти' }]),
-            ...(pending.length !== missing.length && missing.length ? [{ value: 'missing', label: 'Только отсутствующие отдельным файлом' }] : []),
+            ...(pending.length !== missing.length && missing.length ? [{ value: 'missing', label: 'Только отсутствующие по 10 глав в CBZ' }] : []),
             { value: 'items', label: 'Выбрать тома или главы по названию · отдельный файл на каждый' },
-            ...(selectedGroups.length > 1 ? [{ value: 'tabs', label: 'Отдельный файл на каждую выбранную группу' }] : []),
+            ...(selectedGroups.length > 1 ? [{ value: 'tabs', label: 'Собрать каждую выбранную группу отдельно' }] : []),
             { value: 'single', label: 'Все главы или свои диапазоны' },
             { value: 'split', label: 'Разбить по другому JSON' },
             ...(pending.length ? [{ value: 'exit', label: 'Выйти' }] : []),
@@ -289,7 +291,7 @@ async function main() {
     const format = await select({
       message: 'Выберите формат вывода:',
       options: [
-        { value: 'cbz', label: 'CBZ архив', hint: 'удобно для Insight Book' },
+        { value: 'cbz', label: 'CBZ · до 10 глав в архиве', hint: 'удобно для Insight Book' },
         { value: 'folder', label: 'Обычная папка с изображениями' },
       ],
     })
@@ -302,14 +304,23 @@ async function main() {
     const isCbz = format === 'cbz'
     const baseMangaDir = path.join(DOWNLOADS_DIR, id)
 
-    log.info(`🚀 Всего будет скачано частей/томов: ${batches.length}`)
+    const outputs = isCbz
+      ? batches.flatMap((batch) => {
+          if (batch.chapters.length <= 10 && mode !== 'single')
+            return [batch]
+          const prefix = mode === 'tabs' || mode === 'split' ? batch.title : 'Главы'
+          return splitCbz(batch.chapters, part => `${prefix} ${ranges(part)}`)
+        })
+      : batches
+
+    log.info(`🚀 Всего будет скачано частей/томов: ${outputs.length}`)
 
     const skipped: string[] = []
-    for (const [batchIdx, batch] of batches.entries()) {
+    for (const [batchIdx, batch] of outputs.entries()) {
       const batchTitleSafe = safeName(`${finalSeriesName} - ${batch.title}`)
       const volume = createVolume(baseMangaDir, batchTitleSafe)
       try {
-        log.info(`\n📦 [${batchIdx + 1}/${batches.length}] Подготовка: ${batch.title} (${batch.chapters.length} глав)`)
+        log.info(`\n📦 [${batchIdx + 1}/${outputs.length}] Подготовка: ${batch.title} (${batch.chapters.length} глав)`)
 
         // Скачиваем обложку
         if (mangaInfo.coverUrl) {
@@ -341,7 +352,7 @@ async function main() {
           }
         }
 
-        const comicInfoTitle = mode !== 'single' ? `${finalSeriesName} - ${batch.title}` : finalSeriesName
+        const comicInfoTitle = isCbz || mode !== 'single' ? `${finalSeriesName} - ${batch.title}` : finalSeriesName
         const output = volume.finish(comicInfoTitle, isCbz)
         log.info(`Сохранено в ${output}`)
       }

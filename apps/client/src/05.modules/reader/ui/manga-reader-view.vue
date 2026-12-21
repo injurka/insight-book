@@ -151,7 +151,7 @@ onUnmounted(() => {
       </KitBtn>
     </div>
 
-    <div v-if="readerStore.currentPage?.localImageUrl" class="manga-toolbar">
+    <div v-if="!showSpinner && readerStore.currentPage?.localImageUrl" class="manga-toolbar">
       <KitTooltip :text="t('manga.zoomOut')" placement="bottom">
         <KitBtn
           size="sm"
@@ -225,6 +225,7 @@ onUnmounted(() => {
       <Transition name="fade-in-only">
         <div
           v-if="readerStore.currentPage?.localImageUrl"
+          v-show="!showSpinner"
           :key="readerStore.currentPage.pageNum"
           class="manga-layout-wrapper page-enter-anim"
           :class="{ 'is-parallel': parallel }"
@@ -320,7 +321,7 @@ onUnmounted(() => {
       </Transition>
     </div>
 
-    <div v-if="bubbles.some(b => !b.located)" class="unplaced-text">
+    <div v-if="!showSpinner && bubbles.some(b => !b.located)" class="unplaced-text">
       <button
         v-for="{ box, number } in bubbles.filter(b => !b.located)"
         :key="box.id"
@@ -372,6 +373,7 @@ onUnmounted(() => {
   --manga-toolbar-height: 44px;
   --manga-footer-height: 50px;
 
+  padding-top: var(--manga-top);
   height: 100%;
   padding-bottom: env(safe-area-inset-bottom, 0px);
   display: flex;
@@ -407,7 +409,6 @@ onUnmounted(() => {
 .manga-toolbar {
   position: sticky;
   top: 0;
-  margin-top: var(--manga-top);
   min-height: var(--manga-toolbar-height);
 
   .ocr-status:empty {
@@ -443,7 +444,9 @@ onUnmounted(() => {
 
 .reader-content-wrapper {
   position: relative;
-  flex: none;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 
   &.fit-width {
     .manga-page-wrapper,

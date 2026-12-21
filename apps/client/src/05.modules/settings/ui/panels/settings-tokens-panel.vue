@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
+import { tokenActions } from '@injurka/insight-book-contracts'
 import { useI18n } from 'vue-i18n'
 import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
@@ -17,6 +18,7 @@ const {
   selectedPeriod,
 } = useTokenStats()
 
+const knownActions = new Set<string>(tokenActions)
 const periodOptions = [
   { id: 'today', label: 'Сегодня', icon: 'mdi:calendar-today' },
   { id: 'week', label: 'Неделя', icon: 'mdi:calendar-week' },
@@ -86,7 +88,7 @@ const periodOptions = [
           <div class="model-row">
             <div class="model-name">
               <Icon icon="mdi:flash-outline" class="bot-icon" />
-              <span>{{ t(`settings.actions.${act.action}`) !== `settings.actions.${act.action}` ? t(`settings.actions.${act.action}`) : act.action }}</span>
+              <span :title="act.action">{{ knownActions.has(act.action) ? t(`settings.actions.${act.action}`) : t('settings.otherAiAction') }}</span>
             </div>
             <div class="model-stats">
               <span

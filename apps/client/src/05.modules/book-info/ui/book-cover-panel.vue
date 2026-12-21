@@ -200,6 +200,8 @@ async function startReading() {
 </template>
 
 <style lang="scss" scoped>
+@use './book-cover' as *;
+
 .cover-col {
   display: flex;
   flex-direction: column;
@@ -242,15 +244,9 @@ async function startReading() {
 
 .cover-wrapper {
   position: relative;
-  width: 100%;
-  aspect-ratio: 2 / 3;
+  @include cover-size;
   border-radius: 12px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.15);
-
-  @include media-down(md) {
-    margin-inline: auto;
-    width: min(64%, 25dvh, 220px);
-  }
 
   :deep(.fallback-icon) {
     font-size: 6rem;

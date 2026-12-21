@@ -1,0 +1,11 @@
+@use '../../../assets/scss/mixins/media' as *;
+
+@mixin cover-size {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+
+  @include media-down(md) {
+    margin-inline: auto;
+    width: min(64%, 25dvh, 220px);
+  }
+}
