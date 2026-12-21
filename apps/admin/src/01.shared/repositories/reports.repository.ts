@@ -1,4 +1,4 @@
-import { AiReportSchema, applyAcl, AttentionSchema, AuditReportSchema, BookReviewSchema, PluginReviewSchema, RetentionReportSchema, SystemReportSchema } from '@injurka/insight-book-contracts'
+import { AiReportSchema, applyAcl, AttentionSchema, AuditReportSchema, BookReviewSchema, ImportReportSchema, PluginReviewSchema, RetentionReportSchema, SystemReportSchema } from '@injurka/insight-book-contracts'
 import { request } from '~/01.shared/lib/api'
 
 export const reports = {
@@ -13,6 +13,14 @@ export const reports = {
   },
   async system() {
     return applyAcl(SystemReportSchema, await request<unknown>('/api/admin/reports/system'), 'reports.system')
+  },
+  async imports(
+    page: number,
+    kind?: string,
+    status?: string,
+    id?: string,
+  ) {
+    return applyAcl(ImportReportSchema, await request<unknown>('/api/admin/reports/imports', { query: { page, kind, status, id } }), 'reports.imports')
   },
   async audit(page: number, entity?: string, target?: string) {
     return applyAcl(AuditReportSchema, await request<unknown>('/api/admin/reports/audit', { query: { page, entity, target } }), 'reports.audit')

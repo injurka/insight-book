@@ -99,6 +99,10 @@ async function dictionary() {
   }
   assert.deepEqual(await post('dictionary/import', { ...payload, newDeckName: 'Import' }), { success: true, added: 1, updated: 0 })
   assert.deepEqual(await post('dictionary/import', payload), { success: true, added: 0, updated: 0 })
+  const imports = await db.select().from(schema.importDiagnostics).where(eq(schema.importDiagnostics.kind, 'dictionary'))
+  assert.equal(imports.length, 2)
+  assert(imports.every(row => row.stage === 'done' && row.total === payload.rows.length && row.dbMs !== null))
+  assert(!JSON.stringify(imports).includes('coffee'))
   const saved = await dictionaryRepository.getWordFromUserDictionary(
     'coffee',
     1,

@@ -14,6 +14,7 @@ import { normalizeLanguageCode } from '../utils/helpers'
 import { callLlmApi } from '../utils/llm-api'
 import { logger } from '../utils/logger'
 import { activityService } from './activity.service'
+import { currentImport } from './import-diagnostics'
 import { checkTokenLimit } from './limits.service'
 import { generateWordAutoFill } from './llm.service'
 
@@ -607,6 +608,7 @@ export class DictionaryService {
         throw new AppError(404, ERROR_CODES.DICTIONARY.DECK_NOT_FOUND, 'Deck not found for this language pair')
     }
 
+    await currentImport()?.enter('database')
     const { added, updated, missing } = await this.dictRepo.upsertClonedWords(words, targetDeckId, (count, tx) => activityService.trackActivity(
       userId,
       'wordsAdded',

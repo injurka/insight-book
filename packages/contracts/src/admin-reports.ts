@@ -84,6 +84,62 @@ export const AttentionSchema = z.object({
     bookLimit: n.nullable(),
   })),
 })
+export const importKinds = ['book', 'manga', 'chapter', 'dictionary', 'plugin'] as const
+export const importStages = [
+  'upload',
+  'queued',
+  'queue',
+  'archive',
+  'parse',
+  'cover',
+  'pages',
+  'database',
+  'committed',
+  'interrupted',
+  'expired',
+  'cleanup',
+  'done',
+  'failed',
+] as const
+export type ImportKind = typeof importKinds[number]
+export type ImportStage = typeof importStages[number]
+
+export const ImportDiagnosticSchema = z.object({
+  kind: z.enum(importKinds),
+  format: s.nullable(),
+  writes: n.nullable(),
+  writeErrors: n.nullable(),
+  overlapsDump: z.boolean(),
+  id: s,
+  storage: s,
+  stage: z.enum(importStages),
+  error: s.nullable(),
+  errorStage: s.nullable(),
+  started: n.nullable(),
+  updated: n,
+  size: n.nullable(),
+  received: n.nullable(),
+  attempt: n.nullable(),
+  saved: n.nullable(),
+  total: n.nullable(),
+  uploaded: n.nullable(),
+  queuedAt: n.nullable(),
+  workerStarted: n.nullable(),
+  parseMs: n.nullable(),
+  coverMs: n.nullable(),
+  pagesMs: n.nullable(),
+  writeMaxMs: n.nullable(),
+  slowPage: n.nullable(),
+  writeMeanMs: n.nullable(),
+  decodeMaxMs: n.nullable(),
+  dbMs: n.nullable(),
+  bookId: n.nullable(),
+})
+
+export type ImportDiagnostic = z.infer<typeof ImportDiagnosticSchema>
+export const ImportReportSchema = z.object({ data: z.array(ImportDiagnosticSchema), total: n })
+export type ImportReport = z.infer<typeof ImportReportSchema>
+
 export const SystemReportSchema = z.object({
   server: s,
   client: s,

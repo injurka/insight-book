@@ -6,11 +6,48 @@ import { describe, expect, it } from 'bun:test'
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/libsql'
 import { migrate } from 'drizzle-orm/libsql/migrator'
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import * as schema from './schema'
 
 const MIGRATIONS_FOLDER = new URL('./migrations', import.meta.url).pathname
 
 describe('database migrations', () => {
+  it('preserves manga timing history in the shared import report', async () => {
+    const client = createClient({ url: ':memory:' })
+
+    try {
+      const load = (name: string) => Bun.file(new URL(`./migrations/${name}.sql`, import.meta.url)).text()
+      await client.executeMultiple(await load('0056_manga_diagnostics'))
+      const legacy = sqliteTable('manga_diagnostics', {
+        id: text('id'),
+        stage: text('stage'),
+        storage: text('storage'),
+        updated: integer('updated'),
+        archiveMs: integer('archiveMs'),
+      })
+      await drizzle(client).insert(legacy).values({
+        id: 'old',
+        stage: 'done',
+        storage: 'local',
+        updated: 123,
+        archiveMs: 42,
+      })
+      await client.executeMultiple(await load('0057_import_diagnostics'))
+      const db = drizzle(client, { schema })
+      const row = await db.query.importDiagnostics.findFirst()
+      expect(row).toMatchObject({
+        id: 'old',
+        kind: 'manga',
+        stage: 'done',
+        parseMs: 42,
+        writeErrors: null,
+      })
+    }
+    finally {
+      client.close()
+    }
+  })
+
   it('keeps existing word encounters and cascades only the deleted book after migration 0047', async () => {
     const client = createClient({ url: ':memory:' })
 

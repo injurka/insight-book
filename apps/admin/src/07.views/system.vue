@@ -48,6 +48,7 @@ const version = import.meta.env.VITE_APP_VERSION || 'dev'
       </div>
       <KitPanel title="Фоновые задачи" subtitle="Последний запуск с момента старта процесса · расписание cron сервера">
         <template #actions>
+          <RouterLink to="/imports">Журнал импорта →</RouterLink>
           <a
             v-if="data.sentry"
             :href="data.sentry"

@@ -9,6 +9,7 @@ import { commitOnce } from '../utils/idempotency'
 import { runWorkerTask } from '../workers/worker-client'
 import { unreadableBook } from './book-parsers/book-parser.utils'
 import { resolveBookUploadFormat } from './book-upload-format'
+import { observeImport, queueImport, recordImport, recordWorkerFailure } from './import-diagnostics'
 import { checkBookLimit } from './limits.service'
 import { appendImport, beginImport, importStatus } from './manga-import.service'
 
@@ -52,15 +53,19 @@ export class BookUploadService {
       return { jobId, saved: 0, total: 0 }
     }
 
-    const filePath = path.join(BOOKS_PATH, `${crypto.randomUUID()}${extension}`)
+    const job = { id: crypto.randomUUID(), kind: 'book' } as const
+    const filePath = path.join(BOOKS_PATH, `${job.id}${extension}`)
+    await recordImport(job, 'upload', { format: extension.slice(1), size: file.size, received: file.size, started: Date.now() })
     let bookId: number
 
     try {
       await Bun.write(filePath, file)
 
-      bookId = await runWorkerTask(worker, { filePath, filename, userId })
+      await queueImport(job)
+      bookId = await runWorkerTask(worker, { filePath, filename, userId, importId: job.id })
     }
     catch (err) {
+      await recordWorkerFailure(job, err)
       await unlink(filePath).catch(() => {})
       throw err
     }
@@ -111,12 +116,16 @@ export class BookUploadService {
       throw new AppError(400, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'The book is not a manga')
 
     const { appendMangaChapter } = await import('./book-parsers/manga.service')
-    await appendMangaChapter(
+    await observeImport('chapter', {
+      bookId: id,
+      size: files.reduce((sum, file) => sum + file.size, 0),
+      total: files.length,
+    }, () => appendMangaChapter(
       book,
       chapterTitle,
       files,
       { userId, request, method: 'POST', path: `/api/books/${id}/manga-chapter` },
-    )
+    ))
 
     const updatedBook = await bookRepository.findFirstBook(id)
 

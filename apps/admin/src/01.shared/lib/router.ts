@@ -15,6 +15,7 @@ export const router = createRouter({
     { path: '/retention', name: 'retention', component: () => import('~/07.views/retention.vue'), meta: { requiresAuth: true } },
     { path: '/limits', name: 'limits', component: () => import('~/07.views/limits.vue'), meta: { requiresAuth: true } },
     { path: '/system', name: 'system', component: () => import('~/07.views/system.vue'), meta: { requiresAuth: true } },
+    { path: '/imports', name: 'imports', component: () => import('~/07.views/imports.vue'), meta: { requiresAuth: true } },
     { path: '/audit', name: 'audit', component: () => import('~/07.views/audit.vue'), meta: { requiresAuth: true } },
 
     {

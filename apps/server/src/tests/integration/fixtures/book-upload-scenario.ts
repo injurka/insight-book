@@ -22,7 +22,7 @@ import { png, uploadFixtures, widePng } from './book-upload-fixtures'
 async function seedDatabase() {
   const dialect = new SQLiteSyncDialect()
 
-  for (const table of [schema.users, schema.mangaImports, schema.books, schema.bookPages, schema.mangaPages, schema.readingProgress, schema.nlpCache, schema.llmCache, schema.bookLlmCache]) {
+  for (const table of [schema.users, schema.importDiagnostics, schema.mangaImports, schema.books, schema.bookPages, schema.mangaPages, schema.readingProgress, schema.nlpCache, schema.llmCache, schema.bookLlmCache]) {
     const config = getTableConfig(table)
     const columns = config.columns.map((column) => {
       const defaultValue = column.default === undefined ? '' : ` DEFAULT ${dialect.sqlToQuery(sql`${column.default}`.inlineParams()).sql}`
@@ -251,6 +251,13 @@ async function verifyUpload(fixture: (typeof uploadFixtures)[number], name: stri
     )
   }
 
+  const diagnostic = await db.query.importDiagnostics.findFirst({ where: eq(schema.importDiagnostics.bookId, book.id) })
+  assert.equal(diagnostic?.kind, book.type === 'manga' ? 'manga' : 'book', name)
+  assert.equal(diagnostic.stage, 'done', name)
+  assert.equal(diagnostic.total, book.totalPages, name)
+  assert.equal(typeof diagnostic.parseMs, 'number', name)
+  assert.equal(typeof diagnostic.dbMs, 'number', name)
+  assert(!JSON.stringify(diagnostic).includes(name))
   process.stdout.write(`OK ${name}\n`)
 }
 
@@ -361,13 +368,23 @@ async function verifyChunks() {
   assert.equal((await send(0)).status, 200)
 
   for (let i = 0; i < 200; i++) {
-    if ('book' in await importStatus(1, jobId))
+    const row = await db.query.importDiagnostics.findFirst({ where: eq(schema.importDiagnostics.id, jobId) })
+
+    if (row?.stage === 'done')
       break
 
     await Bun.sleep(20)
   }
 
   assert.equal(await db.$count(schema.books), count + 1)
+  const metrics = await db.query.importDiagnostics.findFirst({ where: eq(schema.importDiagnostics.id, jobId) })
+  assert.equal(metrics?.stage, 'done')
+  assert.equal(metrics.saved, 1)
+  assert.equal(metrics.writes, 2)
+  assert(metrics.slowPage === 1 || metrics.slowPage === null)
+  assert.equal(typeof metrics.dbMs, 'number')
+  assert.equal(typeof metrics.writeMeanMs, 'number')
+  assert(!JSON.stringify(metrics).includes('chunks.cbz'))
 }
 
 try {
@@ -441,6 +458,9 @@ try {
   await verifyChunks()
   await verifyImportRecovery()
   await verifyCustomManga()
+  const diagnostics = await db.select().from(schema.importDiagnostics)
+  assert(diagnostics.some(row => row.kind === 'chapter' && row.stage === 'done' && row.writes))
+  assert(diagnostics.some(row => row.format === 'epub' && row.stage === 'failed' && row.error))
   await verifySentenceCoverage(server.url)
 
   const oversized = await upload('oversized.txt', new Uint8Array(MAX_REQUEST_BODY_SIZE + 1))

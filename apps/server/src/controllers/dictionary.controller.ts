@@ -12,6 +12,7 @@ import { ERROR_CODES } from '../constants/error-codes'
 import { bookDeckService } from '../services/book-deck/service'
 import { getCachedChineseEntry } from '../services/chinese-lexical-cache.service'
 import { dictionaryService } from '../services/dictionary.service'
+import { observeImport } from '../services/import-diagnostics'
 import { checkPronunciationAudio, generateDeepDiveQuiz, generateWordAutoFill, generateWordExamples } from '../services/llm.service'
 import { authPlugin } from '../utils/auth'
 import { cachePlugin } from '../utils/cache'
@@ -326,12 +327,12 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
   .post('/import', async ({ userId, body, query, request }) => {
     const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
     const config = extractLlmConfig(request)
-    const counts = await dictionaryService.importCsv(
+    const counts = await observeImport('dictionary', { format: 'csv', total: body.rows.length }, () => dictionaryService.importCsv(
       userId,
       body,
       targetLang,
       config,
-    )
+    ))
 
     return { success: true, ...counts }
   }, {

@@ -48,6 +48,7 @@ const groups = computed(() => [
     label: 'Сервис',
     items: [
       { to: '/system', label: 'Система', icon: 'mdi:server-outline' },
+      { to: '/imports', label: 'Импорт', icon: 'mdi:tray-arrow-down' },
       { to: '/audit', label: 'Журнал действий', icon: 'mdi:history' },
     ],
   },

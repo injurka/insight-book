@@ -3,6 +3,7 @@ import { CORS_HEADERS } from '../config'
 import { CATALOG_PLUGIN_STATUS } from '../constants/catalog-plugin'
 import { ERROR_CODES } from '../constants/error-codes'
 import { catalogPluginService, getPluginContentType } from '../services/catalog-plugin.service'
+import { observeImport } from '../services/import-diagnostics'
 import { optionalAuthPlugin } from '../utils/auth'
 import { cachePlugin } from '../utils/cache'
 import { AppError } from '../utils/errors'
@@ -62,7 +63,7 @@ export const catalogRouter = new Elysia({ prefix: '/api/catalog/plugins' })
     const uid = requireUserId(userId)
     pluginUploadLimiter(`plugin-upload:${uid}:${getClientIp(request)}`)
 
-    return catalogPluginService.uploadPlugin(uid, body.file, body.pluginId)
+    return observeImport('plugin', { format: 'zip', size: body.file.size }, () => catalogPluginService.uploadPlugin(uid, body.file, body.pluginId))
   }, {
     body: t.Object({
       file: t.File(),

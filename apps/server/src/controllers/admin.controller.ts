@@ -1,11 +1,12 @@
 import type { CatalogPluginStatus } from '../constants/catalog-plugin'
 import type { ProductEventCategory } from '../constants/product-events'
 import type { AdminUserSortBy, SortDirection, UserLifecycleSegment } from '../types/admin-analytics'
-import { WordAnalysisFeedbackFilterSchema, WordAnalysisFeedbackScopeSchema, WordAnalysisFeedbackSortSchema } from '@injurka/insight-book-contracts'
+import { importKinds, WordAnalysisFeedbackFilterSchema, WordAnalysisFeedbackScopeSchema, WordAnalysisFeedbackSortSchema } from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
 import { db } from '../db'
 import { adminAnalyticsService } from '../services/admin-analytics.service'
 import { audit, auditPage } from '../services/admin-audit'
+import { importReport } from '../services/admin-imports'
 import { attention, retentionReport, systemReport } from '../services/admin-reports.service'
 import { reviewBook, reviewPlugin } from '../services/admin-review'
 import { adminService } from '../services/admin.service'
@@ -59,6 +60,18 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
     await adminService.assertAdmin(userId)
 
     return systemReport()
+  })
+  .get('/reports/imports', async ({ userId, query }) => {
+    await adminService.assertAdmin(userId)
+
+    return importReport(query)
+  }, {
+    query: t.Object({
+      page: t.Optional(t.Numeric({ minimum: 1, multipleOf: 1, maximum: 1000000 })),
+      kind: t.Optional(t.Union(importKinds.map(kind => t.Literal(kind)))),
+      status: t.Optional(t.Union([t.Literal('active'), t.Literal('errors'), t.Literal('done')])),
+      id: t.Optional(t.String({ maxLength: 64 })),
+    }),
   })
   .get('/reports/audit', async ({ userId, query }) => {
     await adminService.assertAdmin(userId)

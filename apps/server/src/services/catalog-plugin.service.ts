@@ -8,6 +8,7 @@ import { catalogPluginRepository } from '../repositories/catalog-plugin.reposito
 import { userRepository } from '../repositories/user.repository'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
+import { currentImport, uploadImportAsset } from './import-diagnostics'
 import { storageService } from './storage.service'
 
 export interface PluginManifest {
@@ -360,6 +361,9 @@ export class CatalogPluginService {
 
     logger.info(`[Catalog] Storing plugin "${manifest.id}" v${manifest.version}: ${filesToUpload.length} files from ${file.size} bytes`)
 
+    const trace = currentImport()
+    await trace?.enter('pages', { total: filesToUpload.length })
+    let saved = 0
     let nextIndex = 0
     let uploadError: unknown
     let hasUploadError = false
@@ -371,7 +375,8 @@ export class CatalogPluginService {
           return
 
         try {
-          await storageService.uploadFile(item.key, item.data, item.contentType)
+          await uploadImportAsset(item.key, item.data, item.contentType)
+          await trace?.progress(++saved, filesToUpload.length)
         }
         catch (error) {
           if (!hasUploadError) {
@@ -392,7 +397,8 @@ export class CatalogPluginService {
     const archiveKey = `${storagePrefix}.zip`
     logger.info(`[Catalog] Plugin "${manifest.id}" v${manifest.version}: assets stored; saving original archive`)
     await storageService.deleteFile(archiveKey).catch(() => {})
-    await storageService.uploadFile(archiveKey, archiveBuffer, 'application/zip')
+    await uploadImportAsset(archiveKey, archiveBuffer, 'application/zip')
+    await trace?.enter('database')
 
     const manifestUrl = `/api/catalog/plugins/files/${manifest.id}/${manifest.version}/manifest.json`
 

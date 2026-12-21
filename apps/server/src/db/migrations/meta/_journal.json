@@ -393,6 +393,20 @@
       "when": 1797789000004,
       "tag": "0055_manga_imports",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1797789000005,
+      "tag": "0056_manga_diagnostics",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1797789000006,
+      "tag": "0057_import_diagnostics",
+      "breakpoints": true
     }
   ]
 }

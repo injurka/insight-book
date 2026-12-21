@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 
+import type { BookWorker } from '../services/book-upload-format'
 import { extractBookDeckWords } from '../services/book-deck/extract'
 import {
   processCbz,
@@ -14,6 +15,7 @@ import {
   processTxt,
 } from '../services/book-parsers'
 import { getBookSentenceCoverage } from '../services/book-sentence-coverage'
+import { observeBookWorker } from '../services/import-diagnostics'
 import {
   analyzeBookVocabulary,
   tokenizeHtmlPage,
@@ -25,73 +27,61 @@ import { AppError } from '../utils/errors'
 
 declare let self: DedicatedWorkerGlobalScope
 
+const parsers = {
+  processDocx,
+  processEpub,
+  processFb2,
+  processHtml,
+  processMarkdown,
+  processMobi,
+  processPdf,
+  processSubtitle,
+  processTxt,
+} satisfies Record<Exclude<BookWorker, 'processCbz'>, typeof processTxt>
+
+function isBookParser(type: string): type is keyof typeof parsers {
+  return Object.hasOwn(parsers, type)
+}
+
 self.onmessage = async (event: MessageEvent) => {
   const { id, type, payload } = event.data
 
   try {
-    let result
+    const execute = () => {
+      if (isBookParser(type)) {
+        const parse = () => parsers[type](payload.filePath, payload.filename, payload.userId)
 
-    switch (type) {
-      case 'processEpub':
-        result = await processEpub(payload.filePath, payload.filename, payload.userId)
-        break
-      case 'processFb2':
-        result = await processFb2(payload.filePath, payload.filename, payload.userId)
-        break
-      case 'processDocx':
-        result = await processDocx(payload.filePath, payload.filename, payload.userId)
-        break
-      case 'processTxt':
-        result = await processTxt(payload.filePath, payload.filename, payload.userId)
-        break
-      case 'processMarkdown':
-        result = await processMarkdown(payload.filePath, payload.filename, payload.userId)
-        break
-      case 'processSubtitle':
-        result = await processSubtitle(payload.filePath, payload.filename, payload.userId)
-        break
-      case 'processHtml':
-        result = await processHtml(payload.filePath, payload.filename, payload.userId)
-        break
-      case 'processPdf':
-        result = await processPdf(payload.filePath, payload.filename, payload.userId)
-        break
-      case 'processMobi':
-        result = await processMobi(payload.filePath, payload.filename, payload.userId)
-        break
-      case 'processCbz':
-        result = await processCbz(
-          payload.filePath,
-          payload.filename,
-          payload.userId,
-          (saved, total) => self.postMessage({ id, progress: { saved, total } }),
-          payload.importId,
-        )
-        break
-      case 'tokenizeHtmlPage':
-        result = await tokenizeHtmlPage(payload.html, payload.language)
-        break
-      case 'tokenizeOcrBlocks':
-        result = await tokenizeOcrBlocks(payload.blocks, payload.language)
-        break
-      case 'tokenizePlainText':
-        result = await tokenizePlainText(payload.text, payload.language, payload.baseSentId)
-        break
-      case 'extractBookDeckWords':
-        result = await extractBookDeckWords(payload.bookId, payload.language)
-        break
-      case 'extractReadingVocabulary':
-        result = await extractReadingVocabulary(payload)
-        break
-      case 'analyzeBookVocabulary':
-        result = await analyzeBookVocabulary(payload.bookId, payload.language)
-        break
-      case 'getBookSentenceCoverage':
-        result = await getBookSentenceCoverage(payload)
-        break
-      default:
-        throw new Error(`Unknown task type: ${type}`)
+        return observeBookWorker({ id: payload.importId, kind: 'book' }, parse)
+      }
+
+      switch (type) {
+        case 'processCbz':
+          return observeBookWorker({ id: payload.importId, kind: 'manga' }, () => processCbz(
+            payload.filePath,
+            payload.filename,
+            payload.userId,
+            (saved, total) => self.postMessage({ id, progress: { saved, total } }),
+            payload.importId,
+          ))
+        case 'tokenizeHtmlPage':
+          return tokenizeHtmlPage(payload.html, payload.language)
+        case 'tokenizeOcrBlocks':
+          return tokenizeOcrBlocks(payload.blocks, payload.language)
+        case 'tokenizePlainText':
+          return tokenizePlainText(payload.text, payload.language, payload.baseSentId)
+        case 'extractBookDeckWords':
+          return extractBookDeckWords(payload.bookId, payload.language)
+        case 'extractReadingVocabulary':
+          return extractReadingVocabulary(payload)
+        case 'analyzeBookVocabulary':
+          return analyzeBookVocabulary(payload.bookId, payload.language)
+        case 'getBookSentenceCoverage':
+          return getBookSentenceCoverage(payload)
+        default:
+          throw new Error(`Unknown task type: ${type}`)
+      }
     }
+    const result = await execute()
 
     self.postMessage({ id, success: true, data: result })
   }

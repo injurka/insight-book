@@ -10,6 +10,7 @@ import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
 import { runWorkerTask } from '../workers/worker-client'
 import { resolveBookUploadFormat } from './book-upload-format'
+import { importError, queueImport, recordImport, recordWorkerFailure } from './import-diagnostics'
 import { checkBookLimit } from './limits.service'
 import { storageService } from './storage.service'
 
@@ -80,10 +81,22 @@ export async function beginImport(userId: number, filename: string, size: number
     })
   })
 
+  await recordImport({ id, kind: 'manga' }, 'upload', { format: format.extension.slice(1), started: Date.now(), size, received: 0 })
+
   return { jobId: id, chunkSize }
 }
 
 async function clean(job: Job) {
+  try {
+    await removeArtifacts(job)
+  }
+  catch (error) {
+    await recordImport({ id: job.id, kind: 'manga' }, 'cleanup', { errorStage: 'cleanup', error: importError(error) })
+    throw error
+  }
+}
+
+async function removeArtifacts(job: Job) {
   await rm(source(job.id), { force: true })
 
   if (!job.bookId && job.cover) {
@@ -97,6 +110,7 @@ async function clean(job: Job) {
     return
   }
 
+  await recordImport({ id: job.id, kind: 'manga' }, job.bookId ? 'done' : 'failed', { bookId: job.bookId, saved: job.bookId ? job.total : job.pages.length, total: job.total })
   await db.update(jobs).set({ state: job.bookId ? 'done' : 'failed', updated: Date.now(), pages: [] }).where(byId(job.id))
 }
 
@@ -118,6 +132,7 @@ async function processJob(id: string, synchronous = false) {
       if (job.updated >= Date.now() - hour)
         return
 
+      await recordImport({ id, kind: 'manga' }, 'expired', { error: 'UPLOAD_EXPIRED', errorStage: 'upload' })
       await db.update(jobs).set({ state: 'cleanup' }).where(byId(id))
 
       return await clean(job)
@@ -133,12 +148,13 @@ async function processJob(id: string, synchronous = false) {
       await db.update(jobs).set({ state: 'running', attempts: attempt, updated: Date.now() }).where(byId(id))
 
       try {
+        await queueImport({ id, kind: 'manga' }, { attempt, size: job.size, received: job.received })
         await runWorkerTask('processCbz', { filePath: source(id), filename: job.filename, userId: job.userId, importId: id }, 5 * 60_000)
         break
       }
       catch (error) {
         failure = error
-        logger.warn({ err: error, id, attempt }, 'Manga import interrupted')
+        await recordWorkerFailure({ id, kind: 'manga' }, error)
 
         if (error instanceof Error && /worker pool (?:has been )?terminated/i.test(error.message))
           return
@@ -244,7 +260,18 @@ export async function appendImport(
     complete = received === job.size
     await db.update(jobs).set({ received, updated: Date.now(), state: complete ? 'queued' : 'upload' }).where(byId(id))
 
+    if (complete)
+      await recordImport({ id, kind: 'manga' }, 'queued', { received, uploaded: Date.now() })
+    else if (!offset || Math.floor(offset / (32 * 1024 * 1024)) !== Math.floor(received / (32 * 1024 * 1024)))
+      await recordImport({ id, kind: 'manga' }, 'upload', { received })
+
     return { jobId: id, received }
+  }
+  catch (error) {
+    if (!(error instanceof AppError))
+      await recordImport({ id, kind: 'manga' }, 'upload', { error: importError(error), errorStage: 'upload' })
+
+    throw error
   }
   finally {
     busy.delete(id)

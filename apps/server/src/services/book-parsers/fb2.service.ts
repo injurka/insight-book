@@ -4,6 +4,7 @@ import { unlink } from 'node:fs/promises'
 import AdmZip from 'adm-zip'
 import * as cheerio from 'cheerio'
 import { normalizeLanguageCode } from '~/utils/helpers'
+import { uploadImportAsset } from '../import-diagnostics'
 import { storageService } from '../storage.service'
 import { deriveBookAssetDir, extractDataUriImagesFromPages } from './book-asset.utils'
 import { decodeTextBuffer, escapeHtml, HtmlPageBuilder, insertParsedBookToDb, parseBookContent, unreadableBook } from './book-parser.utils'
@@ -160,7 +161,7 @@ export async function processFb2(filePath: string, filename: string, userId: num
     if (cover?.base64) {
       const ext = cover.mime.includes('png') ? '.png' : '.jpg'
       coverKey = `covers/${crypto.randomUUID()}${ext}`
-      await storageService.uploadFile(coverKey, Buffer.from(cover.base64, 'base64'), cover.mime)
+      await uploadImportAsset(coverKey, Buffer.from(cover.base64, 'base64'), cover.mime)
     }
 
     return await insertParsedBookToDb({

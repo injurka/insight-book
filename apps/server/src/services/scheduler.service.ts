@@ -4,10 +4,10 @@ import { db } from '../db'
 import * as schema from '../db/schema'
 import { logger } from '../utils/logger'
 import { executeDump } from './dump.service'
+import { pruneImportDiagnostics } from './import-diagnostics'
 import { sendDailyMotivations } from './push.service'
 import { userEventService } from './user-event.service'
 
-const ONE_DAY_MS = 24 * 60 * 60 * 1000
 const SQLITE_UTC_DATETIME_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
 
 export function parseSqliteUtcTimestamp(value: string): number {
@@ -18,11 +18,26 @@ export function parseSqliteUtcTimestamp(value: string): number {
   return Date.parse(normalized)
 }
 
+export function isDumpDue(lastCreatedAt: string | undefined, now = new Date()): boolean {
+  const midnight = new Date(now)
+  midnight.setHours(
+    0,
+    0,
+    0,
+    0,
+  )
+  const lastStart = lastCreatedAt ? parseSqliteUtcTimestamp(lastCreatedAt) : Number.NaN
+
+  return Number.isNaN(lastStart) || lastStart < midnight.getTime()
+}
+
 let isDumping = false
 
 async function checkAndRunDump() {
   if (isDumping)
     return
+
+  isDumping = true
 
   try {
     const lastDump = await db.query.dumpLogs.findFirst({
@@ -30,13 +45,8 @@ async function checkAndRunDump() {
       orderBy: [desc(schema.dumpLogs.createdAt)],
     })
 
-    const now = Date.now()
-    const lastDumpTime = lastDump ? parseSqliteUtcTimestamp(lastDump.createdAt) : Number.NaN
-
-    if (!lastDump || Number.isNaN(lastDumpTime) || (now - lastDumpTime > ONE_DAY_MS)) {
-      isDumping = true
+    if (isDumpDue(lastDump?.createdAt))
       await executeDump()
-    }
   }
   finally {
     isDumping = false
@@ -150,14 +160,10 @@ export function initScheduler() {
   scheduledJobs.length = 0
 
   if (process.env.ENABLE_AUTO_DUMP === 'true') {
-    schedule(
-      'Резервная копия',
-      '0 3 * * *',
-      checkAndRunDump,
-      5000,
-    )
+    schedule('Резервная копия', '0 3 * * *', checkAndRunDump)
   }
 
+  schedule('Очистка журнала импорта', '45 4 * * *', pruneImportDiagnostics)
   schedule('Сброс лимитов', '*/15 * * * *', checkAndResetLimits)
   schedule('Уведомления', '*/15 * * * *', () => sendDailyMotivations())
   schedule(

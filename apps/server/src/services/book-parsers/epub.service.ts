@@ -4,6 +4,7 @@ import { unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { HTMLElement, parse as parseHtml } from 'node-html-parser'
 import { normalizeLanguageCode } from '~/utils/helpers'
+import { uploadImportAsset } from '../import-diagnostics'
 import { storageService } from '../storage.service'
 import { deriveBookAssetDir, storeBookImageAsset } from './book-asset.utils'
 import { escapeHtml, HtmlPageBuilder, insertParsedBookToDb, unreadableBook } from './book-parser.utils'
@@ -346,7 +347,7 @@ export async function processEpub(filePath: string, filename: string, userId: nu
 
     if (cover) {
       coverKey = `covers/${crypto.randomUUID()}${cover.ext}`
-      await storageService.uploadFile(coverKey, cover.buffer, cover.mime)
+      await uploadImportAsset(coverKey, cover.buffer, cover.mime)
     }
 
     return await insertParsedBookToDb({

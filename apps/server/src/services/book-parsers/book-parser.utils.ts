@@ -6,6 +6,7 @@ import { db } from '../../db'
 import { bookSearchFields } from '../../db/book-search'
 import * as schema from '../../db/schema'
 import { AppError } from '../../utils/errors'
+import { currentImport } from '../import-diagnostics'
 import { rewriteBookAssetPlaceholders } from './book-asset.utils'
 
 // Таблица символов Windows-1251 для байтов 0x80..0xFF
@@ -449,6 +450,8 @@ export interface InsertParsedBookInput {
 }
 
 export async function insertParsedBookToDb(input: InsertParsedBookInput): Promise<number> {
+  await currentImport()?.enter('database', { total: input.pages.length })
+
   return await db.transaction(async (tx) => {
     const [insertedBook] = await tx.insert(schema.books).values({
       userId: input.userId,

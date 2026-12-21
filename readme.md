@@ -118,6 +118,7 @@ ADMIN_USERNAME=admin
 ADMIN_PASSWORD=admin_super_password
 
 # --- Резервное копирование в S3 (Опционально) ---
+# Ежедневно в 03:00 по времени сервера. Пропущенный запуск при рестарте не повторяется.
 ENABLE_AUTO_DUMP=false
 DUMP_MEDIA=false # Если true, то помимо базы данных копируются медиа-файлы
 S3_BUCKET=insight-book-bucket

@@ -23,6 +23,8 @@ const BOOK_WORKERS = {
   '.rar': 'processCbz',
 } as const
 
+export type BookWorker = typeof BOOK_WORKERS[keyof typeof BOOK_WORKERS]
+
 const decoder = new TextDecoder()
 
 async function detectBookExtension(file: Blob): Promise<'.epub' | '.mobi' | undefined> {

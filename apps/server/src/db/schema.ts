@@ -1,4 +1,4 @@
-import type { WordAnalysisFeedbackReason } from '@injurka/insight-book-contracts'
+import type { ImportKind, ImportStage, WordAnalysisFeedbackReason } from '@injurka/insight-book-contracts'
 import { relations, sql } from 'drizzle-orm'
 import {
   blob,
@@ -719,3 +719,37 @@ export const mangaImports = sqliteTable('manga_imports', {
   pages: text('pages', { mode: 'json' }).$type<{ pageNum: number, imageUrl: string, imageWidth: number, imageHeight: number, imageBytes: number }[]>().notNull().default(sql`'[]'`),
   bookId: integer('bookId'),
 })
+
+export const importDiagnostics = sqliteTable('import_diagnostics', {
+  kind: text('kind').$type<ImportKind>().notNull().default('manga'),
+  format: text('format'),
+  writes: integer('writes'),
+  writeErrors: integer('writeErrors'),
+  id: text('id').primaryKey(),
+  storage: text('storage').notNull(),
+  stage: text('stage').$type<ImportStage>().notNull(),
+  error: text('error'),
+  errorStage: text('errorStage'),
+  started: integer('started'),
+  updated: integer('updated').notNull(),
+  size: integer('size'),
+  received: integer('received'),
+  attempt: integer('attempt'),
+  saved: integer('saved'),
+  total: integer('total'),
+  uploaded: integer('uploaded'),
+  queuedAt: integer('queuedAt'),
+  workerStarted: integer('workerStarted'),
+  parseMs: integer('parseMs'),
+  coverMs: integer('coverMs'),
+  pagesMs: integer('pagesMs'),
+  writeMaxMs: integer('writeMaxMs'),
+  slowPage: integer('slowPage'),
+  writeMeanMs: integer('writeMeanMs'),
+  decodeMaxMs: integer('decodeMaxMs'),
+  dbMs: integer('dbMs'),
+  bookId: integer('bookId'),
+}, table => [
+  index('import_diagnostics_updated').on(table.updated),
+  index('import_diagnostics_kind_updated').on(table.kind, table.updated),
+])

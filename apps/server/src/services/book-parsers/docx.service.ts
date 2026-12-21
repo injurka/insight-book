@@ -6,6 +6,7 @@ import AdmZip from 'adm-zip'
 import * as cheerio from 'cheerio'
 import { normalizeLanguageCode } from '~/utils/helpers'
 import { PAGE_SIZE_CHARS } from '../../config'
+import { uploadImportAsset } from '../import-diagnostics'
 import { storageService } from '../storage.service'
 import { deriveBookAssetDir, extractDataUriImagesFromPages } from './book-asset.utils'
 import { insertParsedBookToDb, parseBookContent, unreadableBook } from './book-parser.utils'
@@ -527,7 +528,7 @@ export async function processDocx(filePath: string, filename: string, userId: nu
     if (thumbnail) {
       const ext = thumbnail.mime.split('/')[1]
       coverKey = `covers/${crypto.randomUUID()}.${ext}`
-      await storageService.uploadFile(coverKey, thumbnail.buffer, thumbnail.mime)
+      await uploadImportAsset(coverKey, thumbnail.buffer, thumbnail.mime)
     }
 
     return await insertParsedBookToDb({

@@ -3,7 +3,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { JWT_SECRET } from '../../config'
 import { logger } from '../../utils/logger'
-import { storageService } from '../storage.service'
+import { uploadImportAsset } from '../import-diagnostics'
 
 const BOOK_ASSET_PLACEHOLDER_RE = /\{\{BOOK_ASSET:([a-f0-9]{16}\.webp)\}\}/g
 const DATA_IMAGE_URI_RE = /data:image\/(?:png|jpe?g|webp|gif|bmp|tiff|avif);base64,([A-Z0-9+/=\s]+)/gi
@@ -61,7 +61,7 @@ export async function storeBookImageAsset(folderName: string, rawBuffer: Buffer,
       .webp({ quality: 82 })
       .toBuffer()
 
-    await storageService.uploadFile(`books/${folderName}/images/${filename}`, webpBuffer, 'image/webp')
+    await uploadImportAsset(`books/${folderName}/images/${filename}`, webpBuffer, 'image/webp')
     const placeholder = `{{BOOK_ASSET:${filename}}}`
     cache?.set(hash, placeholder)
 

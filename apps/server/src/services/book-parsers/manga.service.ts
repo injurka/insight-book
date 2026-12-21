@@ -15,6 +15,7 @@ import * as schema from '../../db/schema'
 import { AppError } from '../../utils/errors'
 import { commitOnce } from '../../utils/idempotency'
 import { logger } from '../../utils/logger'
+import { currentImport, uploadImportAsset } from '../import-diagnostics'
 import { storageService } from '../storage.service'
 import { parseBookContent, unreadableBook } from './book-parser.utils'
 
@@ -125,6 +126,8 @@ export async function processCbz(
   const storageFolder = `books/${path.basename(mangaDir)}`
   let coverKey: string | undefined
 
+  const trace = currentImport()
+
   try {
     const archiveEntries = await parseBookContent(() => extractArchiveEntries(filePath, filename))
 
@@ -180,6 +183,7 @@ export async function processCbz(
     const chapters = new Map(toc.map(item => [item.pageNum, item]))
     let chapter: TocItem | undefined
     const coverEntry = imageEntries[0]
+    await trace?.enter('cover', { total: imageEntries.length })
     const coverBuffer = coverEntry.getData()
     const job = importId ? await db.query.mangaImports.findFirst({ where: eq(schema.mangaImports.id, importId) }) : undefined
 
@@ -197,7 +201,8 @@ export async function processCbz(
     if (job)
       await db.update(schema.mangaImports).set({ total: imageEntries.length, cover: coverKey }).where(eq(schema.mangaImports.id, job.id))
 
-    await storageService.uploadFile(coverKey, coverBuffer, imageMime(coverExt))
+    await uploadImportAsset(coverKey, coverBuffer, imageMime(coverExt))
+    await trace?.enter('pages', { saved })
     const coverUrl = `/api/uploads/${coverKey}`
 
     const title = xmlTitle || filename.replace(/\.(cbz|cbr|zip|rar)$/i, '')
@@ -215,11 +220,18 @@ export async function processCbz(
         if (checkpoint[start + offset])
           return checkpoint[start + offset]!
 
+        const decodeStart = performance.now()
         const buffer = pageNum === 1 ? coverBuffer : entry.getData()
         const dimensions = pageNum === 1 ? coverMetadata : await readImageMetadata(buffer)
         const ext = `.${dimensions.format}`
         const key = `${storageFolder}/page_${pageNum}${ext}`
-        const imageUrl = await storageService.uploadFile(key, buffer, imageMime(ext))
+        trace?.decoded(performance.now() - decodeStart)
+        const imageUrl = await uploadImportAsset(
+          key,
+          buffer,
+          imageMime(ext),
+          pageNum,
+        )
 
         report?.(++saved, imageEntries.length)
 
@@ -251,8 +263,11 @@ export async function processCbz(
 
       if (job && start + batch.length > resumed)
         await db.update(schema.mangaImports).set({ pages: checkpoint, updated: Date.now() }).where(eq(schema.mangaImports.id, job.id))
+
+      await trace?.progress(saved, imageEntries.length)
     }
 
+    await trace?.enter('database')
     const bookId = await db.transaction(async (tx) => {
       const [insertedBook] = await tx.insert(schema.books).values({
         userId,
@@ -345,13 +360,21 @@ export async function appendMangaChapter(
 
   try {
     const pages: { imageUrl: string, imageWidth: number, imageHeight: number }[] = []
+    const trace = currentImport()
+    await trace?.enter('pages')
     const sortedFiles = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 
     for (const [index, file] of sortedFiles.entries()) {
       const bytes = await file.bytes()
       const { width, height, format } = await readImageMetadata(bytes)
       const ext = `.${format}`
-      const imageUrl = await storageService.uploadFile(`${folder}/page_${index + 1}${ext}`, bytes, imageMime(ext))
+      const imageUrl = await uploadImportAsset(
+        `${folder}/page_${index + 1}${ext}`,
+        bytes,
+        imageMime(ext),
+        index + 1,
+      )
+      await trace?.progress(index + 1, files.length)
 
       pages.push({ imageUrl, imageWidth: width, imageHeight: height })
     }
@@ -367,10 +390,11 @@ export async function appendMangaChapter(
       const firstFile = sortedFiles[0]
       const ext = path.extname(pages[0].imageUrl)
       coverKey = `covers/${crypto.randomUUID()}${ext}`
-      await storageService.uploadFile(coverKey, await firstFile.bytes(), imageMime(ext))
+      await uploadImportAsset(coverKey, await firstFile.bytes(), imageMime(ext))
       preUploadedCoverUrl = `/api/uploads/${coverKey}`
     }
 
+    await trace?.enter('database')
     const committed = await commitOnce(context, async (tx) => {
       const currentBook = await tx.query.books.findFirst({ where: eq(schema.books.id, book.id) })
 
