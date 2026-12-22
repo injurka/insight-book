@@ -108,7 +108,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "@vue/test-utils": "^2.6.0",
     "eslint": "catalog:",
-    "eslint-plugin-storybook": "^10.6.9",
+    "eslint-plugin-storybook": "^11.0.6",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "jsdom": "31.0.1",
