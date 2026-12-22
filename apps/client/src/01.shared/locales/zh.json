@@ -1,4 +1,58 @@
 {
+  "chatgpt": {
+    "region": "OpenAI 因连接所在地区拒绝了请求。请检查您所在地区是否支持该服务。",
+    "manage": "管理用量",
+    "connect": "使用 ChatGPT 继续",
+    "disconnect": "断开连接",
+    "description": "模型仅在本次会话生效。识别文字和生成元数据时可能向 ChatGPT 发送页面和封面。服务器处理结果、语音合成和语音识别。",
+    "default": "默认",
+    "model": "文本模型",
+    "usage": "正在使用 ChatGPT 套餐额度。",
+    "login": "无法连接，请在浏览器中重新登录。",
+    "limit": "已达到 ChatGPT 用量上限。",
+    "expired": "请断开连接并重新登录。",
+    "failed": "ChatGPT 解析失败。",
+    "server": "服务器",
+    "ocrHelp": "阅读或下载漫画时使用常规识别。点击阅读器中的重试按钮可增强识别。ChatGPT 结果缓存在本设备上。仅管理员可重新运行服务器识别。",
+    "improve": "使用 {model} 增强识别",
+    "stats": "ChatGPT 用量",
+    "local": "仅统计本设备上此用户最近 30 天内完成的请求，不含缓存命中。剩余额度请查看 ChatGPT。",
+    "empty": "此期间无请求。",
+    "missing": "部分响应缺少令牌数据。",
+    "period": "时间段",
+    "group": "分组",
+    "periods": {
+      "d1": "今天",
+      "d7": "最近 7 天",
+      "d30": "最近 30 天"
+    },
+    "by": {
+      "model": "按模型",
+      "feature": "按功能"
+    },
+    "total": "合计",
+    "tokens": "令牌 · {count}",
+    "split": "输入 · {input}    输出 · {output}",
+    "requests": "请求 · {calls} · 平均 {seconds} 秒",
+    "features": {
+      "ocr": "漫画文字识别",
+      "enhanced": "增强识别",
+      "word": "单词分析",
+      "sentence": "句子分析",
+      "analyze": "文本分析",
+      "analyze-batch": "批量分析",
+      "analyze-book": "书籍分析",
+      "suggest-metadata": "书籍元数据",
+      "generate-examples": "例句",
+      "auto-fill": "自动填写卡片",
+      "deep-dive": "深入测验",
+      "chat": "词典对话",
+      "import": "导入词典",
+      "deck": "书籍卡片",
+      "quiz": "测验",
+      "generate": "插件与生成"
+    }
+  },
   "manga": {
     "draft": "草稿 · 暂无页面",
     "addFirstChapter": "添加第一章",

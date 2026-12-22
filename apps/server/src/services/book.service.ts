@@ -514,7 +514,7 @@ export class BookService {
     if (!book || book.type !== 'manga' || (book.userId !== userId && !book.isPublic))
       throw new AppError(404, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'Manga page not found')
 
-    if (refresh) {
+    if (refresh && !config.deviceGenerate) {
       const user = await this.bookRepo.getUserRole(userId)
 
       if (user?.role !== 'admin')
@@ -523,6 +523,28 @@ export class BookService {
 
     const language = normalizeLanguageCode(book.language)
     const ocrVersion = mangaOcrVersion(book, { model: config.ocrModel, refinementModel: config.ocrRefinementModel })
+
+    // Personal OCR must never replace a shared page or join another user's job.
+    if (config.deviceGenerate) {
+      const row = await this.bookRepo.getMangaPage(bookId, pageNum)
+
+      if (!row)
+        throw new AppError(404, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'Manga page not found')
+
+      const blocks = await recognizeMangaImage(
+        row,
+        userId,
+        language,
+        book.textDirection,
+        config,
+      )
+      const { processedBlocks } = blocks.length
+        ? await runWorkerTask<{ processedBlocks: unknown[] }>('tokenizeOcrBlocks', { blocks, language })
+        : { processedBlocks: [] }
+      const revision = row.ocrVersion === ocrVersion ? row.ocrRevision : null
+
+      return { ocrVersion: pageOcrVersion(ocrVersion, revision), ocrBlocks: processedBlocks }
+    }
 
     return singleflight.do(`ocr:${bookId}:${pageNum}:${ocrVersion}`, async () => {
       const row = await this.bookRepo.getMangaPage(bookId, pageNum)

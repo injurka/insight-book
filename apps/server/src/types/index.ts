@@ -230,6 +230,8 @@ export interface UserDictItem {
 }
 
 export interface LlmConfig {
+  deviceId?: string
+  deviceGenerate?: (messages: ModelMessage[]) => Promise<string>
   url: string
   key?: string
   model?: string
