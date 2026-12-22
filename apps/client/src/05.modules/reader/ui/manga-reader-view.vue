@@ -463,6 +463,7 @@ onUnmounted(() => {
 }
 
 .manga-layout-wrapper {
+  flex: 1 0 auto;
   display: flex;
   padding-inline: 16px;
 

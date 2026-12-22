@@ -34,10 +34,10 @@ export function usePanZoom(containerRef: Ref<HTMLElement | null>, wrapperRef: Re
     if (!wrapper || !container || !wrapper.offsetWidth || !wrapper.offsetHeight)
       return
 
-    // Scale is relative to the top-left. Keep at least the unscaled
-    // rectangle covered, even while the CSS transform is transitioning.
+    // The viewport can be taller than the original scan.
     panX.value = Math.max(wrapper.offsetWidth * (1 - scale.value), Math.min(0, panX.value))
-    panY.value = Math.max(wrapper.offsetHeight * (1 - scale.value), Math.min(0, panY.value))
+    const overflowY = Math.max(0, wrapper.offsetHeight * scale.value - container.clientHeight)
+    panY.value = overflowY ? Math.max(-overflowY, Math.min(0, panY.value)) : 0
   }
 
   function zoomBy(factor: number) {
@@ -247,8 +247,11 @@ export function usePanZoom(containerRef: Ref<HTMLElement | null>, wrapperRef: Re
   }
 
   const observer = new ResizeObserver(clampPan)
-  watch(wrapperRef, (wrapper) => {
+  watch([containerRef, wrapperRef], ([container, wrapper]) => {
     observer.disconnect()
+
+    if (container)
+      observer.observe(container)
 
     if (wrapper)
       observer.observe(wrapper)

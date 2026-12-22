@@ -110,6 +110,25 @@ describe('usePanZoom', () => {
     wrapper.unmount()
   })
 
+  it('keeps the bottom edge visible when the viewport is taller than the original scan', async () => {
+    const { api, wrapper, container, wrapperEl } = setupPanZoom()
+    await nextTick()
+    Object.defineProperty(container, 'clientHeight', { value: 900 })
+    Object.defineProperty(wrapperEl, 'offsetHeight', { value: 700 })
+    Object.defineProperty(wrapperEl, 'offsetWidth', { value: 500 })
+
+    api.zoomBy(1.2)
+    wheel(container, { deltaY: 1000 })
+    expect(api.panY.value).toBe(0)
+
+    api.zoomBy(2)
+    wheel(container, { deltaY: 2000 })
+    expect(api.panY.value).toBe(900 - 700 * 2.4)
+    wheel(container, { deltaY: -2000 })
+    expect(api.panY.value).toBe(0)
+    wrapper.unmount()
+  })
+
   it('pans with plain wheel while zoomed in', async () => {
     const { api, wrapper, container } = setupPanZoom()
     await nextTick()
