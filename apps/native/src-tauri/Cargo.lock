@@ -71,6 +71,7 @@ name = "app"
 version = "3.23.1"
 dependencies = [
  "futures-util",
+ "gtk",
  "hex",
  "keyring",
  "log",
@@ -89,6 +90,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tokio",
  "url",
+ "webkit2gtk",
 ]
 
 [[package]]

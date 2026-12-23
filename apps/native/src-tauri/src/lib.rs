@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+mod linux_rendering;
 use std::fs;
 use std::path::PathBuf;
 use tauri::Manager;
@@ -579,6 +581,10 @@ pub fn run() {
             auth_clear_refresh_token
         ])
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                window.with_webview(|webview| linux_rendering::configure(&webview.inner()))?;
+            }
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
