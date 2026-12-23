@@ -1,3 +1,4 @@
+mod chatgpt;
 use std::fs;
 use std::path::PathBuf;
 use tauri::Manager;
@@ -564,6 +565,7 @@ pub fn run() {
 
     builder
         .invoke_handler(tauri::generate_handler![
+            chatgpt::chatgpt_login, chatgpt::chatgpt_logout, chatgpt::chatgpt_analysis,
             is_hyprland,
             request_sync_notification_permission,
             start_sync_progress_notification,

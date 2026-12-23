@@ -501,7 +501,8 @@ export class DictionaryService {
     userPromptText?: string,
     config?: LlmConfig,
   ) {
-    await checkTokenLimit(userId)
+    if (!config?.deviceGenerate)
+      await checkTokenLimit(userId)
 
     let systemPrompt = getDictionaryChatPrompt(uiLanguage)
 
@@ -555,6 +556,9 @@ export class DictionaryService {
           await this.dictRepo.fillImportedWord(userId, card, result)
       }
       catch (err) {
+        if (config.deviceGenerate)
+          throw err
+
         logger.error({ wordId: card.id, err }, 'Failed to autofill word')
       }
     }
@@ -617,14 +621,18 @@ export class DictionaryService {
     ))
 
     if (autoFill && missing.length) {
-      void this.processAutofillInBackground(
+      const filling = this.processAutofillInBackground(
         userId,
         targetLang,
         missing.slice(0, MAX_CSV_AUTOFILL_WORDS),
         language,
         config,
       )
-        .catch(err => logger.error(err, 'Background autofill loop crashed'))
+
+      if (config.deviceGenerate)
+        await filling
+      else
+        void filling.catch(err => logger.error(err, 'Background autofill loop crashed'))
     }
 
     return { added, updated }

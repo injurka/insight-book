@@ -1,4 +1,58 @@
 {
+  "chatgpt": {
+    "region": "OpenAI rejected the request due to the connection region. Check service availability in your region.",
+    "manage": "Manage usage",
+    "connect": "Continue with ChatGPT",
+    "disconnect": "Disconnect",
+    "description": "Models apply for this session. ChatGPT may receive pages and covers for OCR and metadata. The server processes results and handles speech synthesis and transcription.",
+    "default": "Default",
+    "model": "Text model",
+    "usage": "Using ChatGPT plan",
+    "login": "Could not connect. Try signing in again in your browser.",
+    "limit": "ChatGPT usage limit reached.",
+    "expired": "Disconnect and sign in again.",
+    "failed": "ChatGPT analysis failed.",
+    "server": "Server",
+    "ocrHelp": "Standard OCR runs while reading or downloading manga. Use the retry button in the reader for enhanced OCR. ChatGPT results stay in this device’s cache. Only admins can refresh server OCR.",
+    "improve": "Improve OCR with {model}",
+    "stats": "ChatGPT usage",
+    "local": "Completed requests for this profile on this device over the last 30 days. Cache hits are excluded. Check ChatGPT for remaining plan usage.",
+    "empty": "No requests in this period.",
+    "missing": "Some responses lacked token counts.",
+    "period": "Period",
+    "group": "Group by",
+    "periods": {
+      "d1": "Today",
+      "d7": "Last 7 days",
+      "d30": "Last 30 days"
+    },
+    "by": {
+      "model": "By model",
+      "feature": "By feature"
+    },
+    "total": "Total",
+    "tokens": "Tokens · {count}",
+    "split": "Input · {input}    Output · {output}",
+    "requests": "Requests · {calls} · {seconds} s average",
+    "features": {
+      "ocr": "Manga OCR",
+      "enhanced": "Enhanced OCR",
+      "word": "Word analysis",
+      "sentence": "Sentence analysis",
+      "analyze": "Text analysis",
+      "analyze-batch": "Batch analysis",
+      "analyze-book": "Book analysis",
+      "suggest-metadata": "Book metadata",
+      "generate-examples": "Examples",
+      "auto-fill": "Card autofill",
+      "deep-dive": "Deep dive quizzes",
+      "chat": "Dictionary chat",
+      "import": "Dictionary import",
+      "deck": "Book cards",
+      "quiz": "Quizzes",
+      "generate": "Plugins and generation"
+    }
+  },
   "manga": {
     "draft": "Draft · no pages",
     "addFirstChapter": "Add first chapter",
