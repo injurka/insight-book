@@ -24,7 +24,6 @@ import { storageService } from '../services/storage.service'
 import { getCachedTts, transcribeAudio } from '../services/tts.service'
 import { optionalAuthPlugin } from '../utils/auth'
 import { CACHE_PROFILES, cachePlugin } from '../utils/cache'
-import { runText } from '../utils/device-text'
 import { AppError, handleElysiaError } from '../utils/errors'
 import { isSafePublicImageFilename, PUBLIC_MEDIA_SECURITY_HEADERS } from '../utils/image-upload'
 import { createRateLimiter, getClientIp } from '../utils/rate-limit'
@@ -72,7 +71,7 @@ export const bookController = new Elysia({ prefix: '/api/books' })
   .post('/:id/suggest-metadata', ({ params: { id }, userId, request }) => {
     metadataLimiter(`book-metadata:${userId}`)
 
-    return runText(request, userId!, config => suggestBookMetadata(Number(id), userId!, config))
+    return suggestBookMetadata(Number(id), userId!, extractLlmConfig(request))
   }, { requireAuth: true, params: t.Object({ id: t.Numeric({ minimum: 1 }) }) })
   .get('/:id/info', async ({ params: { id }, userId, query }) => {
     const targetLang = (query.targetLang as string) || 'ru'
@@ -103,9 +102,9 @@ export const bookController = new Elysia({ prefix: '/api/books' })
     body: UpdateBookSchema,
   })
   .post('/:id/analyze-book', async ({ params: { id }, userId, request }) => {
-    return runText(request, userId!, async (config) => {
-      return bookAnalysisService.analyzeBookStats(Number(id), userId!, config)
-    })
+    const config = extractLlmConfig(request)
+
+    return bookAnalysisService.analyzeBookStats(Number(id), userId!, config)
   }, { requireAuth: true })
   .patch('/:id/cover', async ({ params: { id }, userId, body }) => {
     const file = body.file as File
@@ -209,18 +208,6 @@ export const bookController = new Elysia({ prefix: '/api/books' })
   }, { requireAuth: true, cache: 'shortPrivate' })
   .post('/:id/page/:pageNum/read', ({ params, userId }) =>
     bookService.confirmMangaRead(Number(params.id), Number(params.pageNum), userId!), { requireAuth: true })
-  .post('/:id/page/:pageNum/ocr-device', ({ params, userId, request }) =>
-    runText(request, userId!, async (config) => {
-      if (!config.deviceGenerate)
-        throw new AppError(400, 'DEVICE_REQUIRED', 'Device OCR requires a connected model')
-
-      return bookService.getMangaOcr(
-        Number(params.id),
-        Number(params.pageNum),
-        userId!,
-        config,
-      )
-    }), { requireAuth: true })
   .post('/:id/page/:pageNum/ocr', ({ params, userId, request, query }) =>
     bookService.getMangaOcr(
       Number(params.id),
@@ -369,20 +356,19 @@ export const bookController = new Elysia({ prefix: '/api/books' })
     request,
   }) => {
     const targetLang = (body.refresh && body.targetLanguage) || (query.targetLang as string) || body.targetLanguage || 'ru'
+    const config = extractLlmConfig(request)
 
-    return runText(request, userId!, async (config) => {
-      return bookAnalysisService.analyzeSentence(
-        Number(id),
-        userId!,
-        body.sentence,
-        body.language,
-        body.context || '',
-        targetLang,
-        body.type,
-        config,
-        body.refresh,
-      )
-    })
+    return bookAnalysisService.analyzeSentence(
+      Number(id),
+      userId!,
+      body.sentence,
+      body.language,
+      body.context || '',
+      targetLang,
+      body.type,
+      config,
+      body.refresh,
+    )
   }, {
     requireAuth: true,
     body: AnalyzeSentenceRequestSchema,
@@ -417,19 +403,17 @@ export const bookController = new Elysia({ prefix: '/api/books' })
     request,
   }) => {
     const targetLang = (query.targetLang as string) || body.targetLanguage || 'ru'
+    const config = extractLlmConfig(request)
+    const results = await bookAnalysisService.analyzeBatch(
+      Number(id),
+      userId!,
+      body.items as BatchAnalysisRequest[],
+      body.language,
+      targetLang,
+      config,
+    )
 
-    return runText(request, userId!, async (config) => {
-      const results = await bookAnalysisService.analyzeBatch(
-        Number(id),
-        userId!,
-        body.items as BatchAnalysisRequest[],
-        body.language,
-        targetLang,
-        config,
-      )
-
-      return { results }
-    })
+    return { results }
   }, {
     requireAuth: true,
     body: AnalyzeBatchRequestSchema,

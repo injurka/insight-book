@@ -36,16 +36,12 @@ tauri-plugin-http = "2"
 tauri-plugin-deep-link = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-apk-installer = { path = "./plugins/apk-installer" }
-reqwest = { version = "0.12", default-features = false, features = [ "rustls-tls", "stream", "json" ] }
+reqwest = { version = "0.12", default-features = false, features = [ "rustls-tls", "stream" ] }
 futures-util = "0.3"
-tokio = { version = "1", features = ["fs", "io-util", "sync", "net", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "sync"] }
 sha2 = "0.10"
-base64 = "0.22"
-rand = "0.8"
-jsonwebtoken = { version = "9", default-features = false }
 hex = "0.4"
 url = "2"
-uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 keyring = { version = "3", features = [ "apple-native", "windows-native", "sync-secret-service", "crypto-rust" ] }

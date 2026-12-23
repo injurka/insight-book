@@ -16,7 +16,6 @@ import { observeImport } from '../services/import-diagnostics'
 import { checkPronunciationAudio, generateDeepDiveQuiz, generateWordAutoFill, generateWordExamples } from '../services/llm.service'
 import { authPlugin } from '../utils/auth'
 import { cachePlugin } from '../utils/cache'
-import { runText } from '../utils/device-text'
 import { AppError, handleElysiaError } from '../utils/errors'
 import { extractLlmConfig, normalizeLanguageCode, safeDecodeUriComponent } from '../utils/helpers'
 import { withIdempotency } from '../utils/idempotency'
@@ -78,14 +77,14 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     query,
     request,
   }) =>
-    runText(request, userId, config => bookDeckService.generate(
+    bookDeckService.generate(
       params.id,
       body.word,
       userId,
       normalizeLanguageCode(query.targetLang || 'ru'),
-      config,
+      extractLlmConfig(request),
       body.regenerate ?? false,
-    )), {
+    ), {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
     body: t.Object({ word: t.String({ minLength: 1, maxLength: 100 }), regenerate: t.Optional(t.Boolean()) }),
   })
@@ -181,51 +180,48 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     body: BulkWordActionRequestSchema,
   })
   .post('/generate-examples', async ({ userId, body, query, request }) => {
-    return runText(request, userId, async (config) => {
-      const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
-      const result = await generateWordExamples(
-        userId,
-        body.word,
-        normalizeLanguageCode(body.language),
-        targetLang,
-        config,
-      )
+    const config = extractLlmConfig(request)
+    const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
+    const result = await generateWordExamples(
+      userId,
+      body.word,
+      normalizeLanguageCode(body.language),
+      targetLang,
+      config,
+    )
 
-      return result
-    })
+    return result
   }, {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
     body: GenerateExamplesRequestSchema,
   })
   .post('/auto-fill', async ({ userId, body, query, request }) => {
-    return runText(request, userId, async (config) => {
-      const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
+    const config = extractLlmConfig(request)
+    const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
 
-      return await generateWordAutoFill(
-        userId,
-        body.word,
-        normalizeLanguageCode(body.language || 'en'),
-        targetLang,
-        config,
-      )
-    })
+    return await generateWordAutoFill(
+      userId,
+      body.word,
+      normalizeLanguageCode(body.language || 'en'),
+      targetLang,
+      config,
+    )
   }, {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
     body: t.Object({ word: t.String(), language: t.Optional(t.String()) }),
   })
   .post('/deep-dive', async ({ userId, body, query, request }) => {
-    return runText(request, userId, async (config) => {
-      const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
+    const config = extractLlmConfig(request)
+    const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
 
-      return await generateDeepDiveQuiz(
-        userId,
-        body.word,
-        normalizeLanguageCode(body.language),
-        targetLang,
-        body.mode,
-        config,
-      )
-    })
+    return await generateDeepDiveQuiz(
+      userId,
+      body.word,
+      normalizeLanguageCode(body.language),
+      targetLang,
+      body.mode,
+      config,
+    )
   }, {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
     body: DeepDiveRequestSchema,
@@ -252,19 +248,18 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
     params: t.Object({ id: t.String() }),
   })
   .post('/chat', async ({ userId, body, request }) => {
-    return runText(request, userId, async (config) => {
-      const result = await dictionaryService.dictionaryChat(
-        userId,
-        body.word,
-        body.language,
-        body.uiLanguage,
-        body.customPromptId,
-        body.userPromptText,
-        config,
-      )
+    const config = extractLlmConfig(request)
+    const result = await dictionaryService.dictionaryChat(
+      userId,
+      body.word,
+      body.language,
+      body.uiLanguage,
+      body.customPromptId,
+      body.userPromptText,
+      config,
+    )
 
-      return { response: result }
-    })
+    return { response: result }
   }, {
     body: t.Object({
       word: t.String(),
@@ -331,17 +326,15 @@ export const dictionaryController = new Elysia({ prefix: '/api/dictionary' })
   })
   .post('/import', async ({ userId, body, query, request }) => {
     const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
+    const config = extractLlmConfig(request)
+    const counts = await observeImport('dictionary', { format: 'csv', total: body.rows.length }, () => dictionaryService.importCsv(
+      userId,
+      body,
+      targetLang,
+      config,
+    ))
 
-    return runText(request, userId, async (config) => {
-      const counts = await observeImport('dictionary', { format: 'csv', total: body.rows.length }, () => dictionaryService.importCsv(
-        userId,
-        body,
-        targetLang,
-        config,
-      ))
-
-      return { success: true, ...counts }
-    })
+    return { success: true, ...counts }
   }, {
     query: t.Object({ targetLang: t.Optional(t.String()) }),
     body: ImportCsvRequestSchema,

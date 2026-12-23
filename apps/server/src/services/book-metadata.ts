@@ -131,9 +131,7 @@ export async function suggestBookMetadata(id: number, userId: number, config: Ll
   if (!config.url || !config.model)
     throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')
 
-  if (!config?.deviceGenerate)
-    await checkTokenLimit(userId)
-
+  await checkTokenLimit(userId)
   const manga = book.type === 'manga'
   const cover = await thumbnail(book.coverUrl).catch(() => undefined)
   const images: string[] = cover ? [cover] : []

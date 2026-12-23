@@ -9,7 +9,6 @@ import { api } from '~/01.shared/services/api.service'
 import { offlineService } from '~/01.shared/services/offline.service'
 import { LlmAnalysisSchema } from '~/01.shared/types/schemas/analysis.schema'
 import { TtsResultSchema } from '~/01.shared/types/schemas/tts.schema'
-import { analyzeWithChatGPT, chatgpt } from './chatgpt'
 
 const SentenceCacheResultsSchema = z.object({
   results: z.array(z.object({
@@ -32,7 +31,6 @@ const LookupWordResponseSchema = z.object({
 })
 
 export interface IAnalysisRepository {
-  chatgpt: typeof chatgpt
   getAllCacheAll: (bookId: number, targetLang?: string) => Promise<{ results: { sentence: string, analysis: LlmAnalysis }[] }>
   checkCache: (bookId: number, items: { text: string, type: 'sentence' | 'word' }[], language: string, signal?: AbortSignal) => Promise<{ results: { sentence: string, analysis: LlmAnalysis }[] }>
   analyzeBatch: (bookId: number, items: { id: string, sentence: string, context?: string, type: 'sentence' | 'word' }[], language: string, signal?: AbortSignal) => Promise<{ results: { id: string, analysis: LlmAnalysis }[] }>
@@ -57,8 +55,6 @@ export interface IAnalysisRepository {
 }
 
 export class DefaultAnalysisRepository implements IAnalysisRepository {
-  readonly chatgpt = chatgpt
-
   async getAllCacheAll(bookId: number, targetLang?: string) {
     const raw = await api.books.getAllCacheAll(bookId, targetLang)
 
@@ -138,17 +134,6 @@ export class DefaultAnalysisRepository implements IAnalysisRepository {
     catch (e) {
       console.warn('Failed to retrieve from local cache:', e)
     }
-
-    const personal = await analyzeWithChatGPT(
-      type,
-      text,
-      language,
-      context,
-      signal,
-    )
-
-    if (personal)
-      return personal
 
     const res = await api.books.analyze(
       bookId,

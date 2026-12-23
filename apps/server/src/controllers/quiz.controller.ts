@@ -3,9 +3,8 @@ import { Elysia, t } from 'elysia'
 import { quizService } from '../services/quiz.service'
 import { userEventService } from '../services/user-event.service'
 import { authPlugin } from '../utils/auth'
-import { runText } from '../utils/device-text'
 import { handleElysiaError } from '../utils/errors'
-import { normalizeLanguageCode } from '../utils/helpers'
+import { extractLlmConfig, normalizeLanguageCode } from '../utils/helpers'
 
 export const quizRouter = new Elysia({ prefix: '/api/quiz' })
   .use(authPlugin)
@@ -18,18 +17,17 @@ export const quizRouter = new Elysia({ prefix: '/api/quiz' })
     query: t.Object({ language: t.Optional(t.String()) }),
   })
   .post('/generate', async ({ userId, body, query, request }) => {
-    return runText(request, userId, async (config) => {
-      const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
-      const normalizedLang = normalizeLanguageCode(body.language)
+    const config = extractLlmConfig(request)
+    const targetLang = normalizeLanguageCode(query.targetLang || 'ru')
+    const normalizedLang = normalizeLanguageCode(body.language)
 
-      return await quizService.generateQuiz(
-        userId,
-        normalizedLang,
-        targetLang,
-        body.levelValue,
-        config,
-      )
-    })
+    return await quizService.generateQuiz(
+      userId,
+      normalizedLang,
+      targetLang,
+      body.levelValue,
+      config,
+    )
   }, {
     body: QuizGenerateRequestSchema,
     query: t.Object({ targetLang: t.Optional(t.String()) }),

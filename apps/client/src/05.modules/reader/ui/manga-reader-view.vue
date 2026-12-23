@@ -2,7 +2,6 @@
 import { Icon } from '@iconify/vue'
 import { computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
 import { useAppWakeLock } from '~/01.shared/composables/use-app-wake-lock'
 import { useDelayedLoading } from '~/01.shared/composables/use-delayed-loading'
 import { lazyComponent } from '~/01.shared/lib/lazy-component'
@@ -80,7 +79,6 @@ const {
 const { isHeaderVisible, onScroll } = useReaderScroll(saveScrollPosition, closeBubblePopover, isRestoringScroll)
 const { parallelTranslations } = useReaderContent()
 const auth = useAuthStore()
-const repos = useRepos()
 
 const GrammarPopover = lazyComponent(() => import('~/04.features/analysis/ui/popover/grammar-popover.vue'))
 const BubblePopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/bubble-popover.vue'))
@@ -90,9 +88,7 @@ const SentenceAnalysis = lazyComponent(() => import('~/05.modules/analysis/ui/se
 const WordPopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/word-popover.vue'))
 const fitWidth = ref(false)
 
-const enhancedModel = computed(() => repos.analysis.chatgpt?.selection.enhanced)
-const canRefreshOcr = computed(() => Boolean(enhancedModel.value) || auth.user?.role === 'admin')
-const refreshLabel = computed(() => enhancedModel.value ? t('chatgpt.improve', { model: enhancedModel.value }) : t('manga.refresh'))
+const canRefreshOcr = computed(() => auth.user?.role === 'admin')
 const parallel = computed(() => settingsStore.parallelViewMode !== 'none'
   && readerStore.currentBook?.language !== settingsStore.appLanguage)
 const bubbles = computed(() => (readerStore.currentPage?.ocrBlocks ?? []).map((box, idx) => ({
@@ -199,11 +195,11 @@ onUnmounted(() => {
           <Icon :icon="fitWidth ? 'mdi:fit-to-screen-outline' : 'mdi:arrow-expand-horizontal'" />
         </KitBtn>
       </KitTooltip>
-      <KitTooltip v-if="canRefreshOcr && readerStore.mangaOcrState === 'ready'" :text="refreshLabel" placement="bottom">
+      <KitTooltip v-if="canRefreshOcr && readerStore.mangaOcrState === 'ready'" :text="t('manga.refresh')" placement="bottom">
         <KitBtn
           size="sm"
           variant="text"
-          :aria-label="refreshLabel"
+          :aria-label="t('manga.refresh')"
           @click="readerStore.loadMangaOcr(true)"
         >
           <Icon icon="mdi:refresh" />

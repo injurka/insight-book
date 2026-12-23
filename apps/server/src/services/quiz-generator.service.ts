@@ -16,8 +16,7 @@ export async function generateDeepDiveQuiz(
   mode: 'collocations' | 'radicals',
   config: LlmConfig,
 ): Promise<DeepDiveQuizResponse> {
-  if (!config?.deviceGenerate)
-    await checkTokenLimit(userId)
+  await checkTokenLimit(userId)
 
   if (!config.url)
     throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')
@@ -170,8 +169,7 @@ export async function generateLevelQuiz(
   words: string[],
   config: LlmConfig,
 ): Promise<QuizQuestion[]> {
-  if (!config?.deviceGenerate)
-    await checkTokenLimit(userId)
+  await checkTokenLimit(userId)
 
   if (!config.url)
     throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')

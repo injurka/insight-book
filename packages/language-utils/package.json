@@ -4,8 +4,7 @@
   "version": "1.0.0",
   "private": true,
   "exports": {
-    ".": "./src/index.ts",
-    "./analysis-prompt": "./src/analysis-prompt.ts"
+    ".": "./src/index.ts"
   },
   "main": "src/index.ts",
   "scripts": {

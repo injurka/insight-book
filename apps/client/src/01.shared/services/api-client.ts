@@ -1,4 +1,3 @@
-import type { FetchOptions } from 'ofetch'
 import type { UploadProgress } from '../types/models'
 import { ofetch } from 'ofetch'
 import { API_URL, isTauri } from '~/01.shared/lib/env'
@@ -102,7 +101,7 @@ export function fetchWithSession(input: RequestInfo | URL, init?: RequestInit): 
   return apiFetchImplementation(input, init)
 }
 
-const serverRequest = ofetch.create({
+export const request = ofetch.create({
   baseURL: BASE_API_URL,
   // A mobile WebView can keep a dead TCP connection pending indefinitely.
   // Bound requests with a client timeout (combined with any caller AbortSignal
@@ -237,99 +236,3 @@ const serverRequest = ofetch.create({
   // Используем нативный fetch плагина HTTP для Tauri, если находимся в окружении десктопного/мобильного приложения
   fetch: fetchWithSession as typeof globalThis.fetch,
 })
-
-const interactiveTextRoutes = [
-  /^\/api\/books\/\d+\/(?:analyze|analyze-batch|analyze-book|suggest-metadata)$/,
-  /^\/api\/dictionary\/(?:generate-examples|auto-fill|deep-dive|chat|import|book-deck\/[\w-]+\/generate)$/,
-  /^\/api\/(?:llm\/(?:analyze|generate)|quiz\/generate)$/,
-]
-
-function generationFeature(url: string) {
-  if (/^\/api\/books\/\d+\/page\/\d+\/ocr(?:\?refresh=true)?$/.test(url))
-    return url.endsWith('?refresh=true') ? 'enhanced' : 'ocr'
-
-  if (!interactiveTextRoutes.some(route => route.test(url)))
-    return
-
-  if (url.includes('/book-deck/'))
-    return 'deck'
-
-  if (url.startsWith('/api/quiz/'))
-    return 'quiz'
-
-  return url.split('/').pop()
-}
-
-export async function request<T = unknown>(url: string, options?: FetchOptions<'json'>): Promise<T> {
-  const feature = isTauri && options?.method === 'POST' ? generationFeature(url) : undefined
-
-  if (!feature || !options)
-    return serverRequest<T>(url, options)
-
-  const { deviceTextSession } = await import('../repositories/chatgpt')
-  const device = deviceTextSession(feature)
-
-  if (!device)
-    return serverRequest<T>(url, options)
-
-  const path = feature === 'ocr' || feature === 'enhanced' ? `${url.split('?')[0]}-device` : url
-
-  return runDeviceRequest<T>(path, options, device)
-}
-
-type Device = NonNullable<ReturnType<typeof import('../repositories/chatgpt').deviceTextSession>>
-
-interface DeviceTurn {
-  deviceTurn: string
-  messages: Parameters<Device['generate']>[0]
-}
-
-function isDeviceTurn(value: unknown): value is DeviceTurn {
-  return !!value && typeof value === 'object' && 'deviceTurn' in value && typeof value.deviceTurn === 'string'
-    && 'messages' in value && Array.isArray(value.messages)
-}
-
-async function runDeviceRequest<T>(url: string, options: FetchOptions<'json'>, device: Device): Promise<T> {
-  const { signal } = options
-  device.check(signal)
-  const headers = new Headers(options.headers)
-  headers.set('X-Custom-Llm-Url', 'insight-device://v1')
-  headers.set('X-Custom-Llm-Model', device.model)
-  headers.delete('X-Custom-Llm-Key')
-  let result = await serverRequest<T | DeviceTurn>(url, { ...options, withLlm: false, headers, retry: 0 })
-  const limit = url === '/api/dictionary/import' ? 200 : 6
-  let turns = 0
-
-  while (isDeviceTurn(result)) {
-    const ticket = result.deviceTurn
-    let text: string
-
-    try {
-      if (++turns > limit)
-        throw new Error('Unexpected number of generation requests')
-
-      text = await device.generate(result.messages, signal)
-    }
-    catch (error) {
-      void serverRequest('/api/llm/device-result', {
-        method: 'POST',
-        body: { ticket, text: null },
-        retry: 0,
-        silentErrors: true,
-      }).catch(() => {})
-      throw error
-    }
-
-    result = await serverRequest<T | DeviceTurn>('/api/llm/device-result', {
-      method: 'POST',
-      body: { ticket, text },
-      signal,
-      retry: 0,
-      silentErrors: options.silentErrors,
-    })
-  }
-
-  device.check(signal)
-
-  return result
-}

@@ -8,8 +8,7 @@ import { logger } from '../utils/logger'
 import { checkTokenLimit } from './limits.service'
 
 export async function analyzeBookExcerpt(userId: number, excerpt: string, config: LlmConfig): Promise<{ description: string, difficulty: string, tags: string[] }> {
-  if (!config?.deviceGenerate)
-    await checkTokenLimit(userId)
+  await checkTokenLimit(userId)
 
   if (!config.url)
     throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')
@@ -66,8 +65,7 @@ export async function analyzeMangaInfo(
   language: string,
   config: LlmConfig,
 ): Promise<{ description: string, difficulty: string, tags: string[] }> {
-  if (!config?.deviceGenerate)
-    await checkTokenLimit(userId)
+  await checkTokenLimit(userId)
 
   if (!config.url)
     throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')

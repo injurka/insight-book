@@ -2,7 +2,7 @@ import { expect, it, spyOn } from 'bun:test'
 import { bookRepository } from '../repositories/book.repository'
 import { mangaOcrVersion } from '../utils/manga-ocr-version'
 import { bookService } from './book.service'
-import { parseDeviceOcr, scaleOcrBlocks } from './manga-ocr'
+import { scaleOcrBlocks } from './manga-ocr'
 
 it('scales both axes from actual OCR bytes and clips boxes to the source page', () => {
   const block = {
@@ -97,22 +97,4 @@ it('allows regular OCR for the owner but reserves forced refresh for admins with
     role.mockRestore()
     page.mockRestore()
   }
-})
-
-it('accepts empty OCR and scales validated normalized boxes to page pixels without trusting markup', () => {
-  const page = { imageWidth: 1998, imageHeight: 2997 }
-  const parse = (box: number[]) => parseDeviceOcr(JSON.stringify([{ text: '书', html: '<b>', box }]), page)
-  expect(parseDeviceOcr('[]', page)).toEqual([])
-  expect(parse([10, 20, 999, 300])).toEqual([{
-    id: 0,
-    text: '书',
-    x: 20,
-    y: 60,
-    w: 1978,
-    h: 840,
-  }])
-  expect(() => parse([10, 0, 0, 50])).toThrow()
-  expect(() => parse([0, 0, 999, 1000])).toThrow()
-  expect(() => parse([0, 0, 100])).toThrow()
-  expect(() => parseDeviceOcr('bad', page)).toThrow()
 })

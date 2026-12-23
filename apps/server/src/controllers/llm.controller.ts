@@ -8,9 +8,8 @@ import { userEventService } from '../services/user-event.service'
 import { wordAnalysisFeedbackService } from '../services/word-analysis-feedback.service'
 import { analyzeSentence, regenerateWordAnalysis } from '../services/word-analysis.service'
 import { authPlugin } from '../utils/auth'
-import { resumeDeviceText, runText } from '../utils/device-text'
 import { AppError, handleElysiaError } from '../utils/errors'
-import { normalizeLanguageCode, parseLlmJson } from '../utils/helpers'
+import { extractLlmConfig, normalizeLanguageCode, parseLlmJson } from '../utils/helpers'
 import { callLlmApi, callLlmJsonWithRetry } from '../utils/llm-api'
 import { logger } from '../utils/logger'
 import { createRateLimiter, getClientIp } from '../utils/rate-limit'
@@ -27,97 +26,88 @@ const revision = t.String({ pattern: '^[a-f0-9]{64}$' })
 export const llmController = new Elysia({ prefix: '/api/llm' })
   .use(authPlugin)
   .onError(handleElysiaError)
-  .post('/device-result', ({ userId, body }) => resumeDeviceText(userId, body.ticket, body.text), {
-    body: t.Object({
-      ticket: t.String({ format: 'uuid' }),
-      text: t.Nullable(t.String({ minLength: 1, maxLength: 1_000_000 })),
-    }),
-  })
   .post('/generate', async ({ userId, body, request }) => {
     llmLimiter(`llm:${userId}:${getClientIp(request)}`)
+    await checkTokenLimit(userId)
+    const config = extractLlmConfig(request)
 
-    return runText(request, userId, async (config) => {
-      if (!config.deviceGenerate)
-        await checkTokenLimit(userId)
+    if (!config.url)
+      throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')
 
-      if (!config.url)
-        throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')
+    const messages: ModelMessage[] = []
 
-      const messages: ModelMessage[] = []
-
-      if (body.messages && body.messages.length > 0) {
-        for (const m of body.messages) {
-          messages.push({ role: m.role, content: m.content })
-        }
+    if (body.messages && body.messages.length > 0) {
+      for (const m of body.messages) {
+        messages.push({ role: m.role, content: m.content })
       }
-      else {
-        if (body.systemPrompt) {
-          messages.push({ role: 'system', content: body.systemPrompt })
-        }
-
-        if (body.prompt) {
-          messages.push({ role: 'user', content: body.prompt })
-        }
+    }
+    else {
+      if (body.systemPrompt) {
+        messages.push({ role: 'system', content: body.systemPrompt })
       }
 
-      if (messages.length === 0) {
-        throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'No prompt or messages provided')
+      if (body.prompt) {
+        messages.push({ role: 'user', content: body.prompt })
       }
+    }
 
-      const action = body.action || 'llm_generate'
-      const temperature = body.temperature ?? 0.3
-      const isJson = body.json ?? true
-      const modelsToTry = [config.model, config.fallbackModel].filter(Boolean) as string[]
-      let lastError: Error | null = null
+    if (messages.length === 0) {
+      throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'No prompt or messages provided')
+    }
 
-      for (const model of modelsToTry) {
-        try {
-          if (isJson) {
-            const { parsed, usage } = await callLlmJsonWithRetry<unknown>(
-              model,
-              messages,
-              temperature,
-              AbortSignal.timeout(90000),
-              config,
-              raw => parseLlmJson<unknown>(raw),
-              { userId, action },
-            )
+    const action = body.action || 'llm_generate'
+    const temperature = body.temperature ?? 0.3
+    const isJson = body.json ?? true
+    const modelsToTry = [config.model, config.fallbackModel].filter(Boolean) as string[]
+    let lastError: Error | null = null
 
-            return {
-              success: true,
-              data: parsed,
-              usage,
-            }
-          }
-
-          const { text, usage } = await callLlmApi(
+    for (const model of modelsToTry) {
+      try {
+        if (isJson) {
+          const { parsed, usage } = await callLlmJsonWithRetry<unknown>(
             model,
             messages,
             temperature,
             AbortSignal.timeout(90000),
             config,
-            false,
+            raw => parseLlmJson<unknown>(raw),
             { userId, action },
           )
 
           return {
             success: true,
-            text,
+            data: parsed,
             usage,
           }
         }
-        catch (e) {
-          if (e instanceof AppError)
-            throw e
 
-          lastError = e as Error
-          logger.warn({ err: lastError }, `[LLM Generate Controller] Failed with model [${model}]:`)
+        const { text, usage } = await callLlmApi(
+          model,
+          messages,
+          temperature,
+          AbortSignal.timeout(90000),
+          config,
+          false,
+          { userId, action },
+        )
+
+        return {
+          success: true,
+          text,
+          usage,
         }
       }
+      catch (e) {
+        if (e instanceof AppError)
+          throw e
 
-      logger.error({ err: lastError }, '[LLM Generate Controller] All models failed')
-      throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, 'LLM generation failed')
-    })
+        lastError = e as Error
+        logger.warn({ err: lastError }, `[LLM Generate Controller] Failed with model [${model}]:`)
+      }
+    }
+
+    logger.error({ err: lastError }, '[LLM Generate Controller] All models failed')
+    throw new AppError(500, ERROR_CODES.SYSTEM.LLM_ERROR, 'LLM generation failed')
   }, {
     body: t.Object({
       action: t.Optional(t.String()),
@@ -142,20 +132,19 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
       type = 'sentence',
       refresh,
     } = body
+    const config = extractLlmConfig(request)
 
-    return runText(request, userId, async (config) => {
-      return analyzeSentence(
-        userId!,
-        0,
-        sentence,
-        normalizeLanguageCode(language),
-        targetLang || targetLanguage || 'ru',
-        config,
-        context || '',
-        type,
-        refresh,
-      )
-    })
+    return analyzeSentence(
+      userId!,
+      0,
+      sentence,
+      normalizeLanguageCode(language),
+      targetLang || targetLanguage || 'ru',
+      config,
+      context || '',
+      type,
+      refresh,
+    )
   }, {
     body: t.Object({
       sentence: t.String({ minLength: 1, maxLength: 600 }),

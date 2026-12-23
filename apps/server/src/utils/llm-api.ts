@@ -51,12 +51,6 @@ async function callLlmApi(
   forceJson: boolean = false,
   billing?: Billing,
 ): Promise<{ text: string, usage: TokenUsage }> {
-  if (config.deviceGenerate) {
-    const text = await config.deviceGenerate(messages)
-
-    return { text, usage: { promptTokens: 0, completionTokens: 0 } }
-  }
-
   if (config.isCustom) {
     await assertSafeOutboundUrl(config.url, { label: 'Custom LLM URL' })
   }

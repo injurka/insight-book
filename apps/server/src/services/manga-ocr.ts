@@ -1,8 +1,6 @@
 import type { LlmConfig } from '../types'
 import type { OcrBlock } from './ocr.service'
 import sharp from 'sharp'
-import { deviceOcrPrompt } from '../prompts'
-import { AppError } from '../utils/errors'
 import { recognizeMangaPage } from './ocr.service'
 import { storageService } from './storage.service'
 
@@ -51,21 +49,6 @@ export async function recognizeMangaImage(
     throw new Error('Manga image missing')
 
   const image = sharp(file.buffer)
-
-  if (config.deviceGenerate) {
-    const jpeg = await image.autoOrient().resize({ width: 3000, height: 4000, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer()
-
-    if (jpeg.length > 6_000_000)
-      throw new AppError(413, 'OCR_IMAGE_TOO_LARGE', 'Page too large for device OCR')
-
-    const text = await config.deviceGenerate([
-      { role: 'system', content: deviceOcrPrompt(language, direction) },
-      { role: 'user', content: 'Extract the text in the original language.', jpegImages: [jpeg.toString('base64')] },
-    ])
-
-    return parseDeviceOcr(text, row)
-  }
-
   const metadata = await image.metadata()
   const optimize = !['jpeg', 'png'].includes(metadata.format) || file.buffer.byteLength > 9.5 * 1024 * 1024 || (metadata.orientation ?? 1) !== 1
   const { data, info } = optimize
@@ -81,40 +64,4 @@ export async function recognizeMangaImage(
   )
 
   return scaleOcrBlocks(blocks, info, row)
-}
-
-export function parseDeviceOcr(raw: string, page: { imageWidth: number, imageHeight: number }) {
-  const invalid = new AppError(422, 'INVALID_OCR', 'Invalid text or coordinates')
-  let data: unknown
-
-  try {
-    data = JSON.parse(raw.trim().replace(/^```(?:json)?/i, '').replace(/```$/, ''))
-  }
-  catch {
-    throw invalid
-  }
-
-  if (!Array.isArray(data) || data.length > 300)
-    throw invalid
-
-  const blocks = data.map((item, id) => {
-    if (typeof item?.text !== 'string' || !item.text.trim() || item.text.length > 4096 || !Array.isArray(item.box) || item.box.length !== 4)
-      throw invalid
-
-    const [x, y, right, bottom] = item.box
-
-    if (!item.box.every(Number.isInteger) || x < 0 || y < 0 || right > 999 || bottom > 999 || right <= x || bottom <= y)
-      throw invalid
-
-    return {
-      id,
-      text: item.text.trim(),
-      x,
-      y,
-      w: right - x,
-      h: bottom - y,
-    }
-  })
-
-  return scaleOcrBlocks(blocks, { width: 999, height: 999 }, page)
 }

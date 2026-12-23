@@ -144,7 +144,7 @@ export const bookDeckService = {
     config: LlmConfig,
     regenerate = false,
   ) {
-    return singleflight.do(`book-deck-generate:${config.deviceId ?? ''}:${id}:${word}:${userId}:${regenerate}`, async () => {
+    return singleflight.do(`book-deck-generate:${id}:${word}:${userId}:${regenerate}`, async () => {
       const draft = await ownedDraft(id, userId, targetLanguage)
 
       if (draft.deckId)
@@ -192,7 +192,7 @@ export const bookDeckService = {
         if (!row || row.deckId)
           throw new AppError(409, 'Draft already saved or replaced')
 
-        if (sharedContent && !config.isCustom) {
+        if (sharedContent) {
           await tx.insert(schema.llmCache).values({
             sentenceHash: hashSentence(word, draft.language, targetLanguage),
             sentence: word,

@@ -13,10 +13,6 @@ const transportMocks = vi.hoisted(() => ({
   ]),
 }))
 
-const sessionFor = vi.hoisted(() => vi.fn())
-const device = vi.hoisted(() => ({ generate: vi.fn(), check: vi.fn(), model: 'gpt-6.1-terra' }))
-vi.mock('../repositories/chatgpt', () => ({ deviceTextSession: sessionFor }))
-
 vi.mock('@tauri-apps/plugin-http', () => ({
   fetch: transportMocks.tauriFetch,
 }))
@@ -57,7 +53,6 @@ function jsonResponse(body: unknown, status = 200, statusText = 'OK') {
 describe('api service', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
-    sessionFor.mockReturnValue(device)
     localStorage.clear()
     transportMocks.isTauri = false
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
@@ -75,71 +70,6 @@ describe('api service', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-  })
-
-  it('continues device generation through review without sending a custom key', async () => {
-    const { request } = await import('./api.service')
-    transportMocks.isTauri = true
-    const messages = [{ role: 'user', content: 'quiz' }]
-    transportMocks.rawFetch.mockResolvedValueOnce(jsonResponse({ deviceTurn: 'a', messages }))
-      .mockResolvedValueOnce(jsonResponse({ deviceTurn: 'b', messages }))
-      .mockResolvedValueOnce(jsonResponse({ done: true }))
-    device.generate.mockResolvedValueOnce('draft').mockResolvedValueOnce('review')
-    expect(await request('/api/quiz/generate', { method: 'POST', headers: { 'X-Custom-Llm-Key': 'secret' } })).toEqual({ done: true })
-    const [start, draft, review] = transportMocks.rawFetch.mock.calls
-    const headers = new Headers(start![1].headers)
-    expect(headers.get('X-Custom-Llm-Model')).toBe(device.model)
-    expect(headers.has('X-Custom-Llm-Key')).toBe(false)
-    expect(draft![0]).toContain('/api/llm/device-result')
-    expect(JSON.parse(draft![1].body)).toEqual({ ticket: 'a', text: 'draft' })
-    expect(JSON.parse(review![1].body)).toEqual({ ticket: 'b', text: 'review' })
-  })
-
-  it('cancels the turn on device failure without retrying on the server', async () => {
-    const { request } = await import('./api.service')
-    transportMocks.isTauri = true
-    transportMocks.rawFetch.mockResolvedValueOnce(jsonResponse({ deviceTurn: 'a', messages: [] }))
-      .mockResolvedValueOnce(jsonResponse({ cancelled: true }))
-    device.generate.mockRejectedValueOnce(new Error('quota'))
-    await expect(request('/api/dictionary/chat', { method: 'POST' })).rejects.toThrow('quota')
-    await vi.waitFor(() => expect(transportMocks.rawFetch).toHaveBeenCalledTimes(2))
-    expect(JSON.parse(transportMocks.rawFetch.mock.calls[1]![1].body)).toEqual({ ticket: 'a', text: null })
-  })
-
-  it.each(['/api/tts', '/api/tts/transcribe', '/api/dictionary/pronunciation'])('keeps %s on the server', async (url) => {
-    const { request } = await import('./api.service')
-    transportMocks.isTauri = true
-    transportMocks.rawFetch.mockResolvedValueOnce(jsonResponse({ ok: true }))
-    await request(url, { method: 'POST' })
-    expect(device.check).not.toHaveBeenCalled()
-  })
-
-  it.each([[false, 'ocr'], [true, 'enhanced']] as const)('routes refresh=%s to a private OCR request', async (refresh, feature) => {
-    const { api } = await import('./api.service')
-    transportMocks.isTauri = true
-    transportMocks.rawFetch.mockResolvedValueOnce(jsonResponse({ ocrBlocks: [] }))
-    await api.books.getMangaOcr(
-      1,
-      2,
-      new AbortController().signal,
-      refresh,
-    )
-    expect(sessionFor).toHaveBeenCalledWith(feature)
-    expect(transportMocks.rawFetch.mock.calls[0]![0]).toContain('/api/books/1/page/2/ocr-device')
-  })
-
-  it('keeps server OCR when the OCR selection is empty', async () => {
-    const { api } = await import('./api.service')
-    transportMocks.isTauri = true
-    sessionFor.mockReturnValueOnce(undefined)
-    transportMocks.rawFetch.mockResolvedValueOnce(jsonResponse({ ocrBlocks: [] }))
-    await api.books.getMangaOcr(
-      1,
-      2,
-      new AbortController().signal,
-      true,
-    )
-    expect(transportMocks.rawFetch.mock.calls[0]![0]).toContain('/api/books/1/page/2/ocr?refresh=true')
   })
 
   it('injects Authorization, targetLang query, and custom LLM headers when configured', async () => {

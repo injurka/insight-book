@@ -58,8 +58,7 @@ async function fetchAndCacheSentenceAnalysis(
     catch { }
   }
 
-  if (!config?.deviceGenerate)
-    await checkTokenLimit(userId)
+  await checkTokenLimit(userId)
 
   if (!config.url)
     throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')
@@ -275,7 +274,7 @@ export async function analyzeSentence(
     void recordCache('analyze_sentence', 0, 1)
 
   const cacheKey = config.isCustom
-    ? `analysis:custom:${userId}:${config.deviceId ?? ''}:${hash}`
+    ? `analysis:custom:${userId}:${hash}`
     : `analysis:${hash}`
   const flightKey = refreshSentence ? `${cacheKey}:refresh` : cacheKey
 
@@ -353,8 +352,7 @@ async function fetchWordExamples(
   targetLang: string,
   config: LlmConfig,
 ): Promise<GeneratedWordExamples> {
-  if (!config?.deviceGenerate)
-    await checkTokenLimit(userId)
+  await checkTokenLimit(userId)
 
   if (!config.url)
     throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')
@@ -401,7 +399,7 @@ export async function generateWordExamples(
   targetLang: string,
   config: LlmConfig,
 ): Promise<GeneratedWordExamples> {
-  const scopePrefix = config.isCustom ? `custom:${userId}:${config.deviceId ?? ''}:` : ''
+  const scopePrefix = config.isCustom ? `custom:${userId}:` : ''
   const flightKey = `word_examples:${scopePrefix}${(language || 'en').toLowerCase()}:${(targetLang || 'ru').toLowerCase()}:${word.trim().toLowerCase()}`
 
   return singleflight.do(flightKey, () => fetchWordExamples(
@@ -420,8 +418,7 @@ async function fetchWordAutoFill(
   targetLang: string,
   config: LlmConfig,
 ): Promise<WordAutoFillResponse> {
-  if (!config?.deviceGenerate)
-    await checkTokenLimit(userId)
+  await checkTokenLimit(userId)
 
   if (!config.url)
     throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')
@@ -550,8 +547,7 @@ export async function analyzeBatch(
   if (missingItems.length === 0)
     return results
 
-  if (!config?.deviceGenerate)
-    await checkTokenLimit(userId)
+  await checkTokenLimit(userId)
 
   const payload = missingItems.map(({ id, type = 'sentence', sentence: text, context }) => ({ id, type, text, context }))
   const messages: ModelMessage[] = [

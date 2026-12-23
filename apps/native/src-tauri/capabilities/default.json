@@ -56,9 +56,6 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         {
-          "url": "https://chatgpt.com/settings/usage"
-        },
-        {
           "url": "https://insight-book-api.limited-dissolve.ru/*"
         },
         {
