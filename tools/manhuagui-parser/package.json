@@ -21,7 +21,7 @@
   "devDependencies": {
     "@antfu/eslint-config": "10.0.0",
     "@types/adm-zip": "^0.5.8",
-    "@types/bun": "^1.4.0",
+    "@types/bun": "^1.5.0",
     "eslint": "10.17.0",
     "eslint-plugin-format": "2.0.1",
     "typescript": "~6.0.3"
