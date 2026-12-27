@@ -21,7 +21,7 @@
 
 ## 4. Error Tracking (Self-Hosted GlitchTip / Sentry SDK)
 - Server uses `@sentry/bun` (`apps/server/src/utils/telemetry.ts`), activated when `SENTRY_DSN` is set (optional `SENTRY_ENVIRONMENT`, `APP_VERSION`).
-- Client (`apps/client/src/00.plugins/sentry.ts`) and Admin (`apps/admin/src/00.plugins/sentry.ts`) attach global `app.config.errorHandler` and `window` `unhandledrejection` handlers, forwarding exceptions to `@sentry/vue` when `VITE_SENTRY_DSN` is set.
+- Client (`apps/client/src/08.app/bootstrap/sentry.ts`) and Admin (`apps/admin/src/00.plugins/sentry.ts`) attach global `app.config.errorHandler` and `window` `unhandledrejection` handlers, forwarding exceptions to `@sentry/vue` when `VITE_SENTRY_DSN` is set.
 - An optional self-hosted GlitchTip stack is provided in `docker/docker-compose.observability.yml`.
 
 ## 5. Product Analytics

@@ -1,4 +1,4 @@
-import type { WordPopoverData } from '~/01.shared/store/analysis/analysis.store'
+import type { WordPopoverData } from '~/03.domain/analysis'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
@@ -18,10 +18,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: mocks.locale, t: (key: string) => key }) }))
-vi.mock('~/00.plugins/di', () => ({ useRepos: () => ({ analysis: mocks.analysisRepo }) }))
-vi.mock('~/00.plugins/plugin-manager', () => ({ pluginManager: { getWidgets: mocks.getWidgets } }))
-vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => mocks.auth }))
-vi.mock('~/01.shared/store/network.store', () => ({ useNetworkStore: () => mocks.network }))
+vi.mock('~/03.domain/repositories', () => ({ useRepos: () => ({ analysis: mocks.analysisRepo }) }))
+vi.mock('~/03.domain/plugin', () => ({ pluginRegistry: { getWidgets: mocks.getWidgets } }))
+vi.mock('~/03.domain/session', () => ({ useAuthStore: () => mocks.auth }))
+vi.mock('~/03.domain/network', () => ({ useNetworkStore: () => mocks.network }))
 vi.mock('~/01.shared/composables/use-toast', () => ({ useToast: () => mocks.toast }))
 vi.mock('@iconify/vue', () => ({ Icon: { template: '<span />' } }))
 

@@ -1,5 +1,5 @@
 import type { Ref } from 'vue'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { useAnalysisStore } from '~/03.domain/analysis'
 
 export function useReaderDomHighlights(containerRef: Ref<HTMLElement | null>) {
   const analysisStore = useAnalysisStore()

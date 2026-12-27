@@ -2,12 +2,12 @@
 import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useCacheStore } from '~/01.shared/store/cache.store'
-import { useLibraryStore } from '~/05.modules/library'
-import { collapsePageRanges, formatBytes, formatPageRange } from '~/05.modules/settings'
+import { useBookStore } from '~/03.domain/book'
+import { useCacheStore } from '~/03.domain/storage'
+import { collapsePageRanges, formatBytes, formatPageRange } from '~/03.domain/storage/formatters'
 import { formatNumber } from '../lib/formatters'
 
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
 const cacheStore = useCacheStore()
 const { t } = useI18n()
 
@@ -15,18 +15,18 @@ const MAX_VISIBLE_RANGES = 8
 const isPagesExpanded = ref(false)
 
 const bookCacheStats = computed(() => {
-  if (!cacheStore.stats || !libraryStore.currentBookInfo)
+  if (!cacheStore.stats || !bookStore.currentBookInfo)
     return null
 
   return (
-    cacheStore.stats.bookStats[libraryStore.currentBookInfo.id] || {
+    cacheStore.stats.bookStats[bookStore.currentBookInfo.id] || {
       cachedPages: [],
       analysesCount: 0,
       sizeBytes: 0,
     }
   )
 })
-const totalPages = computed(() => libraryStore.currentBookInfo?.totalPages ?? 0)
+const totalPages = computed(() => bookStore.currentBookInfo?.totalPages ?? 0)
 const cachedCount = computed(() => bookCacheStats.value?.cachedPages?.length ?? 0)
 const cachePercent = computed(() => {
   if (!totalPages.value)
@@ -35,7 +35,7 @@ const cachePercent = computed(() => {
   return Math.min(100, Math.round((cachedCount.value / totalPages.value) * 100))
 })
 const isCacheFull = computed(() => cachedCount.value >= totalPages.value)
-const aiCount = computed(() => libraryStore.currentBookInfo?.analysesCount ?? 0)
+const aiCount = computed(() => bookStore.currentBookInfo?.analysesCount ?? 0)
 const hasAi = computed(() => aiCount.value > 0)
 const pageRanges = computed(() => collapsePageRanges(bookCacheStats.value?.cachedPages ?? []))
 const hasHiddenRanges = computed(() => pageRanges.value.length > MAX_VISIBLE_RANGES)
@@ -45,7 +45,7 @@ const visibleRanges = computed(() =>
     ? pageRanges.value
     : pageRanges.value.slice(0, MAX_VISIBLE_RANGES))
 
-watch(() => libraryStore.currentBookInfo?.id, () => {
+watch(() => bookStore.currentBookInfo?.id, () => {
   isPagesExpanded.value = false
 })
 </script>
@@ -137,7 +137,7 @@ watch(() => libraryStore.currentBookInfo?.id, () => {
         </div>
       </div>
 
-      <div v-if="!libraryStore.currentBookInfo?.stats?.totalSentences" class="cp-card-hint">
+      <div v-if="!bookStore.currentBookInfo?.stats?.totalSentences" class="cp-card-hint">
         <Icon icon="mdi:information-outline" />
         {{ t('bookStats.aiTranslationsHint') }}
       </div>

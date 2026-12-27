@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 
 export function useCustomModels() {
   const settingsStore = useGlobalSettingsStore()

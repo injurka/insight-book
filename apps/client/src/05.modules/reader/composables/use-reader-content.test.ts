@@ -3,16 +3,16 @@ import type { Highlight, LlmAnalysis, PagePayload } from '~/01.shared/types/mode
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
-import { useHighlightsStore } from '../store/highlights.store'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useHighlightsStore } from '~/03.domain/highlight'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { useReaderStore } from '../store/reader.store'
 import { patchTranslationsInContainer, useReaderContent } from './use-reader-content'
 import { CONTINUOUS_WINDOW_SIZE, trimContinuousWindow } from './use-reader-continuous'
 
 // Mock heavy external dependencies pulled in transitively by the stores:
 // repositories (IndexedDB / localforage / fetch), analytics and pinia-colada queries.
-vi.mock('~/00.plugins/di', () => ({
+vi.mock('~/03.domain/repositories', () => ({
   useRepos: () => new Proxy({}, {
     get: () => new Proxy({}, {
       get: () => vi.fn(async () => null),
@@ -20,9 +20,15 @@ vi.mock('~/00.plugins/di', () => ({
   }),
 }))
 
-vi.mock('~/01.shared/composables/use-tracking', () => ({
+vi.mock('~/00.infrastructure/telemetry/use-tracking', () => ({
   useTracking: () => ({ trackEvent: vi.fn() }),
 }))
+
+vi.mock('~/03.domain/highlight', async () => {
+  const { defineStore } = await import('pinia')
+
+  return { useHighlightsStore: defineStore('test-highlights', { state: () => ({ highlights: [] as Highlight[] }) }) }
+})
 
 vi.mock('@pinia/colada', () => ({
   useQuery: () => ({

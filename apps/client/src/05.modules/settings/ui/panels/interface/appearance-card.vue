@@ -2,10 +2,10 @@
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ThemesVariant, useChangeTheme } from '~/01.shared/composables/use-change-theme'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
+import { ThemesVariant, useChangeTheme } from '~/03.domain/settings/theme'
 
 const { t } = useI18n()
 const settingsStore = useGlobalSettingsStore()

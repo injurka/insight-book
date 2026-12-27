@@ -2,12 +2,13 @@
 import { useHead } from '@unhead/vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { libraryReturnPath } from '~/01.shared/lib/router'
-import { useNetworkStore } from '~/01.shared/store/network.store'
+import { libraryReturnPath } from '~/01.shared/lib/book-navigation'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
+import { useBookStore } from '~/03.domain/book'
+import { useNetworkStore } from '~/03.domain/network'
+import { SelectionTooltip, SentenceAnalysis, WordPopover } from '~/04.features/analysis/overlays'
 import { PluginSlot } from '~/04.features/plugin-slot'
-import { useLibraryStore } from '~/05.modules/library'
 import BookCoverPanel from './book-cover-panel.vue'
 import BookInfoSkeleton from './book-info-skeleton.vue'
 import BookLexicalPanel from './book-lexical-panel.vue'
@@ -16,13 +17,10 @@ import BookTocPanel from './book-toc-panel.vue'
 
 const route = useRoute()
 const router = useRouter()
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
 const network = useNetworkStore()
 const { t } = useI18n()
 
-const SelectionTooltip = lazyComponent(() => import('~/05.modules/analysis/ui/selection-tooltip.vue'))
-const SentenceAnalysis = lazyComponent(() => import('~/05.modules/analysis/ui/sentence-analysis.vue'))
-const WordPopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/word-popover.vue'))
 const AppendMangaModal = lazyComponent(() => import('./modal/append-manga-modal.vue'))
 const BookSyncModal = lazyComponent(() => import('./modal/book-sync-modal.vue'))
 const isEditingStats = ref(false)
@@ -30,7 +28,7 @@ const isSyncModalOpen = ref(false)
 const isAppendChapterOpen = ref(false)
 
 const errorMessage = computed(() => {
-  const error = libraryStore.bookInfoError
+  const error = bookStore.bookInfoError
   const status = error && 'status' in error ? error.status : null
 
   if (status === 404)
@@ -43,11 +41,11 @@ const errorMessage = computed(() => {
 })
 const bookId = computed(() => Number(route.params.id))
 const isBookReady = computed(() =>
-  libraryStore.hasLoadedBookInfo && libraryStore.currentBookInfo?.id === bookId.value)
+  bookStore.hasLoadedBookInfo && bookStore.currentBookInfo?.id === bookId.value)
 
 watch(bookId, (newId) => {
   if (newId)
-    libraryStore.fetchBookInfo(newId)
+    bookStore.fetchBookInfo(newId)
 }, { immediate: true })
 
 function goBack() {
@@ -55,7 +53,7 @@ function goBack() {
 }
 
 useHead({
-  title: computed(() => libraryStore.currentBookInfo?.title || t('bookInfo.aboutBook')),
+  title: computed(() => bookStore.currentBookInfo?.title || t('bookInfo.aboutBook')),
 })
 </script>
 
@@ -74,9 +72,9 @@ useHead({
         <span class="header-title">{{ t('bookInfo.aboutBook') }}</span>
       </header>
 
-      <div v-if="!bookId || (libraryStore.hasLoadedBookInfo && !isBookReady)" class="book-error" role="alert">
+      <div v-if="!bookId || (bookStore.hasLoadedBookInfo && !isBookReady)" class="book-error" role="alert">
         <p>{{ t(!bookId ? 'bookInfo.unavailable' : errorMessage) }}</p>
-        <KitBtn v-if="bookId && ['bookInfo.loadFailed', 'bookInfo.notCached'].includes(errorMessage)" icon="mdi:refresh" @click="libraryStore.fetchBookInfo(bookId)">
+        <KitBtn v-if="bookId && ['bookInfo.loadFailed', 'bookInfo.notCached'].includes(errorMessage)" icon="mdi:refresh" @click="bookStore.fetchBookInfo(bookId)">
           {{ t('network.retryBtn') }}
         </KitBtn>
         <KitBtn variant="text" @click="goBack">
@@ -94,8 +92,8 @@ useHead({
           </div>
         </div>
         <div v-if="isBookReady" class="layout-bottom">
-          <BookLexicalPanel v-if="libraryStore.currentBookInfo?.type !== 'manga'" />
-          <PluginSlot position="book-info:statistics" :book="libraryStore.currentBookInfo" />
+          <BookLexicalPanel v-if="bookStore.currentBookInfo?.type !== 'manga'" />
+          <PluginSlot position="book-info:statistics" :book="bookStore.currentBookInfo" />
           <BookTocPanel />
         </div>
 

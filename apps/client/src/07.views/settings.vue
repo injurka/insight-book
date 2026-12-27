@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SettingsView from '~/05.modules/settings/ui/settings-view.vue'
+import { SettingsView } from '~/05.modules/settings'
 </script>
 
 <template>

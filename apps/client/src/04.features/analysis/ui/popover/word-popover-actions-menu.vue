@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import type { WordAnalysisFeedbackReason, WordAnalysisVote } from '@injurka/insight-book-contracts'
 import type { WordPopoverActionProps } from '@injurka/insight-book-plugin-api'
-import type { WordPopoverData } from '~/01.shared/store/analysis/analysis.store'
+import type { WordPopoverData } from '~/03.domain/analysis'
 import { Icon } from '@iconify/vue'
 import { normalizeLanguageCode } from '@injurka/insight-book-language-utils'
 import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { useI18n } from 'vue-i18n'
-import { pluginManager } from '~/00.plugins/plugin-manager'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
+import { useNetworkStore } from '~/03.domain/network'
+import { pluginRegistry } from '~/03.domain/plugin'
+import { useAuthStore } from '~/03.domain/session'
 import { useWordAnalysisRating } from '../../composables/use-word-analysis-rating'
 import WordAnalysisRatingReasons from './word-analysis-rating-reasons.vue'
 import WordAnalysisRating from './word-analysis-rating.vue'
@@ -63,7 +63,7 @@ const pluginWidgets = computed(() => {
   const interfaceLanguage = normalizeLanguageCode(locale.value)
   const wordLanguage = normalizeLanguageCode(props.language)
 
-  return pluginManager.getWidgets('word-popover:actions').filter(({ props: widgetProps }) => {
+  return pluginRegistry.getWidgets('word-popover:actions').filter(({ props: widgetProps }) => {
     const matchesBookLanguage = !widgetProps?.bookLanguage
       || normalizeLanguageCode(String(widgetProps.bookLanguage)) === wordLanguage
     const matchesInterfaceLanguage = !Array.isArray(widgetProps?.interfaceLanguages)

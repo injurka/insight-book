@@ -4,12 +4,13 @@ import { Icon } from '@iconify/vue'
 import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { computed, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { pluginManager } from '~/00.plugins/plugin-manager'
 import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
-import { useDecksStore, useDictionaryFiltersStore } from '~/05.modules/dictionary'
-import { useDictionaryWords } from '../../../composables/use-dictionary-words'
+import { useDecksStore } from '~/03.domain/dictionary/decks'
+import { useDictionaryFiltersStore } from '~/03.domain/dictionary/filters'
+import { useDictionaryWords } from '~/03.domain/dictionary/words'
+import { pluginRegistry } from '~/03.domain/plugin'
 import { useTrainingStore } from '../../../store/training.store'
 
 defineOptions({
@@ -46,7 +47,7 @@ const modes = reactive({
   'radicals': false,
 })
 
-const customTrainingModes = computed(() => pluginManager.getWidgets('dictionary:training-modes'))
+const customTrainingModes = computed(() => pluginRegistry.getWidgets('dictionary:training-modes'))
 const currentLang = computed(() => {
   if (setupOptions.deckId.length > 0 && !setupOptions.deckId.includes('all') && !setupOptions.deckId.includes('none')) {
     const firstSelectedDeckId = setupOptions.deckId.find((id): id is number => typeof id === 'number')

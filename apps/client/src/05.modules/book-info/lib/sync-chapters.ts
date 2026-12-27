@@ -1,5 +1,5 @@
+import type { BookSyncOptions } from '../services/book-sync-model'
 import type { Book } from '~/01.shared/types/models'
-import type { BookSyncOptions } from '~/05.modules/library'
 
 export interface SyncChapter {
   title: string

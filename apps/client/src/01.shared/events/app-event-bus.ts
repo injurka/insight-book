@@ -9,11 +9,15 @@ export interface AppEvents {
 export class AppEventBus {
   private listeners = new Map<keyof AppEvents, Set<(data: never) => void>>()
 
-  on<K extends keyof AppEvents>(event: K, callback: (data: AppEvents[K]) => void) {
+  on<K extends keyof AppEvents>(event: K, callback: (data: AppEvents[K]) => void, signal?: AbortSignal) {
+    if (signal?.aborted)
+      return
+
     if (!this.listeners.has(event))
       this.listeners.set(event, new Set())
 
     this.listeners.get(event)!.add(callback as (data: never) => void)
+    signal?.addEventListener('abort', () => this.off(event, callback), { once: true })
   }
 
   off<K extends keyof AppEvents>(event: K, callback: (data: AppEvents[K]) => void) {
@@ -33,7 +37,7 @@ export class AppEventBus {
     if (set) {
       set.forEach((cb) => {
         try {
-          cb(data as never)
+          Promise.resolve(cb(data as never)).catch(err => console.error(`[App Event Bus] Error in listener for event "${String(event)}":`, err))
         }
         catch (err) {
           console.error(`[App Event Bus] Error in listener for event "${String(event)}":`, err)

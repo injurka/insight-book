@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
-import { builtInPlugins, isBuiltInPluginEnabled } from '~/00.plugins/built-in-plugins'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
+import { builtInPlugins, isBuiltInPluginEnabled } from '~/03.domain/plugin/built-in-plugins'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 
 const { t } = useI18n()
 const settingsStore = useGlobalSettingsStore()

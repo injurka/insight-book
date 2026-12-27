@@ -1,10 +1,11 @@
 import type { Ref } from 'vue'
 import { computed, reactive, ref, watch } from 'vue'
-import { i18n } from '~/00.plugins/i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
-import { useLibraryStore } from '~/05.modules/library'
+import { i18n } from '~/01.shared/locales/i18n'
+import { useBookStore } from '~/03.domain/book'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
+import { useBookManagementStore } from '~/04.features/manage-book'
 
 const DESCRIPTION_LANGS = ['ru', 'en', 'zh'] as const
 type DescLang = typeof DESCRIPTION_LANGS[number]
@@ -44,7 +45,8 @@ function serializeDescriptionJson(byLang: Record<DescLang, string>): string {
 }
 
 export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
-  const libraryStore = useLibraryStore()
+  const bookStore = useBookStore()
+  const management = useBookManagementStore()
   const settingsStore = useGlobalSettingsStore()
   const toast = useToast()
 
@@ -63,7 +65,7 @@ export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
   })
 
   const currentDifficultyOptions = computed(() => {
-    const lang = libraryStore.currentBookInfo?.language || 'en'
+    const lang = bookStore.currentBookInfo?.language || 'en'
     const system = DIFFICULTY_SYSTEMS[lang] || DIFFICULTY_SYSTEMS.default
 
     return [
@@ -73,12 +75,12 @@ export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
   })
 
   const difficultyLevelClass = computed(() => {
-    const diffValue = libraryStore.currentBookInfo?.stats?.difficulty
+    const diffValue = bookStore.currentBookInfo?.stats?.difficulty
 
     if (!diffValue)
       return ''
 
-    const lang = libraryStore.currentBookInfo?.language || 'en'
+    const lang = bookStore.currentBookInfo?.language || 'en'
     const system = DIFFICULTY_SYSTEMS[lang] || DIFFICULTY_SYSTEMS.default
     const found = system.find(s => s.value === diffValue)
 
@@ -95,7 +97,7 @@ export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
   })
 
   const currentDescription = computed(() => {
-    const raw = libraryStore.currentBookInfo?.stats?.description
+    const raw = bookStore.currentBookInfo?.stats?.description
 
     if (!raw)
       return i18n.global.t('bookStats.noDescription')
@@ -116,7 +118,7 @@ export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
 
   watch(isEditingStats, (val) => {
     if (val) {
-      const stats = libraryStore.currentBookInfo?.stats
+      const stats = bookStore.currentBookInfo?.stats
       const opts = currentDifficultyOptions.value.map(o => o.value)
       const currentDiff = stats?.difficulty || ''
 
@@ -132,7 +134,7 @@ export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
   const isDirty = computed(() => JSON.stringify(editForm) !== initialForm.value)
 
   async function saveStats() {
-    if (!libraryStore.currentBookInfo || isSaving.value)
+    if (!bookStore.currentBookInfo || isSaving.value)
       return
 
     isSaving.value = true
@@ -140,7 +142,7 @@ export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
     try {
       const tagsArray = editForm.tags.split(',').map(t => t.trim()).filter(Boolean)
       const description = serializeDescriptionJson(editForm.descriptionByLang)
-      await libraryStore.updateBookStats(libraryStore.currentBookInfo.id, {
+      await management.updateBookStats(bookStore.currentBookInfo.id, {
         difficulty: editForm.difficulty,
         tags: tagsArray,
         description,
@@ -157,11 +159,11 @@ export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
   }
 
   async function triggerAiAnalysis() {
-    if (!libraryStore.currentBookInfo)
+    if (!bookStore.currentBookInfo)
       return
 
     try {
-      await libraryStore.analyzeFullBook(libraryStore.currentBookInfo.id)
+      await management.analyzeFullBook(bookStore.currentBookInfo.id)
       isEditingStats.value = false
       toast.success(i18n.global.t('library.aiAnalysisSuccess'))
     }
@@ -171,11 +173,11 @@ export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
   }
 
   async function triggerVocabularyAnalysis() {
-    if (!libraryStore.currentBookInfo)
+    if (!bookStore.currentBookInfo)
       return
 
     try {
-      await libraryStore.analyzeVocabulary(libraryStore.currentBookInfo.id)
+      await management.analyzeVocabulary(bookStore.currentBookInfo.id)
       isEditingStats.value = false
       toast.success(i18n.global.t('library.vocabProfileSuccess'))
     }

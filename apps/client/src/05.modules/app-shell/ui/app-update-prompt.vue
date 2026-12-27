@@ -2,8 +2,8 @@
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAppUpdateStore } from '~/01.shared/store/app-update.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { useAppUpdateStore } from '~/03.domain/platform'
 
 type UpdateStatus = 'available' | 'downloading' | 'ready' | 'error'
 

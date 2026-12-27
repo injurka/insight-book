@@ -2,8 +2,8 @@
 import type { UIPosition } from '@injurka/insight-book-plugin-api'
 import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { computed } from 'vue'
-import { pluginManager } from '~/00.plugins/plugin-manager'
-import { useAuthStore } from '~/01.shared/store/auth.store'
+import { pluginRegistry } from '~/03.domain/plugin'
+import { useAuthStore } from '~/03.domain/session'
 
 interface Props {
   position: UIPosition
@@ -14,7 +14,7 @@ const props = defineProps<Props>()
 
 const auth = useAuthStore()
 
-const widgets = computed(() => auth.user || auth.isSingleMode ? pluginManager.getWidgets(props.position) : [])
+const widgets = computed(() => auth.user || auth.isSingleMode ? pluginRegistry.getWidgets(props.position) : [])
 </script>
 
 <template>

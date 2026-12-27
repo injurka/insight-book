@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import en from '~/01.shared/locales/en.json'
 import ru from '~/01.shared/locales/ru.json'
-import { useAppUpdateStore } from '~/01.shared/store/app-update.store'
+import { useAppUpdateStore } from '~/03.domain/platform'
 import KitAppUpdatePrompt from './app-update-prompt.vue'
 
 let pinia: Pinia

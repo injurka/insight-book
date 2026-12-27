@@ -24,13 +24,13 @@ vi.mock('~/01.shared/composables/use-toast', () => ({
   }),
 }))
 
-vi.mock('~/01.shared/store/auth.store', () => ({
+vi.mock('~/03.domain/session', () => ({
   useAuthStore: () => ({
     checkAuth: checkAuthMock,
   }),
 }))
 
-vi.mock('~/01.shared/store/network.store', () => ({
+vi.mock('~/03.domain/network', () => ({
   useNetworkStore: () => ({
     effectiveOffline: false,
   }),

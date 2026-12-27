@@ -1,6 +1,1 @@
-export * from './composables/use-dict-filter-options'
-export * from './model'
-export { useDecksStore } from './store/decks.store'
-export { useDictionaryFiltersStore } from './store/dictionary-filters.store'
-export { dictionaryWords } from './store/dictionary-words.state'
-export { useDictionaryStore } from './store/dictionary.store'
+export { default as DictionaryView } from './ui/dictionary-view.vue'

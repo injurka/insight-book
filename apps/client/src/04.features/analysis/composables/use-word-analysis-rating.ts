@@ -2,8 +2,8 @@ import type { WordAnalysisFeedbackReason, WordAnalysisFeedbackState, WordAnalysi
 import type { WordAnalysisRatingSource, WordAnalysisRatingStatus } from '../model'
 import { serializeWordAnalysis } from '@injurka/insight-book-contracts'
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
+import { useRepos } from '~/03.domain/repositories'
 
 export function useWordAnalysisRating(getSource: () => WordAnalysisRatingSource | null) {
   const { t } = useI18n()

@@ -5,11 +5,11 @@ import { useI18n } from 'vue-i18n'
 import { useAppWakeLock } from '~/01.shared/composables/use-app-wake-lock'
 import { useDelayedLoading } from '~/01.shared/composables/use-delayed-loading'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { lazyComponent } from '~/01.shared/lib/lazy-component'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useNetworkStore } from '~/03.domain/network'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { useTextSelection } from '~/04.features/analysis'
+import { GrammarPopover, PageAnalysisModal, SelectionTooltip, SentenceAnalysis, WordPopover } from '~/04.features/analysis/overlays'
 import { PluginSlot } from '~/04.features/plugin-slot'
 import { useFloatingAnalysisLayout } from '../composables/use-floating-analysis-layout'
 import { useParallelSync } from '../composables/use-parallel-sync'
@@ -64,11 +64,6 @@ const { isHeaderVisible, onScroll } = useReaderScroll(savePaginatedScrollPositio
 const { performLayoutSync, syncLayout } = useParallelSync(readerViewRef, restoreScrollPosition)
 
 let layoutSyncTimer: ReturnType<typeof setTimeout> | null = null
-const PageAnalysisModal = lazyComponent(() => import('~/04.features/analysis/ui/modal/page-analysis-modal.vue'))
-const SelectionTooltip = lazyComponent(() => import('~/05.modules/analysis/ui/selection-tooltip.vue'))
-const SentenceAnalysis = lazyComponent(() => import('~/05.modules/analysis/ui/sentence-analysis.vue'))
-const WordPopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/word-popover.vue'))
-const GrammarPopover = lazyComponent(() => import('~/04.features/analysis/ui/popover/grammar-popover.vue'))
 
 const totalPages = computed(() => readerStore.currentBook?.totalPages ?? 0)
 
@@ -171,21 +166,14 @@ function startPageTranslationOnly(pageNum?: number) {
     return
   }
 
-  if (pageNum && pageNum !== readerStore.currentPage?.pageNum) {
-    const targetPage = continuousPages.value.find(p => p.pageNum === pageNum)
-
-    if (targetPage) {
-      readerStore.currentPage = targetPage
-      readerStore.targetPageNum = pageNum
-    }
-  }
+  const target = pageNum ? continuousPages.value.find(p => p.pageNum === pageNum) : undefined
 
   analysisStore.analyzeWholePage({
     sentences: true,
     words: false,
     ttsSentences: false,
     ttsWords: false,
-  }, true)
+  }, true, target)
 }
 async function applyCodeHighlighting() {
   if (!readerViewRef.value || !readerViewRef.value.querySelector('pre, code'))

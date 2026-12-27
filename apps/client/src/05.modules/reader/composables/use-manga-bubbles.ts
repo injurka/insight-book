@@ -1,9 +1,9 @@
 import type { Highlight, OcrBlock } from '~/01.shared/types/models'
 import { computed, ref } from 'vue'
 import { hexToRgba, normalizeString } from '~/01.shared/lib/helpers'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
-import { useHighlightsStore } from '../store/highlights.store'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useHighlightsStore } from '~/03.domain/highlight'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { useReaderStore } from '../store/reader.store'
 
 function mangaAnchor(box: OcrBlock) {

@@ -1,33 +1,39 @@
 <script setup lang="ts">
 import type { InsightBookPluginManifest } from '@injurka/insight-book-plugin-api'
 import { Icon } from '@iconify/vue'
-import { ref, watch } from 'vue'
+import { onWatcherCleanup, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { pluginManager } from '~/00.plugins/plugin-manager'
-import { getCachedPlugin } from '~/00.plugins/plugin-storage'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
+import { pluginRegistry } from '~/03.domain/plugin'
+import { useRepos } from '~/03.domain/repositories'
 import { usePluginsStore } from '../../../store/plugins.store'
 
 const { t } = useI18n()
 const pluginsStore = usePluginsStore()
+const { plugin } = useRepos()
 
 const manifestsByPluginId = ref<Record<string, InsightBookPluginManifest>>({})
 
 watch(() => pluginsStore.remotePlugins, loadCachedManifests, { immediate: true })
 
 function getInstalledVersion(pluginId: string) {
-  return pluginManager.plugins.find(plugin => plugin.id === pluginId)?.version
+  return pluginRegistry.plugins.find(plugin => plugin.id === pluginId)?.version
     || manifestsByPluginId.value[pluginId]?.version
 }
 async function loadCachedManifests() {
+  let active = true
+  onWatcherCleanup(() => {
+    active = false
+  })
   const entries = await Promise.all(pluginsStore.remotePlugins.map(async (record) => {
-    const cached = await getCachedPlugin(record.pluginId) || await getCachedPlugin(record.manifestUrl)
+    const manifest = await plugin.getCachedManifest(record.pluginId, record.manifestUrl)
 
-    return [record.pluginId, cached?.manifest] as const
+    return [record.pluginId, manifest] as const
   }))
 
-  manifestsByPluginId.value = Object.fromEntries(entries.filter((entry): entry is [string, InsightBookPluginManifest] => Boolean(entry[1])))
+  if (active)
+    manifestsByPluginId.value = Object.fromEntries(entries.filter((entry): entry is [string, InsightBookPluginManifest] => Boolean(entry[1])))
 }
 </script>
 

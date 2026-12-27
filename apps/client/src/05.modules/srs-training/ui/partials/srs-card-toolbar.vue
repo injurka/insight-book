@@ -4,16 +4,17 @@ import { Icon } from '@iconify/vue'
 import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { computed, nextTick, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
-import { pluginManager } from '~/00.plugins/plugin-manager'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { useTts } from '~/01.shared/composables/use-tts'
 import { vLongPress } from '~/01.shared/directives/v-long-press'
-import { useAuthStore } from '~/01.shared/store/auth.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
+import { useTts } from '~/03.domain/analysis/speech'
+import { pluginRegistry } from '~/03.domain/plugin'
+import { useRepos } from '~/03.domain/repositories'
+import { useAuthStore } from '~/03.domain/session'
+import { AiExamplesModal, LlmChatModal } from '~/04.features/analysis/overlays'
 import { PronunciationCheck } from '~/04.features/pronunciation-check'
 
 interface Props {
@@ -28,9 +29,7 @@ const toast = useToast()
 const { t } = useI18n()
 const authStore = useAuthStore()
 
-const AiExamplesModal = lazyComponent(() => import('~/04.features/analysis/ui/modal/ai-examples-modal.vue'))
-const LlmChatModal = lazyComponent(() => import('~/04.features/llm-chat/ui/llm-chat-modal.vue'))
-const HanziBoard = lazyComponent(() => import('~/05.modules/dictionary/ui/hanzi-board.vue'))
+const HanziBoard = lazyComponent(() => import('~/04.features/hanzi-board'))
 const isTtsPopoverOpen = ref(false)
 const showAnimation = ref(false)
 const hanziBoardRef = ref<{ replay: () => void } | null>(null)
@@ -45,8 +44,8 @@ const expandedSections = reactive<Record<string, boolean>>({
 })
 
 const isAdmin = computed(() => authStore.user?.role === 'admin')
-const toolbarWidgets = computed(() => pluginManager.getWidgets('srs-card:toolbar-actions'))
-const belowToolbarWidgets = computed(() => pluginManager.getWidgets('srs-card:below-toolbar'))
+const toolbarWidgets = computed(() => pluginRegistry.getWidgets('srs-card:toolbar-actions'))
+const belowToolbarWidgets = computed(() => pluginRegistry.getWidgets('srs-card:below-toolbar'))
 
 function openTtsPopover() {
   if (isAdmin.value)

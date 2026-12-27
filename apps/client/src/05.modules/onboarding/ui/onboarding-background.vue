@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
-import { useChangeTheme } from '~/01.shared/composables/use-change-theme'
+import { useChangeTheme } from '~/03.domain/settings/theme'
 
 const { theme } = useChangeTheme()
 

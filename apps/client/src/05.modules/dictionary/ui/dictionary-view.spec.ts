@@ -16,7 +16,7 @@ vi.mock('./dialog/bulk-move-dialog.vue', () => ({ default: { template: '<div />'
 vi.mock('./dialog/dictionary-stats-dialog.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('./dialog/dictionary-quiz-dialog.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('./dialog/dictionary-discover-dialog.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('../store/dictionary.store', () => ({ useDictionaryStore: () => reactive(mocks.dictionary) }))
+vi.mock('~/03.domain/dictionary', () => ({ useDictionaryStore: () => reactive(mocks.dictionary) }))
 vi.mock('~/01.shared/lib/lazy-component', () => ({ lazyComponent: () => ({ template: '<div />' }) }))
 
 function renderView() {

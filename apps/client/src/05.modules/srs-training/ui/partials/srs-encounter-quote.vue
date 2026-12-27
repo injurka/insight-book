@@ -3,10 +3,10 @@ import type { UserDictItem } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
 import { normalizeLanguageCode } from '@injurka/insight-book-language-utils'
 import { computed, onBeforeUnmount, onDeactivated, useTemplateRef, watch } from 'vue'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { useTextSelection } from '~/04.features/analysis'
-import { SentenceAnalysis, WordPopover } from '~/05.modules/analysis'
+import { SentenceAnalysis, WordPopover } from '~/04.features/analysis/overlays'
 import { segmentEncounter } from '../../lib/segment-encounter'
 
 interface Props {

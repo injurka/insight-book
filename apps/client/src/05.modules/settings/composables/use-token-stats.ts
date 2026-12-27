@@ -1,6 +1,6 @@
 import type { ActionStats } from '../model'
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRepos } from '~/00.plugins/di'
+import { useRepos } from '~/03.domain/repositories'
 
 export function useTokenStats() {
   const repos = useRepos()

@@ -6,10 +6,10 @@ import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
-import { useLibraryStore } from '~/05.modules/library'
+import { useBookStore } from '~/03.domain/book'
 import BookTranslationMetrics from './book-translation-metrics.vue'
 
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
 const { t } = useI18n()
 const isMobile = useMediaQuery('(max-width: 599px)')
 const detailsId = useId()
@@ -29,7 +29,7 @@ watch(showStats, async (isOpen) => {
 </script>
 
 <template>
-  <template v-if="libraryStore.currentBookInfo?.stats?.totalSentences || libraryStore.currentBookInfo?.totalPages">
+  <template v-if="bookStore.currentBookInfo?.stats?.totalSentences || bookStore.currentBookInfo?.totalPages">
     <template v-if="isMobile">
       <KitBtn
         ref="trigger"

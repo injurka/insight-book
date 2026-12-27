@@ -3,12 +3,8 @@ import type { WordFormData } from '../../model'
 import type { DictionaryWordSave, SelectOption } from '~/01.shared/types/models'
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { useTts } from '~/01.shared/composables/use-tts'
 import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
@@ -17,16 +13,18 @@ import { KitToggle } from '~/02.kit/molecules/kit-toggle/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
-import { useLibraryStore } from '~/05.modules/library'
-import { useReaderStore } from '~/05.modules/reader'
-import { useDictionaryStore } from '../../store/dictionary.store'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useTts } from '~/03.domain/analysis/speech'
+import { useDictionaryStore } from '~/03.domain/dictionary'
+import { useReadingStore } from '~/03.domain/reading'
+import { useRepos } from '~/03.domain/repositories'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 
 const repos = useRepos()
 const analysisStore = useAnalysisStore()
 const settingsStore = useGlobalSettingsStore()
 const dictStore = useDictionaryStore()
-const readerStore = useReaderStore()
-const libraryStore = useLibraryStore()
+const readerStore = useReadingStore()
 const { speak, isPlaying, isLoading } = useTts()
 const toast = useToast()
 const { t } = useI18n()
@@ -58,7 +56,7 @@ const currentBookTitle = computed(() => {
       return encBook
   }
 
-  return readerStore.currentBook?.title || libraryStore.currentBookInfo?.title || null
+  return readerStore.currentBook?.title || null
 })
 const currentBookDeck = computed(() => {
   if (!currentBookTitle.value || !currentBookTitle.value.trim())
@@ -484,7 +482,7 @@ async function autoFillWithAI() {
           />
         </KitTooltip>
         <div class="spacer" />
-        <KitBtn variant="tonal" @click="analysisStore.addEditWordModalOpen = false">
+        <KitBtn variant="tonal" @click="analysisStore.closeDictionaryEditor()">
           {{ t('dictionary.cancel') }}
         </KitBtn>
         <KitBtn color="primary" :loading="isSaving" @click="handleSave">

@@ -2,18 +2,20 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { BOOK_TAGS } from '~/01.shared/constants/tags'
-import { useNetworkStore } from '~/01.shared/store/network.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitTabs } from '~/02.kit/molecules/kit-tabs/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
-import { useLibraryStore } from '~/05.modules/library'
+import { useBookStore } from '~/03.domain/book'
+import { useNetworkStore } from '~/03.domain/network'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
+import { useBookManagementStore } from '~/04.features/manage-book'
 import { useBookStatsEdit } from '../composables/use-book-stats-edit'
 
 const visible = defineModel<boolean>('visible', { required: true })
 
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
+const management = useBookManagementStore()
 const networkStore = useNetworkStore()
 const { t } = useI18n()
 const {
@@ -35,7 +37,7 @@ const languages = [
   { label: '中文', value: 'zh' },
 ]
 
-const busy = computed(() => isSaving.value || libraryStore.isAnalyzingBook || libraryStore.isAnalyzingVocab)
+const busy = computed(() => isSaving.value || management.isAnalyzingBook || management.isAnalyzingVocab)
 const tabs = computed(() => [
   { id: 'manual' as const, label: t('bookStats.manualEdit') },
   { id: 'automatic' as const, label: t('bookStats.automatic') },
@@ -62,7 +64,7 @@ watch(visible, (open) => {
   <KitDialog
     v-model:visible="visible"
     :title="t('bookStats.editorTitle')"
-    :description="libraryStore.currentBookInfo?.title"
+    :description="bookStore.currentBookInfo?.title"
     icon="mdi:book-edit-outline"
     :max-width="620"
     :minimizable="false"
@@ -126,20 +128,20 @@ watch(visible, (open) => {
                 variant="tonal"
                 color="primary"
                 icon="mdi:creation"
-                :loading="libraryStore.isAnalyzingBook"
+                :loading="management.isAnalyzingBook"
                 :disabled="busy || isDirty || networkStore.effectiveOffline"
                 @click="triggerAiAnalysis"
               >
                 {{ t('bookStats.generateAiInfo') }}
               </KitBtn>
             </section>
-            <section v-if="libraryStore.currentBookInfo?.type !== 'manga'" class="tool-card">
+            <section v-if="bookStore.currentBookInfo?.type !== 'manga'" class="tool-card">
               <h3>{{ t('bookStats.vocabularyTitle') }}</h3>
               <p>{{ t('bookStats.vocabularyHint') }}</p>
               <KitBtn
                 variant="outlined"
                 icon="mdi:chart-pie"
-                :loading="libraryStore.isAnalyzingVocab"
+                :loading="management.isAnalyzingVocab"
                 :disabled="busy || isDirty || networkStore.effectiveOffline"
                 @click="triggerVocabularyAnalysis"
               >

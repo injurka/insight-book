@@ -5,7 +5,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
-import { formatBytes, formatNumber, formatPagesList } from '../../../lib/formatters'
+import { formatBytes, formatNumber, formatPagesList } from '~/03.domain/storage/formatters'
 
 interface Props {
   book: BookCacheStat

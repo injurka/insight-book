@@ -3,23 +3,24 @@ import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { useRepos } from '~/00.plugins/di'
-import { useAppWakeLock } from '~/01.shared/composables/use-app-wake-lock'
-import { useToast } from '~/01.shared/composables/use-toast'
 import {
   isNativeSyncProgressNotificationSupported,
   requestNativeSyncProgressNotificationPermission,
-} from '~/01.shared/services/native-sync-progress-notification.service'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
+} from '~/00.infrastructure/platform/native-sync-progress-notification.service'
+import { useAppWakeLock } from '~/01.shared/composables/use-app-wake-lock'
+import { useToast } from '~/01.shared/composables/use-toast'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
-import { cancelSync, syncErrorCode, syncOptions, syncProgress, syncState, useLibraryStore } from '~/05.modules/library'
+import { useBookStore } from '~/03.domain/book'
+import { useNetworkStore } from '~/03.domain/network'
+import { useRepos } from '~/03.domain/repositories'
+import { useAuthStore } from '~/03.domain/session'
 import { useBookSyncNotification } from '../../composables/use-book-sync-notification'
 import { useBookSyncSections } from '../../composables/use-book-sync-sections'
 import { calculateProgressPercent, formatNumber, formatPercent } from '../../lib/formatters'
 import { chapterPages, estimateSync, formatSyncSize, syncChapters } from '../../lib/sync-chapters'
+import { useBookSyncStore } from '../../store/book-sync.store'
 import BookSyncCacheOverview from './book-sync-cache-overview.vue'
 import BookSyncChapters from './book-sync-chapters.vue'
 
@@ -31,7 +32,8 @@ const props = defineProps<Props>()
 const visible = defineModel<boolean>('visible', { required: true })
 
 const { storage } = useRepos()
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
+const sync = useBookSyncStore()
 const networkStore = useNetworkStore()
 const authStore = useAuthStore()
 const router = useRouter()
@@ -39,6 +41,7 @@ const toast = useToast()
 const { t, locale } = useI18n()
 const { createNotificationOptions } = useBookSyncNotification()
 
+const { syncErrorCode, syncOptions, syncProgress, syncState } = storeToRefs(sync)
 const availableBytes = ref(Infinity)
 const options = ref({
   cachePages: true,
@@ -60,9 +63,9 @@ interface SetupOption {
 const selected = ref(new Set<number>())
 
 const currentBook = computed(() =>
-  libraryStore.currentBookInfo?.id === props.bookId
-    ? libraryStore.currentBookInfo
-    : libraryStore.books.find(b => b.id === props.bookId))
+  bookStore.currentBookInfo?.id === props.bookId
+    ? bookStore.currentBookInfo
+    : bookStore.books.find(b => b.id === props.bookId))
 const chapters = computed(() => currentBook.value ? syncChapters(currentBook.value) : [])
 const chosen = computed(() => chapters.value.filter(chapter => selected.value.has(chapter.first)))
 const estimate = computed(() => currentBook.value && estimateSync(currentBook.value, chosen.value, options.value))
@@ -169,8 +172,7 @@ watch(visible, (val) => {
       options.value = { ...syncOptions.value }
     }
     else {
-      syncErrorCode.value = null
-      syncState.value = 'idle'
+      sync.cancelSync()
       options.value = { ...syncOptions.value, cacheOcr: false }
     }
 
@@ -191,8 +193,7 @@ function toggleOption(item: SetupOption, checked: boolean) {
   options.value[item.key] = checked
 }
 function resetToSetup() {
-  syncState.value = 'idle'
-  syncErrorCode.value = null
+  sync.cancelSync()
   options.value.analyzeSentences = false
   options.value.analyzeWords = false
   options.value.cacheOcr = false
@@ -221,12 +222,12 @@ async function start(retry = false) {
   if (isNativeSyncProgressNotificationSupported && !notificationPermissionGranted)
     toast.warn(t('bookInfo.syncNotificationPermissionDenied'))
 
-  libraryStore.startWholeBookSync(props.bookId, { ...options.value, selectedPages, retryPages }, notificationPermissionGranted
+  sync.startWholeBookSync(props.bookId, { ...options.value, selectedPages, retryPages }, notificationPermissionGranted
     ? createNotificationOptions(currentBook.value?.title, options.value)
     : undefined)
 }
 function cancel() {
-  cancelSync()
+  sync.cancelSync()
 }
 function close() {
   if (isRunning.value)

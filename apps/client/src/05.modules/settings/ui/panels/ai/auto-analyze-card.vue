@@ -2,11 +2,11 @@
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { useNetworkStore } from '~/01.shared/store/network.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
-import AutoAnalysisOptions from '~/04.features/analysis/ui/auto-analysis-options.vue'
+import { useNetworkStore } from '~/03.domain/network'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
+import { AutoAnalysisOptions } from '~/04.features/analysis/options'
 
 const { t } = useI18n()
 const settingsStore = useGlobalSettingsStore()

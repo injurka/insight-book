@@ -4,7 +4,7 @@ import { lazyComponent } from './lazy-component'
 
 const mocks = vi.hoisted(() => ({ define: vi.fn(), toast: { error: vi.fn() } }))
 vi.mock('vue', async original => ({ ...await original<typeof import('vue')>(), defineAsyncComponent: mocks.define }))
-vi.mock('~/01.shared/store/toast.store', () => ({ useToastStore: () => mocks.toast }))
+vi.mock('~/01.shared/notifications/toast.store', () => ({ useToastStore: () => mocks.toast }))
 
 function options(loader = async (): Promise<Component> => ({ template: '<div />' }), config = {}) {
   lazyComponent(loader, config)

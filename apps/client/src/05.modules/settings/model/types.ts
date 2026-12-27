@@ -18,8 +18,3 @@ export interface BookCacheStat {
   ttsCount: number
   dictPagesCount: number
 }
-
-export interface PageRange {
-  start: number
-  end: number
-}

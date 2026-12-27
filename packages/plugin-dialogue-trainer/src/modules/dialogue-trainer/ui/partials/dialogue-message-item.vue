@@ -2,11 +2,10 @@
 import type { TokenizedSentence } from '../../../../shared/lib/dialogue-tokenizer'
 import type { DialogueMessage } from '../../../../shared/types/dialogue'
 import { Icon } from '@iconify/vue'
+import { getPluginContext } from '@injurka/insight-book-plugin-api'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { KitBtn, KitTextarea, KitTooltip } from '~/02.kit'
-import { useTextSelection } from '~/04.features/analysis'
 import { tokenizeDialogueText, tokenizeDialogueTextServer } from '../../../../shared/lib/dialogue-tokenizer'
 import { useDialogueRecorder } from '../../composables/use-dialogue-recorder'
 import DialogueFeedbackCard from './dialogue-feedback-card.vue'
@@ -39,10 +38,9 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { onPointerDown, onPointerUp, onWordClick } = useTextSelection({ suppressClickAfterLongPress: true })
-const analysisStore = useAnalysisStore()
 const recorder = useDialogueRecorder()
 
+const { onPointerDown, onPointerUp, onWordClick, isActiveToken } = getPluginContext('dialogue-trainer')?.textAnalysis?.useSelection(() => props.targetLanguage) ?? {}
 const manualVisibility = ref<Record<number, boolean>>({})
 const manualTranscriptionVisibility = ref<Record<number, boolean>>({})
 const serverSentences = ref<TokenizedSentence[] | null>(null)
@@ -221,7 +219,7 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
     return false
   }
 
-  return analysisStore.activeTokenId === `${sentId}-${tokenIdx}`
+  return isActiveToken?.(sentId, tokenIdx) ?? false
 }
 function saveEditOnEnter(event: KeyboardEvent) {
   event.preventDefault()

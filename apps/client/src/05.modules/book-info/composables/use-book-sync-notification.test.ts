@@ -1,4 +1,4 @@
-import type { SyncNotificationProgress, SyncNotificationSelection } from '~/05.modules/library'
+import type { SyncNotificationProgress, SyncNotificationSelection } from '../model/sync-notifications'
 import { describe, expect, it } from 'vitest'
 import { createApp } from 'vue'
 import { createI18n } from 'vue-i18n'

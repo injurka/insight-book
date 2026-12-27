@@ -6,8 +6,13 @@ let forcedOfflineReader: ForcedOfflineReader = () => false
  * Registers the active forced-offline state reader (owned by `useNetworkStore`)
  * so repositories and outbox sync respect manual offline mode without circular imports.
  */
-export function registerForcedOfflineReader(reader: ForcedOfflineReader): void {
+export function registerForcedOfflineReader(reader: ForcedOfflineReader) {
   forcedOfflineReader = reader
+
+  return () => {
+    if (forcedOfflineReader === reader)
+      resetForcedOfflineReader()
+  }
 }
 
 export function resetForcedOfflineReader(): void {

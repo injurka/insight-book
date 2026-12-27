@@ -16,11 +16,11 @@ vi.mock('@iconify/vue', () => ({
   }),
 }))
 
-vi.mock('~/01.shared/store/auth.store', () => ({
+vi.mock('~/03.domain/session', () => ({
   useAuthStore: () => ({ isSingleMode: false, user: { id: 1 } }),
 }))
 
-vi.mock('~/01.shared/store/network.store', () => ({
+vi.mock('~/03.domain/network', () => ({
   useNetworkStore: () => ({ effectiveOffline: false }),
 }))
 
@@ -29,7 +29,7 @@ vi.mock('~/01.shared/composables/use-toast', () => ({
 }))
 
 const suggestMetadata = vi.fn()
-vi.mock('~/00.plugins/di', () => ({ useRepos: () => ({ book: { suggestMetadata } }) }))
+vi.mock('~/03.domain/repositories', () => ({ useRepos: () => ({ book: { suggestMetadata } }) }))
 
 const updateBookInfoMock = vi.fn()
 const fetchBooksMock = vi.fn()

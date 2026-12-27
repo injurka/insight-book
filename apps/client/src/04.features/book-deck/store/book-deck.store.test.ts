@@ -4,10 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useBookDeckStore } from './book-deck.store'
 
 const mocks = vi.hoisted(() => ({ openBookDeck: vi.fn(), generateBookDeckWord: vi.fn(), saveBookDeck: vi.fn(), invalidateQueries: vi.fn() }))
-vi.mock('~/00.plugins/di', () => ({ useRepos: () => ({ dictionary: mocks }) }))
+vi.mock('~/03.domain/repositories', () => ({ useRepos: () => ({ dictionary: mocks }) }))
 vi.mock('@pinia/colada', () => ({ useQueryCache: () => ({ invalidateQueries: mocks.invalidateQueries }) }))
-vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => ({ user: { id: 1 }, isSingleMode: false }) }))
-vi.mock('~/01.shared/store/settings.store', () => ({ useGlobalSettingsStore: () => ({ appLanguage: 'ru' }) }))
+vi.mock('~/03.domain/session', () => ({ useAuthStore: () => ({ user: { id: 1 }, isSingleMode: false }) }))
+vi.mock('~/03.domain/settings', () => ({ useGlobalSettingsStore: () => ({ appLanguage: 'ru' }) }))
 
 function word(text: string, properName = false): BookDeckWord {
   return {

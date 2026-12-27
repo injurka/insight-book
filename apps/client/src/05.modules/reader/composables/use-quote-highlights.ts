@@ -1,7 +1,7 @@
 import type { Ref, WatchSource } from 'vue'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { useHighlightsStore } from '~/03.domain/highlight'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { clearQuoteHighlights, collectQuoteRanges, setQuoteHighlights } from '../lib/dom-highlighter'
-import { useHighlightsStore } from '../store/highlights.store'
 import { useReaderStore } from '../store/reader.store'
 
 let ownerCounter = 0

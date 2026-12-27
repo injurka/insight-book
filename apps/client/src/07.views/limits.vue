@@ -2,13 +2,13 @@
 import { onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { useTracking } from '~/01.shared/composables/use-tracking'
+import { useTracking } from '~/00.infrastructure/telemetry/use-tracking'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
-import { useAuthStore } from '~/01.shared/store/auth.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
+import { useAuthStore } from '~/03.domain/session'
 import { LimitProgressCard } from '~/04.features/limits'
-import SettingsTokensPanel from '~/05.modules/settings/ui/panels/settings-tokens-panel.vue'
+import { SettingsTokensPanel } from '~/05.modules/settings/tokens'
 
 const router = useRouter()
 const { t } = useI18n()

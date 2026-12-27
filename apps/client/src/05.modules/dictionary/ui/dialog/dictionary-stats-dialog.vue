@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import ActivityHeatmap from '~/02.kit/organisms/kit-activity-heatmap/ui/kit-activity-heatmap.vue'
+import { KitActivityHeatmap as ActivityHeatmap } from '~/02.kit/organisms/kit-activity-heatmap/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
+import { useRepos } from '~/03.domain/repositories'
+import { useAuthStore } from '~/03.domain/session'
 
 const emit = defineEmits<{
   openQuiz: [data: { language: string, levelValue: string }]

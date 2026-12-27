@@ -2,7 +2,7 @@ import type { Book } from '~/01.shared/types/models'
 import { ref, watchEffect } from 'vue'
 import { hasCjkCharacters } from '~/01.shared/lib/cjk-fonts'
 import { isTauriBuild } from '~/01.shared/lib/env'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 
 const MAPLE_FAMILY = '\'Maple Mono CN\''
 

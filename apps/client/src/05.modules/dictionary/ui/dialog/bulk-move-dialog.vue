@@ -3,7 +3,7 @@ import { ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
-import { useDictionaryStore } from '../../store/dictionary.store'
+import { useDictionaryStore } from '~/03.domain/dictionary'
 
 const visible = defineModel<boolean>('visible', { required: true })
 

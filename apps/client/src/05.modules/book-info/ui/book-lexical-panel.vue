@@ -3,13 +3,15 @@ import type { LexicalWordData } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { useLibraryStore } from '~/05.modules/library'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useBookStore } from '~/03.domain/book'
+import { useBookManagementStore } from '~/04.features/manage-book'
 import { useBookLexicalStats } from '../composables/use-book-lexical-stats'
 import BookLexicalWords from './book-lexical-words.vue'
 
 const { t, n } = useI18n()
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
+const management = useBookManagementStore()
 const analysisStore = useAnalysisStore()
 const { isLegacyLexical, legacyTopWords, lexData, posStats } = useBookLexicalStats()
 
@@ -33,14 +35,14 @@ function handleWordClick(word: LexicalWordData, event: MouseEvent) {
 </script>
 
 <template>
-  <div v-if="libraryStore.isAnalyzingVocab" class="ai-analysis-box is-loading" role="status">
+  <div v-if="management.isAnalyzingVocab" class="ai-analysis-box is-loading" role="status">
     <Icon icon="mdi:loading" class="spin-icon" />
     <p>{{ t('bookLexical.analyzingVocab') }}</p>
     <p class="sub-text">
       {{ t('bookLexical.tokenizationInfo') }}
     </p>
   </div>
-  <div v-else-if="libraryStore.currentBookInfo?.stats?.topWords" class="ai-analysis-box lexical-box">
+  <div v-else-if="bookStore.currentBookInfo?.stats?.topWords" class="ai-analysis-box lexical-box">
     <button
       type="button"
       class="box-header expandable-header"

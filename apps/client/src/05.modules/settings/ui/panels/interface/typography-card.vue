@@ -3,11 +3,11 @@ import type { KitSelectOption } from '~/02.kit/molecules/kit-select/ui'
 import { Icon } from '@iconify/vue'
 import { computed, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useCustomFonts } from '~/01.shared/composables/use-custom-fonts'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
+import { useCustomFonts } from '~/03.domain/settings/fonts'
 
 const { t } = useI18n()
 const settingsStore = useGlobalSettingsStore()

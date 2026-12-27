@@ -3,7 +3,7 @@ import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/vue'
 import { Icon } from '@iconify/vue'
 import { useResizeObserver } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { useAnalysisStore } from '~/03.domain/analysis'
 
 const analysisStore = useAnalysisStore()
 

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAuthStore } from '~/01.shared/store/auth.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
 import { KitPageHeader } from '~/02.kit/molecules/kit-page-header/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
+import { useAuthStore } from '~/03.domain/session'
 import { GlobalActions } from '~/04.features/global-actions'
 
 interface Props {

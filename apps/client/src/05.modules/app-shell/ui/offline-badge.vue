@@ -3,10 +3,10 @@ import { Icon } from '@iconify/vue'
 import { storeToRefs } from 'pinia'
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useNetworkStore } from '~/01.shared/store/network.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
+import { useNetworkStore } from '~/03.domain/network'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 
 const networkStore = useNetworkStore()
 const { t } = useI18n()

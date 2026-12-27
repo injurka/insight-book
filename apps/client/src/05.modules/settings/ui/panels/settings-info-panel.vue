@@ -7,8 +7,8 @@ import { useRouter } from 'vue-router'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { isMobileApp } from '~/01.shared/lib/env'
-import { checkForTauriUpdate } from '~/01.shared/services/tauri-update.service'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { checkForTauriUpdate } from '~/03.domain/platform/updater'
 
 const router = useRouter()
 const toast = useToast()

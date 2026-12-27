@@ -1,4 +1,1 @@
-export * from './composables/use-fsrs-scheduling'
-export * from './composables/use-srs-quiz'
-export * from './composables/use-srs-session'
-export * from './store/training.store'
+export { useTrainingStore } from './store/training.store'

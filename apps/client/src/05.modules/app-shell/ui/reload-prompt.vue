@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
-import { usePwaStore } from '~/01.shared/store/pwa.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { usePwaStore } from '~/03.domain/notifications'
 
 const pwaStore = usePwaStore()
 const { t } = useI18n()

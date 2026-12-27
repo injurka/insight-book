@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
-import { BookEntity } from '~/03.domain/entities/book.entity'
+import { BookEntity } from '~/03.domain/book/entity'
 import { useReaderStore } from '../../store/reader.store'
 
 const emit = defineEmits(['prev', 'next', 'goTo'])

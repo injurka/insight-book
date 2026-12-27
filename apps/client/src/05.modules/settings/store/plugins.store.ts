@@ -1,15 +1,15 @@
 import type { CatalogPluginRecord, UploadProgress, UserPluginRecord } from '~/01.shared/types/models'
 import { useMutation, useQuery } from '@pinia/colada'
-import { useRepos } from '~/00.plugins/di'
-import { i18n } from '~/00.plugins/i18n'
-import { pluginManager } from '~/00.plugins/plugin-manager'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
-import router from '~/01.shared/lib/router'
-import { useAuthStore } from '~/01.shared/store/auth.store'
+import { i18n } from '~/01.shared/locales/i18n'
+import { usePluginHost } from '~/03.domain/plugin'
+import { useRepos } from '~/03.domain/repositories'
+import { useAuthStore } from '~/03.domain/session'
 
 export const usePluginsStore = defineStore('settings-plugins', () => {
   const toast = useToast()
+  const pluginManager = usePluginHost()
   const repos = useRepos()
   const authStore = useAuthStore()
   const t = i18n.global.t
@@ -73,7 +73,7 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
         throw new Error(t('settings.plugins.arbitraryUrlRestricted', 'Установка сторонних плагинов по произвольному URL доступна только администраторам'))
       }
 
-      const loadedPlugin = await pluginManager.loadRemotePlugin(manifestUrl, router)
+      const loadedPlugin = await pluginManager.loadRemotePlugin(manifestUrl)
 
       if (!loadedPlugin)
         return null
@@ -120,9 +120,9 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
       await repos.plugin.updatePlugin(record.pluginId, { isEnabled: enabled })
 
       if (enabled)
-        await pluginManager.loadRemotePlugin(record.manifestUrl, router)
+        await pluginManager.loadRemotePlugin(record.manifestUrl)
       else
-        await pluginManager.uninstall(record.pluginId, router)
+        await pluginManager.uninstall(record.pluginId)
     },
     onSuccess(_, { enabled }) {
       if (enabled)
@@ -149,7 +149,7 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
   const { mutateAsync: uninstallRemotePluginMutation } = useMutation({
     mutation: async (pluginId: string) => {
       await repos.plugin.uninstallPlugin(pluginId)
-      await pluginManager.uninstall(pluginId, router)
+      await pluginManager.uninstall(pluginId)
     },
     onSuccess() {
       toast.success(t('settings.plugins.uninstalled', 'Плагин удален'))

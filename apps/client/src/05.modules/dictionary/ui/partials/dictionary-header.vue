@@ -9,11 +9,15 @@ import { KitPageHeader } from '~/02.kit/molecules/kit-page-header/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { KitViewSwitcher } from '~/02.kit/molecules/kit-view-switcher/ui'
+import { useDictionaryStore } from '~/03.domain/dictionary'
 import { GlobalActions } from '~/04.features/global-actions'
-import { useTrainingStore } from '~/05.modules/srs-training/store/training.store'
 import { useDictFilterOptions } from '../../composables/use-dict-filter-options'
-import { useDictionaryStore } from '../../store/dictionary.store'
 
+interface Props {
+  reviewCount: number
+}
+
+defineProps<Props>()
 const emit = defineEmits<{
   openTraining: [mode: 'srs' | 'deep_dive' | 'cram' | 'match']
   openDiscover: []
@@ -26,7 +30,6 @@ const viewMode = defineModel<'list' | 'grid'>('viewMode', { required: true })
 
 const { t } = useI18n()
 const store = useDictionaryStore()
-const trainingStore = useTrainingStore()
 const { langOptions, deckOptions, difficultyOptions, statusOptions } = useDictFilterOptions()
 const router = useRouter()
 
@@ -44,7 +47,6 @@ watch(() => store.selectedLanguage, () => {
 })
 
 function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
-  trainingStore.trainingMode = mode
   emit('openTraining', mode)
   dropdownRef.value?.close()
 }
@@ -73,8 +75,8 @@ function openTrainingSettings(mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
             <template #activator="{ props }">
               <KitBtn
                 icon="mdi:brain"
-                :color="trainingStore.totalReviewCount > 0 ? 'primary' : 'accent'"
-                :variant="trainingStore.totalReviewCount > 0 ? 'solid' : 'outlined'"
+                :color="reviewCount > 0 ? 'primary' : 'accent'"
+                :variant="reviewCount > 0 ? 'solid' : 'outlined'"
                 :aria-expanded="props.isOpen"
                 class="training-btn"
               >

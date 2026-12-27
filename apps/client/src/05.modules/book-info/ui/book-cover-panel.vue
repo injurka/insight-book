@@ -5,19 +5,21 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitImage } from '~/02.kit/atoms/kit-image/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
-import { useLibraryStore } from '~/05.modules/library'
+import { useBookStore } from '~/03.domain/book'
+import { useNetworkStore } from '~/03.domain/network'
+import { useAuthStore } from '~/03.domain/session'
+import { useBookManagementStore } from '~/04.features/manage-book'
 
 const emit = defineEmits<{
   (e: 'openSync'): void
   (e: 'openAppendChapter'): void
 }>()
 
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
+const management = useBookManagementStore()
 const authStore = useAuthStore()
 const networkStore = useNetworkStore()
 const toast = useToast()
@@ -26,9 +28,9 @@ const { t } = useI18n()
 
 const coverInputRef = ref<HTMLInputElement | null>(null)
 
-const coverSrc = computed(() => libraryStore.currentBookInfo?.localCoverUrl || libraryStore.currentBookInfo?.coverUrl)
-const canEditCover = computed(() => !!authStore.user && libraryStore.currentBookInfo?.userId === authStore.user.id)
-const isDraft = computed(() => libraryStore.currentBookInfo?.type === 'manga' && libraryStore.currentBookInfo.totalPages === 0)
+const coverSrc = computed(() => bookStore.currentBookInfo?.localCoverUrl || bookStore.currentBookInfo?.coverUrl)
+const canEditCover = computed(() => !!authStore.user && bookStore.currentBookInfo?.userId === authStore.user.id)
+const isDraft = computed(() => bookStore.currentBookInfo?.type === 'manga' && bookStore.currentBookInfo.totalPages === 0)
 const guest = computed(() => !authStore.user && !authStore.isSingleMode)
 
 function handleOpenSync() {
@@ -58,25 +60,25 @@ function triggerCoverInput() {
 function onCoverChange(e: Event) {
   const target = e.target as HTMLInputElement
 
-  if (canEditCover.value && target.files && target.files.length > 0 && libraryStore.currentBookInfo)
-    libraryStore.updateBookCover(libraryStore.currentBookInfo.id, target.files[0])
+  if (canEditCover.value && target.files && target.files.length > 0 && bookStore.currentBookInfo)
+    management.updateBookCover(bookStore.currentBookInfo.id, target.files[0])
 }
 async function startReading() {
-  if (guest.value && libraryStore.currentBookInfo) {
-    router.push({ path: AppRoutePaths.SignIn, query: { bookId: libraryStore.currentBookInfo.id } })
+  if (guest.value && bookStore.currentBookInfo) {
+    router.push({ path: AppRoutePaths.SignIn, query: { bookId: bookStore.currentBookInfo.id } })
 
     return
   }
 
-  if (libraryStore.currentBookInfo) {
-    if (libraryStore.currentBookInfo.currentPage === null)
-      await libraryStore.startReadingPublicBook(libraryStore.currentBookInfo.id)
+  if (bookStore.currentBookInfo) {
+    if (bookStore.currentBookInfo.currentPage === null)
+      await bookStore.startReadingPublicBook(bookStore.currentBookInfo.id)
 
     router.replace({
       path: AppRoutePaths.Reader,
       query: {
-        bookId: libraryStore.currentBookInfo.id,
-        page: libraryStore.currentBookInfo.currentPage || 1,
+        bookId: bookStore.currentBookInfo.id,
+        page: bookStore.currentBookInfo.currentPage || 1,
       },
     })
   }
@@ -140,7 +142,7 @@ async function startReading() {
         class="primary-action-btn full-width"
         @click="startReading"
       >
-        {{ guest ? t('bookInfo.loginAndRead') : (libraryStore.currentBookInfo?.currentPage || 1) > 1 ? t('bookInfo.continueReading') : t('bookInfo.startReading') }}
+        {{ guest ? t('bookInfo.loginAndRead') : (bookStore.currentBookInfo?.currentPage || 1) > 1 ? t('bookInfo.continueReading') : t('bookInfo.startReading') }}
       </KitBtn>
 
       <!-- Desktop secondary buttons -->
@@ -156,7 +158,7 @@ async function startReading() {
         </KitBtn>
 
         <KitBtn
-          v-if="canEditCover && libraryStore.currentBookInfo?.type === 'manga'"
+          v-if="canEditCover && bookStore.currentBookInfo?.type === 'manga'"
           variant="tonal"
           color="accent"
           class="full-width"
@@ -181,7 +183,7 @@ async function startReading() {
         </KitTooltip>
 
         <KitTooltip
-          v-if="canEditCover && libraryStore.currentBookInfo?.type === 'manga'"
+          v-if="canEditCover && bookStore.currentBookInfo?.type === 'manga'"
           :text="t('bookInfo.addPages')"
           placement="top"
         >

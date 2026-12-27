@@ -1,4 +1,4 @@
-import type { SyncNotificationProgress, SyncNotificationSelection, SyncProgressNotificationOptions } from '~/05.modules/library'
+import type { SyncNotificationProgress, SyncNotificationSelection, SyncProgressNotificationOptions } from '../model/sync-notifications'
 import { useI18n } from 'vue-i18n'
 import { formatNumber } from '../lib/formatters'
 

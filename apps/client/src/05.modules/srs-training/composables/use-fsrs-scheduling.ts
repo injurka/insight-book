@@ -1,7 +1,7 @@
 import type { Ref } from 'vue'
 import type { UserDictItem } from '~/01.shared/types/models'
 import { computed } from 'vue'
-import { Flashcard } from '~/03.domain/entities/flashcard.entity'
+import { Flashcard } from '~/03.domain/dictionary/flashcard'
 
 export function useFsrsScheduling(card: Ref<UserDictItem | null>, isFlipped: Ref<boolean>) {
   const intervals = computed(() => {

@@ -5,15 +5,15 @@ import type { KitSelectOption } from '~/02.kit/molecules/kit-select/ui'
 import { Icon } from '@iconify/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { useTts } from '~/01.shared/composables/use-tts'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
 import { KitImage } from '~/02.kit/atoms/kit-image/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
-import { QuoteModal } from '~/04.features/quote-modal'
+import { useTts } from '~/03.domain/analysis/speech'
+import { useBookStore } from '~/03.domain/book'
+import { useRepos } from '~/03.domain/repositories'
+import { QuoteModal } from '~/04.features/analysis/quote'
 import { QuotePractice } from '~/04.features/quote-practice'
-import { useLibraryStore } from '~/05.modules/library'
 import QuoteAnalysisModal from './modal/quote-analysis-modal.vue'
 import NotebookHeader from './partials/notebook-header.vue'
 import NotebookQuoteItem from './partials/notebook-quote-item.vue'
@@ -22,7 +22,7 @@ import NotebookSkeleton from './partials/notebook-skeleton.vue'
 const repos = useRepos()
 const { t } = useI18n()
 const toast = useToast()
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
 const tts = useTts()
 
 const searchQuery = ref('')
@@ -67,7 +67,7 @@ const languageOptions = computed<KitSelectOption[]>(() => {
   const bookIdsWithHighlights = new Set(highlights.value.map(h => h.bookId))
   const langs = new Set<string>()
 
-  for (const book of libraryStore.books) {
+  for (const book of bookStore.books) {
     if (bookIdsWithHighlights.has(book.id) && book.language)
       langs.add(book.language)
   }
@@ -102,7 +102,7 @@ const filteredBookGroups = computed(() => {
 
   for (const bookIdStr in groupsMap) {
     const bookId = Number(bookIdStr)
-    const book = libraryStore.books.find(b => b.id === bookId)
+    const book = bookStore.books.find(b => b.id === bookId)
 
     if (!book || (langFilter !== 'all' && book.language !== langFilter))
       continue
@@ -146,7 +146,7 @@ function openPractice(h: Highlight, bookId: number) {
   if (!h.translation)
     return
 
-  const book = libraryStore.books.find(b => b.id === bookId)
+  const book = bookStore.books.find(b => b.id === bookId)
   practiceQuoteText.value = h.text
   practiceQuoteTranslation.value = h.translation
   practiceBookLanguage.value = book?.language || ''
@@ -283,8 +283,8 @@ onMounted(async () => {
   isLoading.value = true
 
   try {
-    if (libraryStore.books.length === 0)
-      await libraryStore.fetchBooks()
+    if (bookStore.books.length === 0)
+      await bookStore.fetchBooks()
 
     highlights.value = await repos.highlights.list() as Highlight[]
   }
@@ -380,7 +380,7 @@ onMounted(async () => {
       :initial-data="editForm"
       :book-context="(() => {
         const h = highlights.find(item => item.id === editForm.id)
-        const book = h ? libraryStore.books.find(b => b.id === h.bookId) : undefined
+        const book = h ? bookStore.books.find(b => b.id === h.bookId) : undefined
         return book ? { id: book.id, language: book.language } : undefined
       })()"
       @save="saveEdit"

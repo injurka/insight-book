@@ -3,7 +3,7 @@ import { effectScope, nextTick, ref } from 'vue'
 import { useBookCardFonts } from './use-book-card-fonts'
 
 vi.mock('~/01.shared/lib/env', () => ({ isTauriBuild: true }))
-vi.mock('~/01.shared/store/settings.store', () => ({
+vi.mock('~/03.domain/settings', () => ({
   useGlobalSettingsStore: () => ({ effectiveAppFont: '\'Maple Mono CN\', monospace' }),
 }))
 

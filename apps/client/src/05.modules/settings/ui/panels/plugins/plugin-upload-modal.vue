@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
-import { formatBytes } from '../../../lib/formatters'
+import { formatBytes } from '~/03.domain/storage/formatters'
 import { usePluginsStore } from '../../../store/plugins.store'
 
 interface Props {

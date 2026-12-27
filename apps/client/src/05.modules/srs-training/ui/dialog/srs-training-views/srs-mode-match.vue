@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { UserDictItem } from '~/01.shared/types/models'
-import { useTts } from '~/01.shared/composables/use-tts'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
+import { useTts } from '~/03.domain/analysis/speech'
 import { useTrainingStore } from '../../../store/training.store'
 import SrsCardToolbar from '../../partials/srs-card-toolbar.vue'
 import SrsEncounterQuote from '../../partials/srs-encounter-quote.vue'

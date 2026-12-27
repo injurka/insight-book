@@ -2,30 +2,30 @@
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
+import { useBookStore } from '~/03.domain/book'
 import { PluginSlot } from '~/04.features/plugin-slot'
-import { useLibraryStore } from '~/05.modules/library'
 
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
 const router = useRouter()
 const { t } = useI18n()
 
 function goToPage(pageNum?: number) {
-  if (!pageNum || !libraryStore.currentBookInfo)
+  if (!pageNum || !bookStore.currentBookInfo)
     return
 
   router.replace({
     path: AppRoutePaths.Reader,
-    query: { bookId: libraryStore.currentBookInfo.id, page: pageNum },
+    query: { bookId: bookStore.currentBookInfo.id, page: pageNum },
   })
 }
 </script>
 
 <template>
-  <div v-if="libraryStore.currentBookInfo?.toc && libraryStore.currentBookInfo.toc.length > 0" class="toc-section">
+  <div v-if="bookStore.currentBookInfo?.toc && bookStore.currentBookInfo.toc.length > 0" class="toc-section">
     <h3>{{ t('bookInfo.tableOfContents') }}</h3>
     <div class="toc-list">
       <button
-        v-for="item in libraryStore.currentBookInfo.toc"
+        v-for="item in bookStore.currentBookInfo.toc"
         :key="item.id"
         type="button"
         :disabled="!item.pageNum"
@@ -35,7 +35,7 @@ function goToPage(pageNum?: number) {
       >
         <span class="toc-title">{{ item.title }}</span>
         <span class="toc-dots" />
-        <PluginSlot position="book-info:toc-item" :book="libraryStore.currentBookInfo" :page="item.pageNum" />
+        <PluginSlot position="book-info:toc-item" :book="bookStore.currentBookInfo" :page="item.pageNum" />
         <span class="toc-page">{{ item.pageNum || '-' }}</span>
       </button>
     </div>

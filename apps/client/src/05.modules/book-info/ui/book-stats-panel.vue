@@ -5,24 +5,28 @@ import { computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatDifficultyLabel } from '~/01.shared/constants/difficulties'
 import { BOOK_TAGS } from '~/01.shared/constants/tags'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { useCacheStore } from '~/01.shared/store/cache.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
-import { BookEntity } from '~/03.domain/entities/book.entity.ts'
-import { syncState, useLibraryStore } from '~/05.modules/library'
+import { useBookStore } from '~/03.domain/book'
+import { BookEntity } from '~/03.domain/book/entity'
+import { useNetworkStore } from '~/03.domain/network'
+import { useAuthStore } from '~/03.domain/session'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
+import { useCacheStore } from '~/03.domain/storage'
+import { useBookManagementStore } from '~/04.features/manage-book'
 import { useBookStatsEdit } from '../composables/use-book-stats-edit'
 import { formatNumber } from '../lib/formatters'
+import { useBookSyncStore } from '../store/book-sync.store'
 import BookStatsEditor from './book-stats-editor.vue'
 import BookTranslationPanel from './book-translation-panel.vue'
 import CachePopover from './cache-popover.vue'
 
 const isEditingStats = defineModel<boolean>('isEditing', { default: false })
 
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
+const sync = useBookSyncStore()
+const management = useBookManagementStore()
 const cacheStore = useCacheStore()
 const authStore = useAuthStore()
 const settingsStore = useGlobalSettingsStore()
@@ -30,39 +34,39 @@ const { t } = useI18n()
 const networkStore = useNetworkStore()
 const { currentDescription, difficultyLevelClass } = useBookStatsEdit(isEditingStats)
 
-const canEdit = computed(() => !!authStore.user && libraryStore.currentBookInfo?.userId === authStore.user.id)
+const canEdit = computed(() => !!authStore.user && bookStore.currentBookInfo?.userId === authStore.user.id)
 const bookCacheStats = computed(() => {
-  if (!cacheStore.stats || !libraryStore.currentBookInfo)
+  if (!cacheStore.stats || !bookStore.currentBookInfo)
     return null
 
-  return cacheStore.stats.bookStats[libraryStore.currentBookInfo.id] || { cachedPages: [], analysesCount: 0, sizeBytes: 0 }
+  return cacheStore.stats.bookStats[bookStore.currentBookInfo.id] || { cachedPages: [], analysesCount: 0, sizeBytes: 0 }
 })
 const bookDescription = computed(() => {
   return currentDescription.value
 })
 const progressPercent = computed(() => {
-  if (!libraryStore.currentBookInfo)
+  if (!bookStore.currentBookInfo)
     return 0
 
-  const entity = new BookEntity(libraryStore.currentBookInfo)
+  const entity = new BookEntity(bookStore.currentBookInfo)
 
   return entity.getProgressPercent()
 })
 const localizedTags = computed(() => {
-  const tags = libraryStore.currentBookInfo?.stats?.tags || []
+  const tags = bookStore.currentBookInfo?.stats?.tags || []
 
   return tags.map((tag: string) => {
     return BOOK_TAGS[tag as TagKey]?.[settingsStore.appLanguage as keyof (typeof BOOK_TAGS)[TagKey]] || tag
   })
 })
 
-watch(syncState, (val) => {
+watch(() => sync.syncState, (val) => {
   if (val === 'finished' || val === 'error') {
     cacheStore.loadStats()
 
     // После успешной синхронизации (которая могла перевести фразы) обновляем текущую инфу о книге
-    if (libraryStore.currentBookInfo)
-      libraryStore.fetchBookInfo(libraryStore.currentBookInfo.id)
+    if (bookStore.currentBookInfo)
+      bookStore.fetchBookInfo(bookStore.currentBookInfo.id)
   }
 })
 
@@ -72,24 +76,24 @@ onMounted(() => {
 </script>
 
 <template>
-  <div v-if="libraryStore.currentBookInfo" class="book-details">
+  <div v-if="bookStore.currentBookInfo" class="book-details">
     <h1 class="book-title">
-      {{ libraryStore.currentBookInfo.title }}
+      {{ bookStore.currentBookInfo.title }}
     </h1>
     <p class="book-author">
-      {{ libraryStore.currentBookInfo.author || t('bookStats.authorNotSpecified') }}
+      {{ bookStore.currentBookInfo.author || t('bookStats.authorNotSpecified') }}
     </p>
 
-    <p v-if="libraryStore.currentBookInfo.type === 'manga' && !libraryStore.currentBookInfo.totalPages" class="book-author">
+    <p v-if="bookStore.currentBookInfo.type === 'manga' && !bookStore.currentBookInfo.totalPages" class="book-author">
       {{ t('manga.draft') }}
     </p>
-    <p v-else-if="libraryStore.currentBookInfo.type === 'manga'" class="book-author">
-      {{ t('manga.ocrPages') }} {{ libraryStore.currentBookInfo.analyzedPages ?? 0 }} / {{ libraryStore.currentBookInfo.totalPages }}
+    <p v-else-if="bookStore.currentBookInfo.type === 'manga'" class="book-author">
+      {{ t('manga.ocrPages') }} {{ bookStore.currentBookInfo.analyzedPages ?? 0 }} / {{ bookStore.currentBookInfo.totalPages }}
     </p>
-    <div v-if="libraryStore.currentBookInfo.totalPages" class="progress-section">
+    <div v-if="bookStore.currentBookInfo.totalPages" class="progress-section">
       <div class="progress-header">
         <div class="progress-text">
-          {{ t('bookStats.progressPage') }} {{ libraryStore.currentBookInfo.currentPage || 1 }} {{ t('bookStats.outOf') }} {{ formatNumber(libraryStore.currentBookInfo.totalPages) }}
+          {{ t('bookStats.progressPage') }} {{ bookStore.currentBookInfo.currentPage || 1 }} {{ t('bookStats.outOf') }} {{ formatNumber(bookStore.currentBookInfo.totalPages) }}
         </div>
         <KitDropdown placement="bottom-end" width="300px">
           <template #activator="{ props: slotProps }">
@@ -132,28 +136,28 @@ onMounted(() => {
         </div>
       </div>
 
-      <template v-if="libraryStore.currentBookInfo.stats">
+      <template v-if="bookStore.currentBookInfo.stats">
         <div v-if="localizedTags.length" class="tags-list">
           <span v-for="tag in localizedTags" :key="tag" class="tag-badge">{{ tag }}</span>
         </div>
         <div class="book-description">
           <p>{{ bookDescription }}</p>
         </div>
-        <div class="stats-grid" :class="{ 'single-col': libraryStore.currentBookInfo.type === 'manga' }">
+        <div class="stats-grid" :class="{ 'single-col': bookStore.currentBookInfo.type === 'manga' }">
           <div class="stat-item">
             <span class="stat-label">{{ t('bookStats.difficulty') }}</span>
             <span class="stat-value difficulty-badge" :class="difficultyLevelClass">
-              {{ formatDifficultyLabel(libraryStore.currentBookInfo.stats.difficulty, libraryStore.currentBookInfo.language) || '?' }}
+              {{ formatDifficultyLabel(bookStore.currentBookInfo.stats.difficulty, bookStore.currentBookInfo.language) || '?' }}
             </span>
           </div>
-          <template v-if="libraryStore.currentBookInfo.type !== 'manga'">
+          <template v-if="bookStore.currentBookInfo.type !== 'manga'">
             <div class="stat-item">
               <span class="stat-label">{{ t('bookStats.totalChars') }}</span>
-              <span class="stat-value">{{ formatNumber(libraryStore.currentBookInfo.stats.totalChars) }}</span>
+              <span class="stat-value">{{ formatNumber(bookStore.currentBookInfo.stats.totalChars) }}</span>
             </div>
             <div class="stat-item">
               <span class="stat-label">{{ t('bookStats.uniqueChars') }}</span>
-              <span class="stat-value text-accent">{{ formatNumber(libraryStore.currentBookInfo.stats.uniqueChars) }}</span>
+              <span class="stat-value text-accent">{{ formatNumber(bookStore.currentBookInfo.stats.uniqueChars) }}</span>
             </div>
           </template>
         </div>
@@ -173,7 +177,7 @@ onMounted(() => {
           </KitBtn>
         </div>
       </template>
-      <p v-if="libraryStore.isAnalyzingBook" class="analysis-status" role="status">
+      <p v-if="management.isAnalyzingBook" class="analysis-status" role="status">
         <Icon icon="mdi:robot-outline" /> {{ t('bookStats.aiAnalyzing') }}
       </p>
     </section>

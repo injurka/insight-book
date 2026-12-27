@@ -4,13 +4,13 @@ import { useElementSize, useScroll, useVirtualList } from '@vueuse/core'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useDictionaryStore } from '~/03.domain/dictionary'
 import { useAnkiExport } from '../../composables/use-anki-export'
-import { useDictionaryStore } from '../../store/dictionary.store'
 import DictionaryItem from './dictionary-item.vue'
 import DictionarySkeletonList from './dictionary-skeleton-list.vue'
 
@@ -118,8 +118,7 @@ function handleConfirmDelete() {
   }
 }
 function handleEditWord(item: UserDictItem) {
-  analysisStore.wordToEdit = item
-  analysisStore.addEditWordModalOpen = true
+  analysisStore.editDictionaryWord(item)
 }
 </script>
 

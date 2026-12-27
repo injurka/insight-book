@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import type { DialogueMessage, DialogueSettings } from '../../../shared/types/dialogue'
+import { getPluginContext } from '@injurka/insight-book-plugin-api'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { KitAlert, KitBtn, KitDialog, KitEmpty, KitInput, KitSelect } from '~/02.kit'
-import WordPopover from '~/05.modules/analysis/ui/popover/word-popover.vue'
-import SentenceAnalysis from '~/05.modules/analysis/ui/sentence-analysis.vue'
 import { TOPIC_PRESETS } from '../../../shared/constants/presets'
 import { takePendingTopic } from '../../../shared/lib/daily-topic'
 import { useDialogueRecorder } from '../composables/use-dialogue-recorder'
@@ -40,7 +38,7 @@ const {
   removeSession,
 } = useDialogueSession()
 const recorder = useDialogueRecorder()
-const analysisStore = useAnalysisStore()
+const AnalysisOverlay = getPluginContext('dialogue-trainer')?.textAnalysis?.overlay
 
 const chatContainerRef = ref<HTMLElement | null>(null)
 const textInput = ref('')
@@ -70,11 +68,6 @@ watch(() => [activeMessages.value.length, isGenerating.value, isAiStarting.value
     chatContainerRef.value.scrollTop = chatContainerRef.value.scrollHeight
   }
 })
-watch(() => currentSettings.value.targetLanguage, (lang) => {
-  analysisStore.activeLanguage = lang || 'en'
-  analysisStore.hideDictionaryActions = true
-}, { immediate: true })
-
 function clearHandsFreeTimer() {
   if (handsFreeRestartTimer) {
     clearTimeout(handsFreeRestartTimer)
@@ -225,8 +218,6 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
-  analysisStore.activeLanguage = null
-  analysisStore.hideDictionaryActions = false
   clearHandsFreeTimer()
   tts.stopAudio()
   recorder.cancelRecording()
@@ -417,14 +408,7 @@ onUnmounted(() => {
       </div>
     </KitDialog>
 
-    <!-- Word popover & Sentence analysis modals -->
-    <WordPopover
-      :hide-dictionary-actions="true"
-    />
-    <SentenceAnalysis
-      :hide-quote-actions="true"
-      :hide-dictionary-actions="true"
-    />
+    <AnalysisOverlay v-if="AnalysisOverlay" :language="currentSettings.targetLanguage || 'en'" />
   </div>
 </template>
 

@@ -6,8 +6,8 @@ import { useRouter } from 'vue-router'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { getMediaUrl } from '~/01.shared/lib/helpers'
-import { useAuthStore } from '~/01.shared/store/auth.store'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
+import { useAuthStore } from '~/03.domain/session'
 
 const emit = defineEmits(['closeDropdown'])
 

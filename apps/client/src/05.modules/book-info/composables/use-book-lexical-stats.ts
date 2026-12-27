@@ -1,6 +1,6 @@
 import type { LexicalDataGroup, LexicalWordData } from '~/01.shared/types/models'
 import { computed } from 'vue'
-import { useLibraryStore } from '~/05.modules/library'
+import { useBookStore } from '~/03.domain/book'
 
 function roundShares(counts: number[], total: number) {
   const shares = counts.map(count => count / total * 100)
@@ -15,15 +15,15 @@ function roundShares(counts: number[], total: number) {
 }
 
 export function useBookLexicalStats() {
-  const libraryStore = useLibraryStore()
+  const bookStore = useBookStore()
 
   const isLegacyLexical = computed(() => {
-    return Array.isArray(libraryStore.currentBookInfo?.stats?.topWords)
+    return Array.isArray(bookStore.currentBookInfo?.stats?.topWords)
   })
 
   const legacyTopWords = computed(() => {
     if (isLegacyLexical.value)
-      return libraryStore.currentBookInfo?.stats?.topWords as LexicalWordData[]
+      return bookStore.currentBookInfo?.stats?.topWords as LexicalWordData[]
 
     return []
   })
@@ -32,11 +32,11 @@ export function useBookLexicalStats() {
     if (isLegacyLexical.value)
       return null
 
-    return libraryStore.currentBookInfo?.stats?.topWords as LexicalDataGroup
+    return bookStore.currentBookInfo?.stats?.topWords as LexicalDataGroup
   })
 
   const posStats = computed(() => {
-    const dist = libraryStore.currentBookInfo?.stats?.posDistribution
+    const dist = bookStore.currentBookInfo?.stats?.posDistribution
 
     if (!dist)
       return null

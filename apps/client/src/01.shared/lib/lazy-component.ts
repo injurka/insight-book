@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { defineAsyncComponent } from 'vue'
-import { useToastStore } from '~/01.shared/store/toast.store'
+import { useToastStore } from '~/01.shared/notifications/toast.store'
 
 interface LazyComponentOptions {
   loadingComponent?: Component

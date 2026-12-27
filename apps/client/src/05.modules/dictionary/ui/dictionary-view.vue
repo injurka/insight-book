@@ -2,7 +2,7 @@
 import type { UserDictItem } from '~/01.shared/types/models'
 import { useRoute } from 'vue-router'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
-import { useDictionaryStore } from '../store/dictionary.store'
+import { useDictionaryStore } from '~/03.domain/dictionary'
 import BulkMoveDialog from './dialog/bulk-move-dialog.vue'
 import DictionaryDiscoverDialog from './dialog/dictionary-discover-dialog.vue'
 import DictionaryQuizDialog from './dialog/dictionary-quiz-dialog.vue'
@@ -11,13 +11,21 @@ import ManageDecksDialog from './dialog/manage-decks-dialog.vue'
 import DictionaryHeader from './partials/dictionary-header.vue'
 import DictionaryList from './partials/dictionary-list.vue'
 
+interface Props {
+  reviewCount: number
+  isTrainingOpen: boolean
+}
+
+const props = defineProps<Props>()
+const emit = defineEmits<{
+  openTraining: [mode: 'srs' | 'deep_dive' | 'cram' | 'match']
+}>()
+
 const store = useDictionaryStore()
 const router = useRouter()
 const route = useRoute()
 
-const SrsTrainingDialog = lazyComponent(() => import('~/05.modules/srs-training/ui/dialog/srs-training-dialog.vue'))
-const DictWordDetailsModal = lazyComponent(() => import('~/04.features/dict-word/ui/dict-word-details-modal.vue'))
-const isTrainingOpen = ref(false)
+const DictWordDetailsModal = lazyComponent(() => import('../features/dict-word/ui/dict-word-details-modal.vue'))
 const isEditMode = ref(false)
 const viewMode = ref<'list' | 'grid'>('list')
 const isManageDecksOpen = ref(false)
@@ -45,7 +53,7 @@ watch(() => route.query.deck, (value) => {
   }
 }, { immediate: true })
 
-watch(isTrainingOpen, (newVal, oldVal) => {
+watch(() => props.isTrainingOpen, (newVal, oldVal) => {
   if (oldVal === true && newVal === false)
     statsDialog.value?.fetchActivity()
 })
@@ -103,9 +111,6 @@ function openDetails(item: UserDictItem) {
   isDetailsModalOpen.value = true
   openWordDetails(item.word, item.language)
 }
-function openTrainingSettings(_mode: 'srs' | 'deep_dive' | 'cram' | 'match') {
-  isTrainingOpen.value = true
-}
 
 onMounted(() => {
   store.fetchDictionary(false)
@@ -125,7 +130,8 @@ onUnmounted(() => {
     <DictionaryHeader
       v-model:is-edit-mode="isEditMode"
       v-model:view-mode="viewMode"
-      @open-training="openTrainingSettings"
+      :review-count="reviewCount"
+      @open-training="emit('openTraining', $event)"
       @open-discover="isDiscoverOpen = true"
       @open-manage-decks="isManageDecksOpen = true"
       @open-stats="isStatsModalOpen = true"
@@ -157,9 +163,6 @@ onUnmounted(() => {
       :initial-lang="quizLang"
       :initial-level="quizLevel"
       @success="store.fetchDictionary(); statsDialog?.fetchActivity()"
-    />
-    <SrsTrainingDialog
-      v-model:visible="isTrainingOpen"
     />
     <DictionaryDiscoverDialog
       v-model:visible="isDiscoverOpen"

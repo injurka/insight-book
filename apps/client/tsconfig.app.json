@@ -53,6 +53,8 @@
     "skipLibCheck": true
   },
   "include": [
+    "build/architecture/**/*.ts",
+    "eslint.config.ts",
     "src/**/*.ts",
     "src/**/*.d.ts",
     "src/**/*.tsx",

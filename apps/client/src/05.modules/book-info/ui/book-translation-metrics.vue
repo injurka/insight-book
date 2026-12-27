@@ -3,19 +3,19 @@ import { Icon } from '@iconify/vue'
 import { useQuery } from '@pinia/colada'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
 import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
-import { useNetworkStore } from '~/01.shared/store/network.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
-import { useLibraryStore } from '~/05.modules/library'
+import { useBookStore } from '~/03.domain/book'
+import { useNetworkStore } from '~/03.domain/network'
+import { useRepos } from '~/03.domain/repositories'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { formatNumber } from '../lib/formatters'
 
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
 const networkStore = useNetworkStore()
 const settingsStore = useGlobalSettingsStore()
 const repos = useRepos()
 const { t, locale } = useI18n()
-const bookId = computed(() => libraryStore.currentBookInfo?.id ?? null)
+const bookId = computed(() => bookStore.currentBookInfo?.id ?? null)
 
 const { data: sentenceCoverage } = useQuery({
   key: () => scopedQueryKey([...queryKeys.books.sentenceCoverage(bookId.value), settingsStore.appLanguage]),
@@ -28,12 +28,12 @@ const sentenceMetric = computed(() => ({
   key: 'sentences',
   icon: 'mdi:message-text-outline',
   label: t(sentenceCoverage.value ? 'translatedSentences' : 'bookInfo.cachedSentences'),
-  count: sentenceCoverage.value?.translated ?? libraryStore.currentBookInfo?.cachedSentences ?? 0,
+  count: sentenceCoverage.value?.translated ?? bookStore.currentBookInfo?.cachedSentences ?? 0,
   total: sentenceCoverage.value?.total ?? 0,
 }))
 
 const pageMetrics = computed(() => {
-  const { analyzedPages, totalPages = 0 } = libraryStore.currentBookInfo ?? {}
+  const { analyzedPages, totalPages = 0 } = bookStore.currentBookInfo ?? {}
 
   if (analyzedPages === undefined || totalPages <= 0)
     return []
@@ -41,7 +41,7 @@ const pageMetrics = computed(() => {
   return [{
     key: 'pages',
     icon: 'mdi:file-check-outline',
-    label: t(libraryStore.currentBookInfo?.type === 'manga' ? 'manga.ocrPages' : 'bookStats.analyzedPages'),
+    label: t(bookStore.currentBookInfo?.type === 'manga' ? 'manga.ocrPages' : 'bookStats.analyzedPages'),
     count: analyzedPages,
     total: totalPages,
   }]
@@ -52,7 +52,7 @@ const metrics = computed(() => {
     cachedWords = 0,
     cachedTts = 0,
     stats,
-  } = libraryStore.currentBookInfo ?? {}
+  } = bookStore.currentBookInfo ?? {}
   const { totalSentences = 0, totalWords = 0 } = stats ?? {}
 
   return [

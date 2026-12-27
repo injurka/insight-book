@@ -5,6 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // The stores pull in @pinia/colada queries and repository access via DI.
 // Replace both with inert stubs — these tests exercise the composable's
 // interaction with Pinia state, not the network layer.
+vi.mock('~/03.domain/highlight', async () => {
+  const { defineStore } = await import('pinia')
+
+  return { useHighlightsStore: defineStore('test-highlights', { state: () => ({ highlights: [] as Highlight[] }) }) }
+})
+
 vi.mock('@pinia/colada', async () => {
   const { ref } = await import('vue')
 
@@ -20,19 +26,18 @@ vi.mock('@pinia/colada', async () => {
   }
 })
 
-vi.mock('~/00.plugins/di', () => ({
+vi.mock('~/03.domain/repositories', () => ({
   useRepos: () => ({}),
-  defaultRepositories: {},
 }))
 
-vi.mock('~/01.shared/composables/use-tracking', () => ({
+vi.mock('~/00.infrastructure/telemetry/use-tracking', () => ({
   useTracking: () => ({ trackEvent: vi.fn() }),
 }))
 
 const { useMangaBubbles } = await import('./use-manga-bubbles')
-const { useAnalysisStore } = await import('~/01.shared/store/analysis/analysis.store')
-const { useGlobalSettingsStore } = await import('~/01.shared/store/settings.store')
-const { useHighlightsStore } = await import('../store/highlights.store')
+const { useAnalysisStore } = await import('~/03.domain/analysis')
+const { useGlobalSettingsStore } = await import('~/03.domain/settings')
+const { useHighlightsStore } = await import('~/03.domain/highlight')
 const { useReaderStore } = await import('../store/reader.store')
 
 function makeBox(overrides: Partial<OcrBlock> = {}): OcrBlock {

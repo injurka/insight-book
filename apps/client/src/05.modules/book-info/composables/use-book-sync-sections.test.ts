@@ -41,11 +41,14 @@ const { mockedSyncProgress, mockedSyncOptions, mockedLibraryState } = vi.hoisted
   },
 }))
 
-vi.mock('~/05.modules/library', () => ({
-  syncProgress: mockedSyncProgress,
-  syncState: { value: 'running' },
-  syncOptions: mockedSyncOptions,
-  useLibraryStore: () => mockedLibraryState,
+vi.mock('~/03.domain/book', () => ({ useBookStore: () => mockedLibraryState }))
+vi.mock('../store/book-sync.store', () => ({
+  useBookSyncStore: () => ({
+    ...mockedLibraryState,
+    get syncProgress() { return mockedSyncProgress.value },
+    get syncOptions() { return mockedSyncOptions.value },
+    syncState: 'running',
+  }),
 }))
 
 vi.mock('vue-i18n', () => ({

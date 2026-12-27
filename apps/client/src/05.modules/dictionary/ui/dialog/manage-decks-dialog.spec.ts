@@ -13,12 +13,12 @@ vi.mock(import('vue-i18n'), async importOriginal => ({
   useI18n: () => ({ t: (key: string) => key }),
 }))
 vi.mock('~/01.shared/composables/use-toast', () => ({ useToast: () => ({ error: mocks.error }) }))
-vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => ({ user: { id: 1 }, isSingleMode: false }) }))
-vi.mock('~/01.shared/store/network.store', () => ({ useNetworkStore: () => ({ effectiveOffline: false }) }))
+vi.mock('~/03.domain/session', () => ({ useAuthStore: () => ({ user: { id: 1 }, isSingleMode: false }) }))
+vi.mock('~/03.domain/network', () => ({ useNetworkStore: () => ({ effectiveOffline: false }) }))
 vi.mock('~/05.modules/dictionary/composables/use-dict-filter-options', () => ({ useDictFilterOptions: () => ({ newDeckLangOptions: [] }) }))
-vi.mock('../../store/dictionary.store', () => ({ useDictionaryStore: () => ({ decks: [], deckCounts: [], fetchDecks: mocks.fetchDecks }) }))
-vi.mock('~/05.modules/library', () => ({
-  useLibraryStore: () => ({
+vi.mock('~/03.domain/dictionary', () => ({ useDictionaryStore: () => ({ decks: [], deckCounts: [], fetchDecks: mocks.fetchDecks }) }))
+vi.mock('~/03.domain/book', () => ({
+  useBookStore: () => ({
     books: [{
       id: 12,
       title: 'Book',

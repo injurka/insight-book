@@ -1,9 +1,9 @@
-import type { AnalysisSource } from '~/01.shared/store/analysis/analysis.store'
+import type { AnalysisSource } from '~/03.domain/analysis'
 import { getCurrentScope, onScopeDispose, watch } from 'vue'
-import { useTts } from '~/01.shared/composables/use-tts'
 import { findQuoteTextAtPoint } from '~/01.shared/lib/dom-highlighter'
 import { safeDecodeURIComponent } from '~/01.shared/lib/helpers'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useTts } from '~/03.domain/analysis/speech'
 
 function isValidWordTarget(
   word: string,

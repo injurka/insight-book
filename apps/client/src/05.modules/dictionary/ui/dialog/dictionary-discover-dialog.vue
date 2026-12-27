@@ -4,10 +4,8 @@ import type { CatalogDeck, CatalogWord, SelectOption } from '~/01.shared/types/m
 import { Icon } from '@iconify/vue'
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { formatDifficultyLabel } from '~/01.shared/constants/difficulties'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
@@ -16,9 +14,11 @@ import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitViewSwitcher } from '~/02.kit/molecules/kit-view-switcher/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
+import { useDictionaryStore } from '~/03.domain/dictionary'
+import { useRepos } from '~/03.domain/repositories'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { useDictFilterOptions } from '../../composables/use-dict-filter-options'
 import { csvRequest, fields, parseCsv } from '../../lib/csv-import'
-import { useDictionaryStore } from '../../store/dictionary.store'
 
 const visible = defineModel<boolean>('visible', { required: true })
 

@@ -1,5 +1,5 @@
 import type { UserDictItem } from '~/01.shared/types/models'
-import { i18n } from '~/00.plugins/i18n'
+import { i18n } from '~/01.shared/locales/i18n'
 
 // Вычисление расстояния Левенштейна для проверки опечаток
 function getLevenshteinDistance(a: string, b: string): number {

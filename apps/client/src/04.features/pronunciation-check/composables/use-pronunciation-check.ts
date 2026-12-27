@@ -1,13 +1,12 @@
 import type { MaybeRef } from 'vue'
 import { ref, unref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
+import { useTracking } from '~/00.infrastructure/telemetry/use-tracking'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { useTracking } from '~/01.shared/composables/use-tracking'
-
-const repos = useRepos()
+import { useRepos } from '~/03.domain/repositories'
 
 export function usePronunciationCheck(word?: MaybeRef<string> | (() => string), language?: MaybeRef<string> | (() => string)) {
+  const repos = useRepos()
   const isRecording = ref(false)
   const isAnalyzingAudio = ref(false)
   const pronScore = ref<number | null>(null)

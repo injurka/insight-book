@@ -2,11 +2,11 @@
 import { Icon } from '@iconify/vue'
 import { tokenActions } from '@injurka/insight-book-contracts'
 import { useI18n } from 'vue-i18n'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
 import { KitViewSwitcher } from '~/02.kit/molecules/kit-view-switcher/ui'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
+import { formatCurrency, formatDurationSeconds, formatNumber } from '~/03.domain/storage/formatters'
 import { useTokenStats } from '../../composables/use-token-stats'
-import { formatCurrency, formatDurationSeconds, formatNumber } from '../../lib/formatters'
 
 const { t } = useI18n()
 const settingsStore = useGlobalSettingsStore()

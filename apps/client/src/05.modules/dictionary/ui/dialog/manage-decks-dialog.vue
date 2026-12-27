@@ -6,8 +6,6 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { AppRouteNames } from '~/01.shared/constants/routes'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitInput } from '~/02.kit/atoms/kit-input/ui'
 import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
@@ -15,14 +13,16 @@ import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitViewSwitcher } from '~/02.kit/molecules/kit-view-switcher/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
-import { useLibraryStore } from '~/05.modules/library'
+import { useBookStore } from '~/03.domain/book'
+import { useDictionaryStore } from '~/03.domain/dictionary'
+import { useNetworkStore } from '~/03.domain/network'
+import { useAuthStore } from '~/03.domain/session'
 import { useDictFilterOptions } from '../../composables/use-dict-filter-options'
-import { useDictionaryStore } from '../../store/dictionary.store'
 
 const visible = defineModel<boolean>('visible', { required: true })
 
 const store = useDictionaryStore()
-const libraryStore = useLibraryStore()
+const bookStore = useBookStore()
 const auth = useAuthStore()
 const network = useNetworkStore()
 const { t } = useI18n()
@@ -58,7 +58,7 @@ const filteredDecks = computed(() => {
 
   return store.decks.filter(deck => !query || deck.name.toLocaleLowerCase().includes(query) || deck.language.toLocaleLowerCase().includes(query))
 })
-const textBooks = computed(() => libraryStore.books.filter(book => book.type !== 'manga'))
+const textBooks = computed(() => bookStore.books.filter(book => book.type !== 'manga'))
 const filteredBooks = computed(() => {
   const query = bookSearch.value.trim().toLocaleLowerCase()
 
@@ -74,7 +74,7 @@ watch(visible, async (isVisible) => {
 }, { immediate: true })
 watch(panel, async (value) => {
   if (value === 'books' && canCreateFromBook.value)
-    await libraryStore.fetchBooks()
+    await bookStore.fetchBooks()
 })
 
 function getDeckWordCount(deckId: number): number {
@@ -272,13 +272,13 @@ async function onDeleteDeckConfirm() {
         <div v-if="!canCreateFromBook" class="empty-filter-state" role="status">
           {{ t(network.effectiveOffline ? 'dictionary.bookDeckOffline' : 'dictionary.bookDeckLogin') }}
         </div>
-        <div v-else-if="libraryStore.booksError" class="empty-state" role="alert">
+        <div v-else-if="bookStore.booksError" class="empty-state" role="alert">
           <p>{{ t('dictionary.bookLoadError') }}</p>
-          <KitBtn variant="tonal" @click="libraryStore.fetchBooks()">
+          <KitBtn variant="tonal" @click="bookStore.fetchBooks()">
             {{ t('dictionary.retryLoad') }}
           </KitBtn>
         </div>
-        <div v-else-if="libraryStore.isLoading && !textBooks.length" class="loading-books" role="status">
+        <div v-else-if="bookStore.isLoading && !textBooks.length" class="loading-books" role="status">
           <Icon icon="mdi:loading" class="spin" />
           {{ t('dictionary.loadingBooks') }}
         </div>

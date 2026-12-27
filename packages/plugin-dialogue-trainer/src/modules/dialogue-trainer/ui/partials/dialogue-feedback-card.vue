@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import type { TokenizedSentence } from '../../../../shared/lib/dialogue-tokenizer'
 import { Icon } from '@iconify/vue'
+import { getPluginContext } from '@injurka/insight-book-plugin-api'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
 import { KitBtn, KitTooltip } from '~/02.kit'
-import { useTextSelection } from '~/04.features/analysis'
 import { tokenizeDialogueText, tokenizeDialogueTextServer } from '../../../../shared/lib/dialogue-tokenizer'
 
 interface Props {
@@ -29,8 +28,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { onPointerDown, onPointerUp, onWordClick } = useTextSelection({ suppressClickAfterLongPress: true })
-const analysisStore = useAnalysisStore()
+const { onPointerDown, onPointerUp, onWordClick, isActiveToken } = getPluginContext('dialogue-trainer')?.textAnalysis?.useSelection(() => props.targetLanguage) ?? {}
 
 const serverSentences = ref<TokenizedSentence[] | null>(null)
 const manualShowTranscription = ref<boolean | null>(null)
@@ -79,7 +77,7 @@ function isWordActive(sentId: number, tokenIdx: number, isPunct: boolean): boole
     return false
   }
 
-  return analysisStore.activeTokenId === `${sentId}-${tokenIdx}`
+  return isActiveToken?.(sentId, tokenIdx) ?? false
 }
 </script>
 

@@ -2,17 +2,13 @@
 import { useHead } from '@unhead/vue'
 import { useI18n } from 'vue-i18n'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
-import { lazyComponent } from '~/01.shared/lib/lazy-component'
-import { useHighlightsStore, useReaderStore } from '~/05.modules/reader'
+import { useReaderStore } from '~/05.modules/reader'
+import { BookReaderView, MangaReaderView } from '~/05.modules/reader/views'
 
 const store = useReaderStore()
-const highlightsStore = useHighlightsStore()
 const router = useRouter()
 const route = useRoute()
 const { t } = useI18n()
-
-const BookReaderView = lazyComponent(() => import('~/05.modules/reader/ui/book-reader-view.vue'))
-const MangaReaderView = lazyComponent(() => import('~/05.modules/reader/ui/manga-reader-view.vue'))
 
 const isDraft = computed(() => store.currentBook?.type === 'manga' && store.currentBook.totalPages === 0)
 
@@ -24,25 +20,6 @@ async function openReaderBook(bookId: number, page?: number) {
     if (!store.failedMangaPage && route.path === AppRoutePaths.Reader)
       router.replace(AppRoutePaths.Home)
   }
-}
-
-async function initBookSession(bookId: number, page?: number) {
-  if (store.currentBook?.id !== bookId) {
-    await openReaderBook(bookId, page)
-
-    return
-  }
-
-  if (isDraft.value)
-    return
-
-  highlightsStore.clear()
-  highlightsStore.fetchHighlights(bookId).catch(console.error)
-
-  const targetPage = page || store.currentBook.currentPage || 1
-
-  if (store.currentPage?.pageNum !== targetPage)
-    await store.loadPage(bookId, targetPage).catch(() => {})
 }
 
 useHead({
@@ -60,7 +37,7 @@ onMounted(async () => {
   const page = (parsedPage && !Number.isNaN(parsedPage)) ? parsedPage : undefined
 
   if (bookId) {
-    await initBookSession(bookId, page)
+    await openReaderBook(bookId, page)
 
     if (route.path === AppRoutePaths.Reader && isDraft.value && store.currentBook?.id === bookId)
       await router.replace(AppRoutePaths.Book.Info(bookId))

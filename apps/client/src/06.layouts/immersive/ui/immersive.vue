@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
+import { setImmersiveMode } from '~/00.infrastructure/platform/immersive.service'
+import { setScreenOrientation } from '~/00.infrastructure/platform/orientation.service'
 import { isTauri } from '~/01.shared/lib/env'
-import { setImmersiveMode } from '~/01.shared/services/immersive.service'
-import { setScreenOrientation } from '~/01.shared/services/orientation.service'
 
 // Страницы плагинов с `immersive: true` живут здесь:
 // никакого хрома приложения, edge-to-edge фон, скрытые системные панели (Android)

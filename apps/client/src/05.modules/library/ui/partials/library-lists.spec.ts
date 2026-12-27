@@ -6,7 +6,7 @@ import LibraryPublicCatalog from './library-public-catalog.vue'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 const bookRepo = vi.hoisted(() => ({ getLocalCovers: vi.fn().mockResolvedValue(new Map()) }))
-vi.mock('~/00.plugins/di', () => ({ useRepos: () => ({ book: bookRepo }) }))
+vi.mock('~/03.domain/repositories', () => ({ useRepos: () => ({ book: bookRepo }) }))
 vi.mock('../book-card.vue', async () => {
   const { useCardCover } = await import('../../composables/use-card-cover')
 

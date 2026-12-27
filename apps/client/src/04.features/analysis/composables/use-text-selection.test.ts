@@ -18,7 +18,7 @@ const {
   openGrammarPopover: vi.fn(),
 }))
 
-vi.mock('~/01.shared/store/analysis/analysis.store', () => ({
+vi.mock('~/03.domain/analysis', () => ({
   useAnalysisStore: () => ({
     closePopover: vi.fn(),
     closeSelectionTooltip: vi.fn(),
@@ -28,7 +28,7 @@ vi.mock('~/01.shared/store/analysis/analysis.store', () => ({
   }),
 }))
 
-vi.mock('~/01.shared/composables/use-tts', async () => {
+vi.mock('~/03.domain/analysis/speech', async () => {
   const { ref } = await import('vue')
 
   return {

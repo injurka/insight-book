@@ -3,7 +3,7 @@ import { createApp, nextTick } from 'vue'
 import { useTokenStats } from './use-token-stats'
 
 const getTokens = vi.hoisted(() => vi.fn())
-vi.mock('~/00.plugins/di', () => ({ useRepos: () => ({ activity: { getTokens } }) }))
+vi.mock('~/03.domain/repositories', () => ({ useRepos: () => ({ activity: { getTokens } }) }))
 
 it('only applies the latest period, including the loading state', async () => {
   const all = Promise.withResolvers<unknown>()

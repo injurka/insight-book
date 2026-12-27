@@ -1,12 +1,12 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { isTauri } from '~/01.shared/lib/env'
 import { oauthErrorKey } from '~/01.shared/lib/oauth-flow'
 import { isOAuthAborted, isOAuthLinkSuccess, OAuthTimeoutError, pollOAuthStatus } from '~/01.shared/lib/poll-oauth-status'
-import { useAuthStore } from '~/01.shared/store/auth.store'
+import { useRepos } from '~/03.domain/repositories'
+import { useAuthStore } from '~/03.domain/session'
 
 export function useAccountSettings() {
   const authStore = useAuthStore()

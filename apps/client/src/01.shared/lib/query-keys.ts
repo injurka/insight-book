@@ -1,4 +1,4 @@
-import type { EntryKey } from '@pinia/colada'
+import type { EntryKey, UseQueryEntryFilter } from '@pinia/colada'
 import type { DictionaryPageOptions } from '~/01.shared/types/schemas/dictionary.schema'
 import { ref } from 'vue'
 
@@ -25,6 +25,13 @@ export function setAuthQueryScope(identity: string | null): void {
 
 export function scopedQueryKey(key: EntryKey): EntryKey {
   return [...key, authQueryScope.value]
+}
+
+// A family may include a language, a page or filters before the account revision.
+export function scopedQueryFilter(key: EntryKey): UseQueryEntryFilter {
+  const scope = authQueryScope.value
+
+  return { key, predicate: entry => entry.key.at(-1) === scope }
 }
 
 export interface PublicBooksQueryParams {
@@ -64,3 +71,10 @@ export const queryKeys = {
 }
 
 export const QUERY_KEYS = queryKeys
+
+/** Capture a revision, including sign-out and sign-in as the same user. */
+export function captureQueryScope() {
+  const scope = authQueryScope.value
+
+  return () => scope === authQueryScope.value
+}

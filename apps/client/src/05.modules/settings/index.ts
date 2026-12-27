@@ -1,2 +1,1 @@
-export * from './lib/formatters'
-export * from './model'
+export { default as SettingsView } from './ui/settings-view.vue'

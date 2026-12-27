@@ -2,9 +2,9 @@ import type { SelectOption } from '~/01.shared/types/models'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { usePwaStore } from '~/01.shared/store/pwa.store'
-import { useDictionaryStore } from '~/05.modules/dictionary'
+import { useDictionaryStore } from '~/03.domain/dictionary'
+import { usePwaStore } from '~/03.domain/notifications'
+import { useAuthStore } from '~/03.domain/session'
 
 export function usePushSettings() {
   const pwaStore = usePwaStore()

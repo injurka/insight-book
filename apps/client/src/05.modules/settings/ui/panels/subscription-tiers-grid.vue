@@ -3,12 +3,12 @@ import type { SubscriptionTier } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
 import { SUBSCRIPTION_TIERS_CONFIG } from '~/01.shared/constants/subscriptions'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
+import { useRepos } from '~/03.domain/repositories'
+import { useAuthStore } from '~/03.domain/session'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 
 const { t } = useI18n()
 const authStore = useAuthStore()

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 
 interface Props {
   icon: string

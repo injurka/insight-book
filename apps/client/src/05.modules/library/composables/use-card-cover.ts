@@ -1,6 +1,6 @@
 import type { Book } from '~/01.shared/types/models'
 import { computed, shallowRef, watch } from 'vue'
-import { useRepos } from '~/00.plugins/di'
+import { useRepos } from '~/03.domain/repositories'
 
 type BookRepo = ReturnType<typeof useRepos>['book']
 type Batch = Map<number, Array<(blob?: Blob) => void>>

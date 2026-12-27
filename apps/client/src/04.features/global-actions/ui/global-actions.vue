@@ -3,17 +3,17 @@ import { Icon } from '@iconify/vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { loadLanguageAsync } from '~/00.plugins/i18n'
-import { pluginManager } from '~/00.plugins/plugin-manager'
-import { ThemesVariant, useChangeTheme } from '~/01.shared/composables/use-change-theme'
-import { useTracking } from '~/01.shared/composables/use-tracking'
+import { useTracking } from '~/00.infrastructure/telemetry/use-tracking'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { usePwaStore } from '~/01.shared/store/pwa.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { loadLanguageAsync } from '~/01.shared/locales/i18n'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
+import { usePwaStore } from '~/03.domain/notifications'
+import { pluginRegistry } from '~/03.domain/plugin'
+import { useAuthStore } from '~/03.domain/session'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
+import { ThemesVariant, useChangeTheme } from '~/03.domain/settings/theme'
 import UserProfileSection from './partials/user-profile-section.vue'
 
 const route = useRoute()
@@ -176,9 +176,9 @@ async function handleLogout() {
           <!-- Меню действий -->
           <div class="menu-items">
             <!-- Плагины -->
-            <template v-if="pluginManager.navItems.length > 0">
+            <template v-if="pluginRegistry.navItems.length > 0">
               <button
-                v-for="item in pluginManager.navItems"
+                v-for="item in pluginRegistry.navItems"
                 :key="item.routeName"
                 class="menu-btn"
                 @click="openPlugin(item.routeName)"

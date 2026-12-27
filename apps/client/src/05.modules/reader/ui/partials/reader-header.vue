@@ -3,16 +3,16 @@ import { KitErrorBoundary } from '@injurka/insight-book-ui-kit'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { pluginManager } from '~/00.plugins/plugin-manager'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store.ts'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitDropdown } from '~/02.kit/molecules/kit-dropdown/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
-import AutoAnalysisOptions from '~/04.features/analysis/ui/auto-analysis-options.vue'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { pluginRegistry } from '~/03.domain/plugin'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
+import { AutoAnalysisOptions } from '~/04.features/analysis/options'
 import { useReaderStore } from '../../store/reader.store'
 import ReaderParallelMenu from './reader-parallel-menu.vue'
 import ReaderSettingsMenu from './reader-settings-menu.vue'
@@ -35,7 +35,7 @@ const parallelDropdownRef = ref<InstanceType<typeof KitDropdown> | null>(null)
 const settingsDropdownRef = ref<InstanceType<typeof KitDropdown> | null>(null)
 const showAutoAnalyzeSettings = ref(false)
 
-const readerHeaderWidgets = computed(() => pluginManager.getWidgets('reader:header-actions'))
+const readerHeaderWidgets = computed(() => pluginRegistry.getWidgets('reader:header-actions'))
 
 watch(() => props.isVisible, (visible) => {
   if (!visible) {

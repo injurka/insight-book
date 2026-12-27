@@ -3,7 +3,7 @@ import {
   startNativeSyncProgressNotification,
   stopNativeSyncProgressNotification,
   updateNativeSyncProgressNotification,
-} from '~/01.shared/services/native-sync-progress-notification.service'
+} from '~/00.infrastructure/platform/native-sync-progress-notification.service'
 
 interface GenerationProgress {
   done: number

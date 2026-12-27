@@ -2,13 +2,13 @@
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useTts } from '~/01.shared/composables/use-tts'
 import { TTS_VOICE_OPTIONS } from '~/01.shared/constants/tts'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
+import { useTts } from '~/03.domain/analysis/speech'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 
 const { t } = useI18n()
 const settingsStore = useGlobalSettingsStore()

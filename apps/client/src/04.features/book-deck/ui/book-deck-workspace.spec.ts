@@ -9,7 +9,7 @@ import BookDeckWorkspace from './book-deck-workspace.vue'
 
 const mocks = vi.hoisted(() => ({ store: {} }))
 vi.mock('../store/book-deck.store', () => ({ useBookDeckStore: () => mocks.store }))
-vi.mock('~/01.shared/store/network.store', () => ({ useNetworkStore: () => ({ effectiveOffline: false }) }))
+vi.mock('~/03.domain/network', () => ({ useNetworkStore: () => ({ effectiveOffline: false }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({}), onBeforeRouteLeave: vi.fn() }))
 

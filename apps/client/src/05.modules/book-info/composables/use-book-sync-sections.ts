@@ -1,8 +1,9 @@
 import type { ComputedRef } from 'vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { syncOptions, syncProgress, syncState, useLibraryStore } from '~/05.modules/library'
+import { useBookStore } from '~/03.domain/book'
 import { calculateProgressPercent } from '../lib/formatters'
+import { useBookSyncStore } from '../store/book-sync.store'
 
 export interface SyncSection {
   key: string
@@ -103,9 +104,9 @@ function createSyncSection(params: SectionParams): SyncSection {
   }
 }
 
-type SyncProgressData = typeof syncProgress.value
-type SyncOptionsData = typeof syncOptions.value
-type BookInfoData = ReturnType<typeof useLibraryStore>['currentBookInfo']
+type SyncProgressData = ReturnType<typeof useBookSyncStore>['syncProgress']
+type SyncOptionsData = ReturnType<typeof useBookSyncStore>['syncOptions']
+type BookInfoData = ReturnType<typeof useBookStore>['currentBookInfo']
 
 function appendPagesSection(
   list: SyncSection[],
@@ -231,13 +232,14 @@ function appendTtsSection(
 }
 
 export function useBookSyncSections(isFinished: ComputedRef<boolean>) {
-  const libraryStore = useLibraryStore()
+  const bookStore = useBookStore()
+  const sync = useBookSyncStore()
   const { t } = useI18n()
 
   const sections = computed<SyncSection[]>(() => {
-    const p = syncProgress.value
-    const opts = syncOptions.value
-    const book = p.selectedPages || syncState.value === 'error' ? null : libraryStore.currentBookInfo
+    const p = sync.syncProgress
+    const opts = sync.syncOptions
+    const book = p.selectedPages || sync.syncState === 'error' ? null : bookStore.currentBookInfo
     const finished = isFinished.value
     const list: SyncSection[] = []
 

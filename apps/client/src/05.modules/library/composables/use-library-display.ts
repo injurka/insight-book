@@ -1,7 +1,7 @@
 import type { DisplayGroup } from '../model'
 import type { Book } from '~/01.shared/types/models'
 import { normalizeBookSearch } from '@injurka/insight-book-language-utils'
-import { i18n } from '~/00.plugins/i18n'
+import { i18n } from '~/01.shared/locales/i18n'
 import { useLibraryStore } from '../store/library.store'
 
 const libraryViews = new Set(['reading-now', 'public-catalog', 'favorites', 'to-read', 'have-read', 'books', 'authors', 'collections', 'series'])

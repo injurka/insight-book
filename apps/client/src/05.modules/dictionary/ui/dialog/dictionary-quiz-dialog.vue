@@ -4,12 +4,12 @@ import { Icon } from '@iconify/vue'
 import { useMediaQuery } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRepos } from '~/00.plugins/di'
 import { formatDifficultyLabel } from '~/01.shared/constants/difficulties'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitScrollArea } from '~/02.kit/atoms/kit-scroll-area/ui'
 import { KitTabs } from '~/02.kit/molecules/kit-tabs/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
+import { useRepos } from '~/03.domain/repositories'
 
 interface Props {
   initialLang?: string

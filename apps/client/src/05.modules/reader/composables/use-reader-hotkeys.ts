@@ -1,5 +1,5 @@
 import { onMounted, onUnmounted } from 'vue'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { useAnalysisStore } from '~/03.domain/analysis'
 import { useReaderStore } from '../store/reader.store'
 
 function isTyping(): boolean {

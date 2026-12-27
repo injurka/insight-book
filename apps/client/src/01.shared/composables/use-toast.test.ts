@@ -1,9 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { describe, expect, it, vi } from 'vitest'
-import { useToastStore } from '../store/toast.store'
+import { describe, expect, it } from 'vitest'
+import { useToastStore } from '~/01.shared/notifications/toast.store'
 import { useToast } from './use-toast'
-
-vi.mock('~/01.shared/composables/use-tracking', () => ({ useTracking: () => ({ trackEvent: vi.fn() }) }))
 
 describe('useToast', () => {
   it('returns the shared store with its complete notification API', () => {

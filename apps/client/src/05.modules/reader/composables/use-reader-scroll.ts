@@ -1,6 +1,6 @@
 import type { Ref } from 'vue'
 import { ref, watch } from 'vue'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
+import { useAnalysisStore } from '~/03.domain/analysis'
 import { useReaderStore } from '../store/reader.store'
 
 export function useReaderScroll(saveScrollPosition: () => void, closeBubblePopover?: () => void, isRestoringScroll?: Ref<boolean>) {

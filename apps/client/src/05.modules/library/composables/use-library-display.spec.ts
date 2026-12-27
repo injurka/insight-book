@@ -4,7 +4,7 @@ import { useLibraryDisplay } from './use-library-display'
 
 const state = vi.hoisted(() => ({ extra: [] as object[], query: {} as Record<string, unknown> }))
 vi.mock('vue-router', () => ({ useRoute: () => state, useRouter: () => ({ replace: vi.fn() }) }))
-vi.mock('~/00.plugins/i18n', () => ({ i18n: { global: { t: (key: string) => key } } }))
+vi.mock('~/01.shared/locales/i18n', () => ({ i18n: { global: { t: (key: string) => key } } }))
 vi.mock('../store/library.store', () => ({
   useLibraryStore: () => ({
     books: [

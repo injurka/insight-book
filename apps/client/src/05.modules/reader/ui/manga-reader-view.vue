@@ -4,14 +4,14 @@ import { computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } fro
 import { useI18n } from 'vue-i18n'
 import { useAppWakeLock } from '~/01.shared/composables/use-app-wake-lock'
 import { useDelayedLoading } from '~/01.shared/composables/use-delayed-loading'
-import { lazyComponent } from '~/01.shared/lib/lazy-component'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSafeHtml } from '~/02.kit/atoms/kit-safe-html/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useAuthStore } from '~/03.domain/session'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { useTextSelection } from '~/04.features/analysis'
+import { BubblePopover, GrammarPopover, PageAnalysisModal, SelectionTooltip, SentenceAnalysis, WordPopover } from '~/04.features/analysis/overlays'
 import { PluginSlot } from '~/04.features/plugin-slot'
 import { useMangaBubbles } from '../composables/use-manga-bubbles'
 import { usePanZoom } from '../composables/use-pan-zoom'
@@ -80,12 +80,6 @@ const { isHeaderVisible, onScroll } = useReaderScroll(saveScrollPosition, closeB
 const { parallelTranslations } = useReaderContent()
 const auth = useAuthStore()
 
-const GrammarPopover = lazyComponent(() => import('~/04.features/analysis/ui/popover/grammar-popover.vue'))
-const BubblePopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/bubble-popover.vue'))
-const PageAnalysisModal = lazyComponent(() => import('~/04.features/analysis/ui/modal/page-analysis-modal.vue'))
-const SelectionTooltip = lazyComponent(() => import('~/05.modules/analysis/ui/selection-tooltip.vue'))
-const SentenceAnalysis = lazyComponent(() => import('~/05.modules/analysis/ui/sentence-analysis.vue'))
-const WordPopover = lazyComponent(() => import('~/05.modules/analysis/ui/popover/word-popover.vue'))
 const fitWidth = ref(false)
 
 const canRefreshOcr = computed(() => auth.user?.role === 'admin')

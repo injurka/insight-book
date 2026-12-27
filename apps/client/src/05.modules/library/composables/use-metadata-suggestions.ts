@@ -2,7 +2,7 @@ import type { Ref } from 'vue'
 import type { Suggestions } from '../lib/metadata'
 import type { Book } from '~/01.shared/types/models'
 import { computed, ref, watch } from 'vue'
-import { useRepos } from '~/00.plugins/di'
+import { useRepos } from '~/03.domain/repositories'
 import { existingVolume, matchMetadata } from '../lib/metadata'
 
 type Field = keyof Suggestions

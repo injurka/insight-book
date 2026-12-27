@@ -2,9 +2,8 @@ import type { Ref } from 'vue'
 import type { PagePayload } from '~/01.shared/types/models'
 import { nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { useReaderStore } from '../store/reader.store'
 
 export const CONTINUOUS_WINDOW_SIZE = 7
@@ -80,7 +79,6 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
   const readerStore = useReaderStore()
   const analysisStore = useAnalysisStore()
   const settingsStore = useGlobalSettingsStore()
-  const networkStore = useNetworkStore()
   const router = useRouter()
   const route = useRoute()
 
@@ -92,52 +90,10 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
   let topObserver: IntersectionObserver | null = null
   let bottomObserver: IntersectionObserver | null = null
   let pageObserver: IntersectionObserver | null = null
-  let autoAnalysisTimer: ReturnType<typeof setTimeout> | null = null
   let bufferGeneration = 0
 
   function isCurrentBufferRequest(bookId: number, generation: number) {
     return generation === bufferGeneration && readerStore.currentBook?.id === bookId
-  }
-
-  function triggerPageAutoAnalysis(page: PagePayload) {
-    if (autoAnalysisTimer) {
-      clearTimeout(autoAnalysisTimer)
-      autoAnalysisTimer = null
-    }
-
-    readerStore.pendingAutoTranslatePageNum = null
-
-    if (!settingsStore.autoAnalyzePage || analysisStore.isManualPageAnalysisActive)
-      return
-
-    const book = readerStore.currentBook
-
-    if (!book || book.language === settingsStore.appLanguage)
-      return
-
-    if (settingsStore.autoAnalyzeSentences && !networkStore.effectiveOffline)
-      readerStore.pendingAutoTranslatePageNum = page.pageNum
-
-    autoAnalysisTimer = setTimeout(() => {
-      autoAnalysisTimer = null
-      readerStore.pendingAutoTranslatePageNum = null
-
-      if (
-        !settingsStore.autoAnalyzePage
-        || analysisStore.isManualPageAnalysisActive
-        || readerStore.currentBook?.id !== book.id
-        || activePageNum.value !== page.pageNum
-      ) {
-        return
-      }
-
-      analysisStore.analyzeWholePage({
-        sentences: settingsStore.autoAnalyzeSentences,
-        words: settingsStore.autoAnalyzeWords,
-        ttsSentences: settingsStore.autoAnalyzeTtsSentences,
-        ttsWords: settingsStore.autoAnalyzeTtsWords,
-      }, true)
-    }, 1200)
   }
 
   function onActivePageChange(pageNum: number) {
@@ -145,18 +101,11 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
       return
 
     activePageNum.value = pageNum
-    readerStore.targetPageNum = pageNum
 
     const page = continuousPages.value.find(p => p.pageNum === pageNum)
 
-    if (page) {
-      readerStore.currentPage = page
-      triggerPageAutoAnalysis(page)
-    }
-
-    if (readerStore.currentBook) {
-      readerStore.updateReadingProgress(readerStore.currentBook.id, pageNum)
-    }
+    if (page)
+      readerStore.activateBufferedPage(page)
 
     const currentQueryPage = Number(route.query.page)
 
@@ -209,7 +158,7 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
     isLoadingNext.value = true
 
     try {
-      const page = await readerStore.fetchPage(bookId, nextNum)
+      const page = await readerStore.fetchBufferedPage(bookId, nextNum)
 
       if (!isCurrentBufferRequest(bookId, generation))
         return
@@ -274,7 +223,7 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
     const oldScrollTop = container?.scrollTop ?? 0
 
     try {
-      const page = await readerStore.fetchPage(bookId, prevNum)
+      const page = await readerStore.fetchBufferedPage(bookId, prevNum)
 
       if (!isCurrentBufferRequest(bookId, generation))
         return
@@ -313,15 +262,12 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
     const generation = ++bufferGeneration
 
     try {
-      const page = await readerStore.fetchPage(bookId, pageNum)
+      const page = await readerStore.fetchBufferedPage(bookId, pageNum)
 
       if (!isCurrentBufferRequest(bookId, generation))
         return
 
       continuousPages.value = [page]
-      activePageNum.value = pageNum
-      readerStore.currentPage = page
-      readerStore.targetPageNum = pageNum
 
       if (containerRef.value) {
         containerRef.value.scrollTop = 0
@@ -432,12 +378,6 @@ export function useReaderContinuous(containerRef: Ref<HTMLElement | null>, topSe
     if (pageObserver) {
       pageObserver.disconnect()
       pageObserver = null
-    }
-
-    if (autoAnalysisTimer) {
-      clearTimeout(autoAnalysisTimer)
-      autoAnalysisTimer = null
-      readerStore.pendingAutoTranslatePageNum = null
     }
   }
 

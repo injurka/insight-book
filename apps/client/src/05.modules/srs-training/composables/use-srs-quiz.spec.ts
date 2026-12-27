@@ -1,6 +1,6 @@
 import type { UserDictItem } from '~/01.shared/types/models'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { i18n, localePromise } from '~/00.plugins/i18n'
+import { i18n, localePromise } from '~/01.shared/locales/i18n'
 import { useSrsQuiz } from './use-srs-quiz'
 
 function makeWord(overrides: Partial<UserDictItem> = {}): UserDictItem {

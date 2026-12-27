@@ -23,9 +23,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('~/04.features/plugin-slot', () => ({ PluginSlot: { name: 'PluginSlot', template: '<div />' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => ({ user: { id: 1 }, isSingleMode: false, isAuthRefreshing: false }) }))
-vi.mock('~/01.shared/store/network.store', () => ({ useNetworkStore: () => ({ effectiveOffline: false }) }))
-vi.mock('~/01.shared/store/settings.store', () => ({ useGlobalSettingsStore: () => ({ appLanguage: 'ru' }) }))
+vi.mock('~/03.domain/session', () => ({ useAuthStore: () => ({ user: { id: 1 }, isSingleMode: false, isAuthRefreshing: false }) }))
+vi.mock('~/03.domain/network', () => ({ useNetworkStore: () => ({ effectiveOffline: false }) }))
+vi.mock('~/03.domain/settings', () => ({ useGlobalSettingsStore: () => ({ appLanguage: 'ru' }) }))
 vi.mock('~/01.shared/composables/use-toast', () => ({ useToast: () => ({ success: mocks.success, error: mocks.error }) }))
 vi.mock('../store/library.store', () => ({ useLibraryStore: () => reactive(mocks.store) }))
 vi.mock('../composables/use-library-display', () => ({
@@ -40,7 +40,6 @@ vi.mock('../composables/use-library-display', () => ({
   }),
 }))
 vi.mock('~/01.shared/lib/lazy-component', () => ({ lazyComponent: () => ({ props: ['visible', 'book'], emits: ['delete'], template: '<div />' }) }))
-vi.mock('~/07.views/book.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('./library-header.vue', () => ({ default: { name: 'LibraryHeader', emits: ['update:search'], template: '<div />' } }))
 vi.mock('./partials/library-personal-groups.vue', () => ({ default: { name: 'LibraryPersonalGroups', emits: ['editBook'], template: '<div />' } }))
 vi.mock('./partials/library-public-catalog.vue', () => ({ default: { template: '<div />' } }))

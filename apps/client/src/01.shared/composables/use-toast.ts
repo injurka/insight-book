@@ -1,4 +1,4 @@
-import { useToastStore } from '~/01.shared/store/toast.store'
+import { useToastStore } from '~/01.shared/notifications/toast.store'
 
 /**
  * Composable для доступа к API уведомлений (тостов).

@@ -3,14 +3,14 @@ import { Icon } from '@iconify/vue'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { useRepos } from '~/00.plugins/di'
 import { AppRouteNames } from '~/01.shared/constants/routes'
 import { resumeOAuthBook } from '~/01.shared/lib/book-navigation'
 import { claimWebOAuthAttempt, claimWebOAuthPollSecret, oauthErrorKey } from '~/01.shared/lib/oauth-flow'
 import { hasOAuthSession } from '~/01.shared/lib/poll-oauth-status'
-import { authSessionIdentity, authSessionSnapshot } from '~/01.shared/services/auth-session.service'
-import { useAuthStore } from '~/01.shared/store/auth.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { useRepos } from '~/03.domain/repositories'
+import { useAuthStore } from '~/03.domain/session'
+import { authSessionIdentity, authSessionSnapshot } from '~/03.domain/session/identity'
 
 const repos = useRepos()
 const route = useRoute()

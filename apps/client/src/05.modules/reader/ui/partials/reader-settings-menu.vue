@@ -3,23 +3,23 @@ import { Icon } from '@iconify/vue'
 import { useFullscreen, useLocalStorage } from '@vueuse/core'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ThemesVariant, useChangeTheme } from '~/01.shared/composables/use-change-theme'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { useTts } from '~/01.shared/composables/use-tts'
 import { TTS_VOICE_OPTIONS } from '~/01.shared/constants/tts'
 import { isMobileApp as isApk } from '~/01.shared/lib/env'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
+import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
+import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
+import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
+import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useTts } from '~/03.domain/analysis/speech'
+import { useNetworkStore } from '~/03.domain/network'
 import {
   READER_CONTENT_WIDTH_MAX,
   READER_CONTENT_WIDTH_MIN,
   READER_CONTENT_WIDTH_STEP,
   useGlobalSettingsStore,
-} from '~/01.shared/store/settings.store'
-import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
-import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
-import { KitSelect } from '~/02.kit/molecules/kit-select/ui'
-import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
+} from '~/03.domain/settings'
+import { ThemesVariant, useChangeTheme } from '~/03.domain/settings/theme'
 import { useReaderStore } from '../../store/reader.store'
 
 const emit = defineEmits<{

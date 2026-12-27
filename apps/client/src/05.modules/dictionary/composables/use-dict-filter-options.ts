@@ -2,7 +2,7 @@ import type { SelectOption } from '~/01.shared/types/models'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
-import { useDictionaryStore } from '../store/dictionary.store'
+import { useDictionaryStore } from '~/03.domain/dictionary'
 
 export function useDictFilterOptions() {
   const store = useDictionaryStore()

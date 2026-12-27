@@ -12,15 +12,14 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-vi.mock('~/00.plugins/di', () => ({ useRepos: () => ({}) }))
+vi.mock('~/03.domain/repositories', () => ({ useRepos: () => ({}) }))
 vi.mock('~/01.shared/composables/use-toast', () => ({ useToast: () => ({}) }))
-vi.mock('~/01.shared/composables/use-tts', () => ({ useTts: () => ({}) }))
+vi.mock('~/03.domain/analysis/speech', () => ({ useTts: () => ({}) }))
 vi.mock('~/01.shared/composables/use-haptic', () => ({ useHaptic: () => ({ hapticLight: vi.fn() }) }))
-vi.mock('~/01.shared/store/analysis/analysis.store', () => ({ useAnalysisStore: () => reactive(mocks.analysis) }))
-vi.mock('~/01.shared/store/settings.store', () => ({ useGlobalSettingsStore: () => reactive(mocks.settings) }))
-vi.mock('../../store/dictionary.store', () => ({ useDictionaryStore: () => reactive(mocks.dictionary) }))
-vi.mock('~/05.modules/reader', () => ({ useReaderStore: () => ({ currentBook: { title: ' My Book ' } }) }))
-vi.mock('~/05.modules/library', () => ({ useLibraryStore: () => ({ currentBookInfo: null }) }))
+vi.mock('~/03.domain/analysis', () => ({ useAnalysisStore: () => reactive(mocks.analysis) }))
+vi.mock('~/03.domain/settings', () => ({ useGlobalSettingsStore: () => reactive(mocks.settings) }))
+vi.mock('~/03.domain/dictionary', () => ({ useDictionaryStore: () => reactive(mocks.dictionary) }))
+vi.mock('~/03.domain/reading', () => ({ useReadingStore: () => ({ currentBook: { title: ' My Book ' } }) }))
 vi.mock('@iconify/vue', () => ({ Icon: { template: '<span class="test-icon" />' } }))
 
 function renderDialog() {

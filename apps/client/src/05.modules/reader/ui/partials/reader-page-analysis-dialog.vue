@@ -2,11 +2,11 @@
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitCheckbox } from '~/02.kit/atoms/kit-checkbox/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useNetworkStore } from '~/03.domain/network'
 
 const analysisStore = useAnalysisStore()
 const networkStore = useNetworkStore()

@@ -1,19 +1,21 @@
 <script setup lang="ts">
 import type { Book } from '~/01.shared/types/models'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { BOOK_TAGS } from '~/01.shared/constants/tags'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
+import { useNetworkStore } from '~/03.domain/network'
+import { useAuthStore } from '~/03.domain/session'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { PluginSlot } from '~/04.features/plugin-slot'
+import { useLibraryCatalog } from '../composables/use-library-catalog'
 import { useLibraryDisplay } from '../composables/use-library-display'
+import { useProcessingBooks } from '../composables/use-processing-books'
 import { useLibraryStore } from '../store/library.store'
 import LibraryHeader from './library-header.vue'
 // Подкомпоненты
@@ -38,6 +40,18 @@ const {
   langOptions,
   displayGroups,
 } = useLibraryDisplay()
+const {
+  filtered,
+  searching,
+  loadMorePublic,
+  loadPublic,
+  resetFilters,
+} = useLibraryCatalog({
+  searchQuery,
+  selectedLang,
+  publicTagFilter,
+  currentView,
+})
 
 // Модалки
 const EditBookModal = lazyComponent(() => import('./modal/edit-book-modal.vue'))
@@ -49,10 +63,6 @@ const isDeletePromptOpen = ref(false)
 const deleteTarget = ref<{ id: number, hide: boolean } | null>(null)
 const isMobileMenuOpen = ref(false)
 const isUploadModalOpen = ref(false)
-// --- Поллинг статуса обработки книг ---
-let searchTimer: ReturnType<typeof setTimeout> | undefined
-const searching = ref(false)
-let initialAuthResolved = false
 
 const tagOptions = computed(() => {
   const opts = [{ label: t('library.allTags'), value: 'all' }]
@@ -88,58 +98,7 @@ const menuItems = computed(() => {
 
   return items
 })
-const filtered = computed(() => !!searchQuery.value.trim() || selectedLang.value !== 'all'
-  || (currentView.value === 'public-catalog' && publicTagFilter.value !== 'all'))
 
-watch([currentView, searchQuery, selectedLang, publicTagFilter], ([view, search], [oldView, oldSearch]) => {
-  clearTimeout(searchTimer)
-  searching.value = false
-
-  if (view !== 'public-catalog')
-    return
-
-  if (oldView === view && search !== oldSearch && search.trim()) {
-    searching.value = true
-    searchTimer = setTimeout(() => {
-      searching.value = false
-      loadPublic(1)
-    }, 300)
-  }
-  else {
-    loadPublic(1)
-  }
-})
-watch(() => store.books.some(book => book.processStatus === 'processing'), (processing, _, cleanup) => {
-  if (!processing)
-    return
-
-  let stopped = false
-  let timer: ReturnType<typeof setTimeout>
-  async function poll() {
-    try {
-      await store.fetchBooks()
-    }
-    finally {
-      if (!stopped)
-        timer = setTimeout(poll, 3000)
-    }
-  }
-  timer = setTimeout(poll, 3000)
-  cleanup(() => {
-    stopped = true
-    clearTimeout(timer)
-  })
-}, { immediate: true })
-watch(() => authStore.isAuthRefreshing, (isRefreshing) => {
-  if (!isRefreshing)
-    resolveInitialView()
-}, { immediate: true })
-
-function resetFilters() {
-  searchQuery.value = ''
-  selectedLang.value = 'all'
-  publicTagFilter.value = 'all'
-}
 function openUpload() {
   if (networkStore.effectiveOffline) {
     toast.warn(t('network.needOnline'))
@@ -148,20 +107,6 @@ function openUpload() {
   }
 
   isUploadModalOpen.value = true
-}
-function loadPublic(page: number, append = false, reuse = false) {
-  store.fetchPublicBooks(
-    page,
-    publicTagFilter.value === 'all' ? undefined : publicTagFilter.value,
-    searchQuery.value.trim() || undefined,
-    selectedLang.value === 'all' ? undefined : selectedLang.value,
-    append,
-    reuse,
-  )
-}
-function loadMorePublic() {
-  if (!searching.value && store.publicHasMore)
-    loadPublic(store.publicPage + 1, true)
 }
 function openBookInfo(book: Book) {
   router.push(AppRoutePaths.Book.Info(book.id))
@@ -228,27 +173,8 @@ async function handleDeleteBook() {
       toast.error(t('library.deleteError'))
   }
 }
-function resolveInitialView() {
-  if (initialAuthResolved || authStore.isAuthRefreshing)
-    return
 
-  initialAuthResolved = true
-
-  if (!authStore.user && !authStore.isSingleMode && currentView.value !== 'public-catalog')
-    currentView.value = 'public-catalog'
-  else if (currentView.value === 'public-catalog')
-    loadPublic(1, false, true)
-}
-
-onMounted(() => {
-  // Прогреваем чанк страницы книги, чтобы первый переход не ждал загрузки модуля.
-  void import('~/07.views/book.vue')
-
-  resolveInitialView()
-})
-onUnmounted(() => {
-  clearTimeout(searchTimer)
-})
+useProcessingBooks()
 </script>
 
 <template>

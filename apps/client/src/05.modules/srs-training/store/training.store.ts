@@ -1,13 +1,10 @@
 import type { UserDictItem } from '~/01.shared/types/models'
 import { computed, onScopeDispose, ref } from 'vue'
-import { useRepos } from '~/00.plugins/di'
 import { registerSessionCleanup } from '~/01.shared/lib/session-cleanup'
-import { Flashcard } from '~/03.domain/entities/flashcard.entity'
-// Импортируем leaf-сторы из модуля dictionary — однонаправленная зависимость допустима
-// (srs-training -> dictionary leaf stores, но не наоборот).
-// Доступ к decks нужен только для resolving language по deckId.
-import { useDecksStore } from '~/05.modules/dictionary/store/decks.store'
-import { useDictionaryFiltersStore } from '~/05.modules/dictionary/store/dictionary-filters.store'
+import { useDecksStore } from '~/03.domain/dictionary/decks'
+import { useDictionaryFiltersStore } from '~/03.domain/dictionary/filters'
+import { Flashcard } from '~/03.domain/dictionary/flashcard'
+import { useRepos } from '~/03.domain/repositories'
 
 export const useTrainingStore = defineStore('training', () => {
   const repos = useRepos()

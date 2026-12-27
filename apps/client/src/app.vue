@@ -4,34 +4,29 @@ import { useHead } from '@unhead/vue'
 import { computed, onMounted, onUnmounted, provide, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { loadLanguageAsync } from '~/00.plugins/i18n'
-import { useActivityHeartbeat } from '~/01.shared/composables/use-activity-heartbeat'
 import { useBackHandler } from '~/01.shared/composables/use-back-handler'
-import { useChangeTheme } from '~/01.shared/composables/use-change-theme'
-import { useCustomFonts } from '~/01.shared/composables/use-custom-fonts'
-import { useGlobalTracking } from '~/01.shared/composables/use-global-tracking'
-import { useProductEventsSync } from '~/01.shared/composables/use-product-events-sync'
 import { isTauri } from '~/01.shared/lib/env'
 import { lazyComponent } from '~/01.shared/lib/lazy-component'
-import { applyPendingMainScroll } from '~/01.shared/lib/router'
-import { getAccessToken } from '~/01.shared/services/auth-session.service'
-import { useAnalysisStore } from '~/01.shared/store/analysis/analysis.store'
-import { useAuthStore } from '~/01.shared/store/auth.store'
-import { useNetworkStore } from '~/01.shared/store/network.store'
-import { usePwaStore } from '~/01.shared/store/pwa.store'
-import { useGlobalSettingsStore } from '~/01.shared/store/settings.store'
+import { loadLanguageAsync } from '~/01.shared/locales/i18n'
 import { TTS_BOOK_CONTEXT_KEY } from '~/01.shared/types/tts-context'
 import { hoverRevealEnabled } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
-import AppUpdatePrompt from '~/05.modules/app-shell/ui/app-update-prompt.vue'
-import NetworkTimeoutDialog from '~/05.modules/app-shell/ui/network-timeout-dialog.vue'
-import OfflineBadge from '~/05.modules/app-shell/ui/offline-badge.vue'
-import ReloadPrompt from '~/05.modules/app-shell/ui/reload-prompt.vue'
-import ToastManager from '~/05.modules/app-shell/ui/toast-manager.vue'
-import { useReaderStore } from '~/05.modules/reader/store/reader.store'
-import DefaultLayout from '~/06.layouts/default/ui/default.vue'
-import ImmersiveLayout from '~/06.layouts/immersive/ui/immersive.vue'
+import { useGlobalTracking, useProductEventsSync } from '~/03.domain/activity'
+import { useActivityHeartbeat } from '~/03.domain/activity/heartbeat'
+import { useAnalysisStore } from '~/03.domain/analysis'
+import { useNetworkStore } from '~/03.domain/network'
+import { usePwaStore } from '~/03.domain/notifications'
+import { useReadingStore } from '~/03.domain/reading'
+import { useAuthStore } from '~/03.domain/session'
+import { hasSessionToken } from '~/03.domain/session/identity'
+import { useGlobalSettingsStore } from '~/03.domain/settings'
+import { useCustomFonts } from '~/03.domain/settings/fonts'
+import { useChangeTheme } from '~/03.domain/settings/theme'
+import { AppUpdatePrompt, NetworkTimeoutDialog, OfflineBadge, ReloadPrompt, ToastManager } from '~/05.modules/app-shell'
+import { DefaultLayout } from '~/06.layouts/default'
+import { ImmersiveLayout } from '~/06.layouts/immersive'
+import { applyPendingMainScroll } from '~/08.app/router/router'
 
-const readerStore = useReaderStore()
+const reading = useReadingStore()
 const route = useRoute()
 const analysisStore = useAnalysisStore()
 const settingsStore = useGlobalSettingsStore()
@@ -41,7 +36,7 @@ const { locale, t, te } = useI18n()
 const router = useRouter()
 const { triggerBack } = useBackHandler()
 
-const AddEditWordDialog = lazyComponent(() => import('~/05.modules/dictionary/ui/dialog/add-edit-word-dialog.vue'))
+const AddEditWordDialog = lazyComponent(() => import('~/05.modules/dictionary/editor'))
 const layouts: Record<string, Component> = {
   default: DefaultLayout,
   immersive: ImmersiveLayout,
@@ -49,6 +44,7 @@ const layouts: Record<string, Component> = {
 const siteUrl = 'https://insight-book.ru'
 const siteName = 'InsightBook'
 let unlistenTauriBack: (() => void) | null = null
+let stopNetworkListeners: (() => void) | undefined
 let isUnmounted = false
 
 const description = computed(() => t('app.description'))
@@ -100,12 +96,12 @@ watchEffect(() => {
 watch(() => route.path, () => {
   analysisStore.closePopover()
   analysisStore.closeSelectionTooltip()
-  analysisStore.sidebarOpen = false
+  analysisStore.closeSentenceAnalysis()
   analysisStore.cancelPageAnalysis()
-  analysisStore.addEditWordModalOpen = false
+  analysisStore.closeDictionaryEditor()
 })
 
-provide(TTS_BOOK_CONTEXT_KEY, () => readerStore.currentBook)
+provide(TTS_BOOK_CONTEXT_KEY, () => reading.currentBook)
 provide(hoverRevealEnabled, computed(() => settingsStore.enableHoverRevealBg))
 
 useChangeTheme()
@@ -146,9 +142,9 @@ useHead({
 })
 
 onMounted(async () => {
-  networkStore.initListeners(async () => {
+  stopNetworkListeners = networkStore.initListeners(async () => {
     // An offline cold start restores the cached identity, but has no in-memory access token.
-    if (authStore.user && !authStore.isSingleMode && !getAccessToken())
+    if (authStore.user && !authStore.isSingleMode && !hasSessionToken())
       await authStore.checkAuth()
   })
   const pwaStore = usePwaStore()
@@ -174,6 +170,7 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
+  stopNetworkListeners?.()
   isUnmounted = true
   unlistenTauriBack?.()
   unlistenTauriBack = null

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { storeToRefs } from 'pinia'
-import { useToastStore } from '~/01.shared/store/toast.store'
+import { useToastStore } from '~/01.shared/notifications/toast.store'
 import { KitToast } from '~/02.kit/molecules/kit-toast/ui'
 
 const toastStore = useToastStore()

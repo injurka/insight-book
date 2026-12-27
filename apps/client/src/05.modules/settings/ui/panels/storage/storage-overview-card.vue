@@ -2,11 +2,11 @@
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useCacheStore } from '~/01.shared/store/cache.store'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitSkeleton } from '~/02.kit/atoms/kit-skeleton/ui'
 import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
-import { formatBytes, formatNumber } from '../../../lib/formatters'
+import { useCacheStore } from '~/03.domain/storage'
+import { formatBytes, formatNumber } from '~/03.domain/storage/formatters'
 
 const { t } = useI18n()
 const cacheStore = useCacheStore()

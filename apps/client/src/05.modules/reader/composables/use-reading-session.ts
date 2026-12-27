@@ -1,5 +1,5 @@
 import { onMounted, onUnmounted } from 'vue'
-import { useTracking } from '~/01.shared/composables/use-tracking'
+import { useTracking } from '~/00.infrastructure/telemetry/use-tracking'
 import { useReaderStore } from '../store/reader.store'
 
 const MIN_SESSION_SECONDS = 10

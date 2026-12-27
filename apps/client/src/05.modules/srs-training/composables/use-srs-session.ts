@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { useTracking } from '~/01.shared/composables/use-tracking'
+import { useTracking } from '~/00.infrastructure/telemetry/use-tracking'
 
 export function useSrsSession() {
   const sessionState = ref<'setup' | 'active' | 'finished'>('setup')

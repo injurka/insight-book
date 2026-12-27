@@ -115,7 +115,19 @@ export interface InsightBookPluginApiFacade {
   client?: Record<string, unknown>
 }
 
+/** Host-owned interactions for tokenized text outside a book. */
+export interface PluginTextAnalysis {
+  overlay: Component
+  useSelection: (language: () => string) => {
+    onPointerDown: (event: MouseEvent | TouchEvent, fallbackText?: string) => void
+    onPointerUp: () => void
+    onWordClick: (event: MouseEvent) => void
+    isActiveToken: (sentence: number, token: number) => boolean
+  }
+}
+
 export interface InsightBookPluginContext {
+  textAnalysis?: PluginTextAnalysis
   learning?: LearningApi
   /** Уникальный идентификатор плагина, которому выдан этот контекст */
   pluginId?: string

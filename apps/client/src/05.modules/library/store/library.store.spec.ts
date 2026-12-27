@@ -5,6 +5,7 @@ import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 import { queryKeys, scopedQueryKey, setAuthQueryScope } from '~/01.shared/lib/query-keys'
+import { runSessionCleanup } from '~/01.shared/lib/session-cleanup'
 import { useLibraryStore } from './library.store'
 
 const mocks = vi.hoisted(() => ({
@@ -13,13 +14,16 @@ const mocks = vi.hoisted(() => ({
   getPublic: vi.fn(),
   getInfo: vi.fn(),
   delete: vi.fn(),
+  patchLocalBook: vi.fn(),
+  upload: vi.fn(),
+  appendMangaChapter: vi.fn(),
+  saveLocalToc: vi.fn(),
 }))
 
-vi.mock('~/00.plugins/di', () => ({ useRepos: () => ({ book: mocks }) }))
-vi.mock('~/01.shared/store/auth.store', () => ({ useAuthStore: () => ({ user: { id: 1 }, isSingleMode: false, isAuthRefreshing: false }) }))
-vi.mock('~/01.shared/composables/use-tracking', () => ({ useTracking: () => ({ trackEvent: vi.fn() }) }))
-vi.mock('../services/book-sync.service', () => ({ cancelSync: vi.fn(), startWholeBookSync: vi.fn() }))
-vi.mock('../services/book-cover.service', () => ({
+vi.mock('~/03.domain/repositories', () => ({ useRepos: () => ({ book: mocks }) }))
+vi.mock('~/03.domain/session', () => ({ useAuthStore: () => ({ user: { id: 1 }, isSingleMode: false, isAuthRefreshing: false }) }))
+vi.mock('~/00.infrastructure/telemetry/use-tracking', () => ({ useTracking: () => ({ trackEvent: vi.fn() }) }))
+vi.mock('~/03.domain/book/lib/book-cover.service', () => ({
   attachCachedCover: vi.fn().mockResolvedValue(undefined),
   revokeAllBookCoverUrls: vi.fn(),
   revokeBookCoverUrl: vi.fn(),
@@ -31,6 +35,8 @@ let pinia: ReturnType<typeof createPinia>
 
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.patchLocalBook.mockResolvedValue(undefined)
+  mocks.saveLocalToc.mockResolvedValue(undefined)
   pinia = createPinia()
   const app = createApp({ render: () => null })
   app.use(pinia).use(PiniaColada)
@@ -94,6 +100,36 @@ describe('library book deletion', () => {
     expect(useQueryCache().getQueryData(scopedQueryKey(queryKeys.books.byId(book.id)))).toBeUndefined()
   })
 
+  it('evicts all languages, highlights and TOC only for the deleted book in this account', async () => {
+    const cache = useQueryCache()
+    const otherScope = scopedQueryKey([...queryKeys.books.sentenceCoverage(book.id), 'ru'])
+    cache.setQueryData(otherScope, 'unrelated')
+    setAuthQueryScope('next-reader')
+    const keys = [
+      [...queryKeys.books.sentenceCoverage(book.id), 'ru'],
+      [...queryKeys.books.sentenceCoverage(book.id), 'en'],
+      queryKeys.highlights(book.id),
+      queryKeys.toc(book.id),
+    ].map(key => scopedQueryKey(key))
+    const otherId = scopedQueryKey(queryKeys.toc(otherBook.id))
+
+    for (const key of [...keys, otherId])
+      cache.setQueryData(key, 'saved')
+
+    const store = useLibraryStore()
+    await flushPromises()
+    mocks.delete.mockResolvedValue({ success: true })
+    mocks.list.mockResolvedValue([otherBook])
+    await store.deleteBook(book.id)
+    await flushPromises()
+
+    for (const key of keys)
+      expect(cache.getQueryData(key)).toBeUndefined()
+
+    expect(cache.getQueryData(otherScope)).toBe('unrelated')
+    expect(cache.getQueryData(otherId)).toBe('saved')
+  })
+
   it('does not refetch the details of an unrelated open book', async () => {
     mocks.getInfo.mockResolvedValue(otherBook)
     mocks.delete.mockResolvedValue({ success: true })
@@ -124,7 +160,9 @@ describe('library book deletion', () => {
 it('keeps the original title in the list and details after a failed save', async () => {
   const store = useLibraryStore()
   await flushPromises()
-  store.currentBookInfo = { ...book }
+  mocks.getInfo.mockResolvedValue({ ...book })
+  await store.fetchBookInfo(book.id)
+  await flushPromises()
   mocks.updateInfo.mockRejectedValue(new Error('500'))
   await expect(store.updateBookInfo(42, { title: 'unsaved' })).rejects.toThrow('500')
   expect(store.books[0]?.title).toBe('Book')
@@ -161,4 +199,97 @@ it('ignores stale catalog responses and keeps loaded items on a pagination failu
   expect(store.publicError).toBe(true)
   expect(store.publicBooks).toEqual([otherBook])
   expect(store.publicPage).toBe(1)
+})
+
+describe('book cache consistency', () => {
+  it('discards late details after selecting a different book', async () => {
+    const pending = Promise.withResolvers<Book>()
+    mocks.getInfo.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(otherBook)
+    const store = useLibraryStore()
+    await store.fetchBookInfo(book.id)
+    await flushPromises()
+    await store.fetchBookInfo(otherBook.id)
+    await flushPromises()
+    pending.resolve(book)
+    await flushPromises()
+    expect(store.currentBookInfo?.id).toBe(otherBook.id)
+    expect(store.hasLoadedBookInfo).toBe(true)
+  })
+
+  it('keeps the active account intact when a previous deletion finishes', async () => {
+    const pending = Promise.withResolvers<{ success: boolean }>()
+    mocks.delete.mockReturnValueOnce(pending.promise)
+    const store = useLibraryStore()
+    await flushPromises()
+    const removal = store.deleteBook(book.id)
+    await flushPromises()
+    setAuthQueryScope('next-reader')
+    await runSessionCleanup()
+    await flushPromises()
+    pending.resolve({ success: true })
+    await removal
+    expect(store.books).toEqual([book, otherBook])
+    expect(useQueryCache().getQueryData(scopedQueryKey(queryKeys.books.all))).toEqual(store.books)
+  })
+
+  it('does not insert an uploaded book into a different session', async () => {
+    const pending = Promise.withResolvers<{ success: boolean, book: Book }>()
+    mocks.upload.mockReturnValueOnce(pending.promise)
+    const store = useLibraryStore()
+    await flushPromises()
+    const upload = store.uploadBook(new File(['data'], 'test.epub'))
+    await flushPromises()
+    mocks.list.mockResolvedValue([otherBook])
+    setAuthQueryScope('other-account')
+    await runSessionCleanup()
+    await flushPromises()
+    mocks.list.mockRejectedValue(new Error('offline'))
+    pending.resolve({ success: true, book })
+    await upload
+    await flushPromises()
+    expect(store.books).toEqual([otherBook])
+    expect(useQueryCache().getQueryData(scopedQueryKey(queryKeys.books.all))).toEqual([otherBook])
+  })
+
+  it('patches both cached views without modifying a previously returned object', async () => {
+    const original = Object.freeze({ ...book })
+    mocks.list.mockResolvedValue([original])
+    mocks.getInfo.mockResolvedValue(original)
+    mocks.updateInfo.mockResolvedValue({ success: true })
+    const store = useLibraryStore()
+    await store.fetchBookInfo(book.id)
+    await flushPromises()
+    mocks.list.mockRejectedValue(new Error('offline'))
+    mocks.getInfo.mockRejectedValue(new Error('offline'))
+    await store.updateBookInfo(book.id, { title: 'Edited' })
+    await flushPromises()
+    expect(original.title).toBe('Book')
+    expect(store.books[0]?.title).toBe('Edited')
+    expect(store.currentBookInfo?.title).toBe('Edited')
+    const cache = useQueryCache()
+    expect(cache.getQueryData(scopedQueryKey(queryKeys.books.all))).toEqual(store.books)
+    expect(cache.getQueryData(scopedQueryKey(queryKeys.books.byId(book.id)))).toEqual(store.currentBookInfo)
+    expect(mocks.patchLocalBook).toHaveBeenCalledWith(book.id, expect.objectContaining({ title: 'Edited' }))
+  })
+})
+
+it('keeps the active book, shelf and details in sync on a backwards turn during a refresh', async () => {
+  const { useBookStore } = await import('~/03.domain/book')
+  const original = Object.freeze({ ...book, currentPage: 8 })
+  mocks.list.mockResolvedValue([original])
+  mocks.getInfo.mockResolvedValue(original)
+  const shelf = useBookStore()
+  await shelf.fetchBookInfo(original.id)
+  await flushPromises()
+  const pending = Promise.withResolvers<Book[]>()
+  mocks.list.mockReturnValueOnce(pending.promise)
+  const refresh = shelf.fetchBooks()
+  shelf.selectForReading(original)
+  shelf.patchBook(book.id, { currentPage: 2 })
+  pending.resolve([original])
+  await refresh
+  expect(original.currentPage).toBe(8)
+  expect(shelf.books[0]?.currentPage).toBe(2)
+  expect(shelf.currentBookInfo?.currentPage).toBe(2)
+  expect(useQueryCache().getQueryData(scopedQueryKey(queryKeys.books.byId(book.id)))).toMatchObject({ currentPage: 2 })
 })

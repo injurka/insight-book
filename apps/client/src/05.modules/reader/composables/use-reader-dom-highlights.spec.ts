@@ -3,7 +3,7 @@ import { effectScope, nextTick, reactive, ref } from 'vue'
 import { useReaderDomHighlights } from './use-reader-dom-highlights'
 
 const { useAnalysisStore } = vi.hoisted(() => ({ useAnalysisStore: vi.fn() }))
-vi.mock('~/01.shared/store/analysis/analysis.store', () => ({ useAnalysisStore }))
+vi.mock('~/03.domain/analysis', () => ({ useAnalysisStore }))
 
 describe('reader token highlighting', () => {
   it('activates and clears all HTML fragments of a word', async () => {

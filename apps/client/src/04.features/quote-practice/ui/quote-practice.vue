@@ -3,10 +3,10 @@ import type { WordToken } from '../model'
 import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useTracking } from '~/01.shared/composables/use-tracking'
-import { useTts } from '~/01.shared/composables/use-tts'
+import { useTracking } from '~/00.infrastructure/telemetry/use-tracking'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
+import { useTts } from '~/03.domain/analysis/speech'
 
 interface Props {
   visible: boolean

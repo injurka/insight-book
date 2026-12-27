@@ -1,7 +1,7 @@
 import type { UserDictItem } from '~/01.shared/types/models'
 import { useI18n } from 'vue-i18n'
+import { useTracking } from '~/00.infrastructure/telemetry/use-tracking'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { useTracking } from '~/01.shared/composables/use-tracking'
 
 export function useAnkiExport() {
   const toast = useToast()

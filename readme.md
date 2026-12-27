@@ -34,9 +34,9 @@
 
 ### Frontend (`apps/client`)
 *   **Фреймворк:** Vue 3 (Composition API) + Vite
-*   **Управление состоянием:** Pinia
+*   **Управление состоянием** — Pinia и Pinia Colada, локальные данные в Dexie.
 *   **Стилизация:** SCSS (Кастомный UI Kit, Dark/Light темы)
-*   **Архитектура:** Vertical Slice Architecture (VSA) — разбиение по фичам.
+*   [**Архитектура клиента**](apps/client/src/readme.md) — домены, пользовательские сценарии, независимые модули и плагины. [Запуск и проверки](apps/client/readme.md).
 *   **Интерактив:** `@floating-ui/vue` (попапы), `hanzi-writer` (отрисовка иероглифов).
 *   **PWA & Desktop:** `vite-plugin-pwa` + Workbox (оффлайн-режим) / Tauri.
 

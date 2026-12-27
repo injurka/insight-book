@@ -58,3 +58,13 @@ export function resumeOAuthBook() {
     return resumeBook()
   }
 }
+
+let lastLibraryPath = '/'
+
+export function rememberLibraryPath(path: string) {
+  lastLibraryPath = path
+}
+
+export function libraryReturnPath() {
+  return lastLibraryPath
+}
