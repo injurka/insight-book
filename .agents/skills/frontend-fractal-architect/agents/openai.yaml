@@ -1,0 +1,4 @@
+interface:
+  display_name: "Insight Book · Декомпозиция"
+  short_description: "Разделить крупную модель, компонент или сценарий"
+  default_prompt: "Используй $frontend-fractal-architect для декомпозиции этого участка с сохранением поведения."

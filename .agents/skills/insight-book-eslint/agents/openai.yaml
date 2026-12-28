@@ -1,0 +1,4 @@
+interface:
+  display_name: "Insight Book · ESLint"
+  short_description: "Разобрать нарушение границ или ошибку линтера"
+  default_prompt: "Используй $insight-book-eslint для диагностики и исправления ошибок без ослабления правил."

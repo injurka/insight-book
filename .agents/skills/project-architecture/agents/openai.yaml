@@ -1,0 +1,4 @@
+interface:
+  display_name: "Insight Book · Монорепозиторий"
+  short_description: "Определить владельцев пакетов и границы приложений"
+  default_prompt: "Определи через $project-architecture, какие пакеты и потребители затронет эта доработка Insight Book."

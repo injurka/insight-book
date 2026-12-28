@@ -1,189 +1,48 @@
 ---
 name: api-colada-expert
-description: Архитектурные стандарты проекта InsightBook: работа с сетевым слоем (api.service), оффлайн-кэшем (offline.service), Zod (Anti-Corruption Layer), репозиториями (useRepos) и Pinia-сторами.
+description: "Запросы и мутации клиента Insight Book, Zod, Repository Pattern, DI, Pinia Colada, ключи и инвалидация. Применяй при изменении серверных данных, сторов, загрузки и сохранения в apps/client."
 ---
 
-# Архитектура данных: Zod (ACL) + Repository + Pinia
+# Серверные данные в Insight Book
 
-В проекте InsightBook строго соблюдается разделение ответственности между **API/Offline сервисами**, **Zod-схемами (ACL)**, **Репозиториями** и **Pinia-сторами**.
+Начни с владельца конкретной записи. Найди вызовы `useRepos`, семейство ключей, публичные действия домена и все проекции данных. Пути ниже относительны к `apps/client/src`.
 
-Запрещено напрямую вызывать `api.*` или `offlineService.*` внутри компонентов, Pinia-сторов или Vue-композаблов. Весь обмен данными происходит **только через Репозитории**, получаемые с помощью DI `useRepos()`.
+## Прежде чем заводить состояние
 
----
+| Что нужно | Где хранить |
+| --- | --- |
+| Результат запроса, статус и ошибка | Одна запись Pinia Colada на ключ. Показывай через `computed` и `storeToRefs`. |
+| Выбранный ID, режим чтения, состояние процесса между экранами | Доменный стор Pinia. Для временного состояния одного компонента достаточно `ref`. |
+| Несохранённые поля формы | Явный локальный черновик. Определи, когда его создают, сбрасывают и как обрабатывают обновление с сервера. |
+| Пагинация или оптимистическое изменение | Явная проекция с правилами объединения, сброса и разрешения конфликтов. Сверь [постраничный словарь](../../../apps/client/src/03.domain/dictionary/model/use-paged-dictionary.ts). |
+| Доступность после перезапуска, отложенная запись | Репозиторий и [офлайн-слой](../insight-book-offline/SKILL.md). |
 
-## 1. Слой схем и типов: Zod Schemas (Anti-Corruption Layer)
+## От контракта до интерфейса
 
-Схемы Zod служат защитным слоем (ACL) между внешними ответами бэкенда (`api.service`), локальным IndexedDB-кэшем (`offlineService`) и бизнес-логикой UI.
+1. Проверь `packages/contracts/src` и клиентские `01.shared/types/schemas`. Переиспользуй реальный DTO. Применяй `applyAcl` или существующую Zod-схему к недоверенным данным сети и кэша до передачи в модель. Различай отсутствие данных и нарушение контракта. Не подставляй выдуманные идентификаторы для прохождения валидации.
+2. Добавь операцию в `03.domain/<домен>/contract.ts`, с типовыми импортами без зависимости от реализации. Реализация в `api/` переводит данные, вызывает транспорт и управляет кэшем. Из адаптера не читай Pinia. Передавай контекст через аргументы или настроенные провайдеры.
+3. Для нового репозитория обнови [контейнер интерфейсов](../../../apps/client/src/03.domain/repositories.ts), вход `<домен>/api/index.ts` и [провайдер](../../../apps/client/src/08.app/providers/repositories.ts). Для добавления метода уже подключённого репозитория не заводи новый контейнер. Изменяемое состояние репозитория изолируй экземпляром приложения.
+4. В setup стора или composable получи `const { book } = useRepos()` из `~/03.domain/repositories`. Передай полученную зависимость в отложенный обработчик. UI вызывает действие владельца. Не импортируй реализации, `api`, `offlineService` или Dexie в UI и модель.
+5. Если меняется серверный контракт, проследи весь путь через [сервер](../server-architecture/SKILL.md) до записи и теста. Проверяй всех потребителей изменённой схемы.
 
-### Размещение и типы
-Схемы создаются в `src/shared/types/schemas/` (или внутри модулей `src/05.modules/*/schemas/`).
-Типы доменных моделей экспортируются напрямую через `z.infer`:
+## Чтение и запись
 
-```typescript
-// src/shared/types/schemas/book.schema.ts
-import { z } from 'zod'
+- Ключ запроса реактивный. Включай все влияющие на ответ параметры и ревизию сессии через [scopedQueryKey](../../../apps/client/src/01.shared/lib/query-keys.ts). Отличай пустой ключ деталей от списка. Для отсутствующего ID отключай запрос и проверяй его внутри обработчика.
+- До первого ожидания сохрани идентификатор ресурса и параметры. Передай `signal` в репозиторий и транспорт, если операция допускает отмену. После ожидания проверь контекст до записи в кэш, а не только перед отрисовкой.
+- [useScopedMutation](../../../apps/client/src/01.shared/composables/use-scoped-mutation.ts) проверяет ревизию сессии до вызова и перед обработкой успеха. Повторно вызывай `isCurrent()` после новых ожиданий. Хелпер не контролирует смену языка, выбранной книги или порядок двух ответов сам по себе. Для этого фиксируй отдельный контекст.
+- Обновляй только ключ операции, даже если пользователь уже открыл другой ресурс. Перед локальным обновлением отмени мешающий запрос. Применяй иммутабельный патч к существующим проекциям. Точный ключ и `exact: true` нужны одной записи, `scopedQueryFilter` — всему семейству текущей сессии, например всем языкам одной книги.
+- Откат оптимистической операции применяй только к её актуальной версии. Не затирай новую правку старой ошибкой. Для серверных данных избегай `watch`, который лишь копирует результат в ещё один изменяемый массив.
 
-export const TocItemSchema = z.object({
-  id: z.string(),
-  href: z.string().default(''),
-  title: z.string().default('Unknown'),
-  order: z.number().default(0),
-  level: z.number().default(1),
-  pageNum: z.number().optional(),
-})
+## Пример с двумя конкурирующими книгами
 
-export const BookSchema = z.object({
-  id: z.number(),
-  // Замена null на фоллбек 'Без названия'
-  title: z.string().nullable().transform(val => val || 'Без названия'),
-  author: z.string().nullable().default(null),
-  coverUrl: z.string().nullable().default(null),
-  filePath: z.string().default(''),
-  language: z.string().default('en'),
-  totalPages: z.number().default(1),
-  // Приведение строк к числам при чтении из старого кэша
-  currentPage: z.coerce.number().nullable().default(1),
-  toc: z.array(TocItemSchema).optional().default([]),
-  
-  // Устойчивость к изменению enum/битым данным из кэша
-  status: z.enum(['reading', 'to-read', 'have-read']).catch('reading'),
-  isFavorite: z.boolean().catch(false),
-  
-  processStatus: z.enum(['processing', 'ready', 'error']).optional(),
-  processError: z.string().nullable().optional(),
-})
+При создании цитаты в книге A пользователь может открыть B до ответа. [Контракт](../../../apps/client/src/03.domain/highlight/contract.ts) принимает `bookId`. [Адаптер](../../../apps/client/src/03.domain/highlight/api/highlights.repository.ts) применяет `HighlightSchema` к результату и сохраняет ключ операции для повтора. В [сторе](../../../apps/client/src/03.domain/highlight/model/highlights.store.ts) `commitHighlights` получает ID из переменных мутации. Не читай ID из текущего маршрута в момент ответа.
 
-// Экспорт доменного типа прямо из схемы
-export type BookDomain = z.infer<typeof BookSchema>
-```
+- Для A с загруженным списком отмени мешающий запрос, добавь запись один раз, сохрани новую проекцию и актуализируй только нужный ключ.
+- Для A без загруженного списка одна новая цитата не представляет весь список. Обнови доступные данные и запланируй чтение полной версии.
+- Для B список должен остаться прежним. При смене сессии проверь, что ответ старой сессии не попал в новый кэш или уведомление.
 
-### Утилита ACL (`src/shared/lib/acl.ts`)
-Для безошибочной прогонки данных через схемы и предотвращения падений UI используется функция `applyAcl`:
+## Наблюдаемые проверки
 
-```typescript
-import { z, ZodSchema } from 'zod'
+Тестируй через реальную Pinia Colada с подменённым репозиторием. Проверь исходный замороженный снимок, новый результат, поздний ответ после навигации и повторный вход под тем же ID. Убедись, что вторая сессия или другой язык не получили чужую запись. Для DI проверь разные приложения и размонтирование.
 
-export function applyAcl<T>(schema: ZodSchema<T>, data: unknown, context: string): T {
-  const result = schema.safeParse(data)
-  
-  if (result.success) {
-    return result.data
-  }
-
-  console.error(`[ACL Error] Mismatch in ${context}:`, result.error.format())
-  throw new Error(`Data validation failed in ${context}`)
-}
-```
-
----
-
-## 2. Слой Репозиториев (`src/shared/repositories/`)
-
-Репозиторий связывает сетевой слой (`api`), оффлайн-кэш (`offlineService`) и валидирует данные с помощью `applyAcl`.
-
-**Правила написания репозитория:**
-1. Не передавать сырые ответы от `api` или `offlineService` в UI/Store.
-2. Прогонять полученный DTO (из сети или кэша) через `applyAcl`.
-3. Сохранять в оффлайн-кэш только уже проверенные данные.
-
-```typescript
-// src/shared/repositories/book.repository.ts
-import { api } from '~/01.shared/services/api.service'
-import { offlineService } from '~/01.shared/services/offline.service'
-import { applyAcl } from '~/01.shared/lib/acl'
-import { BookSchema, BookDomain } from '~/01.shared/types/schemas/book.schema'
-import { z } from 'zod'
-
-export interface IBookRepository {
-  getInfo: (id: number) => Promise<BookDomain | null>
-  list: () => Promise<BookDomain[]>
-}
-
-export class DefaultBookRepository implements IBookRepository {
-  async getInfo(id: number): Promise<BookDomain | null> {
-    try {
-      const rawApiData = await api.books.getInfo(id)
-      // ACL: Валидация и приведение типов после сети
-      const validBook = applyAcl(BookSchema, rawApiData, `bookRepository.getInfo(${id})`)
-      
-      await offlineService.saveBookInfo(id, validBook).catch(() => {})
-      return validBook
-    }
-    catch (error) {
-      const rawOfflineData = await offlineService.getBookInfo(id)
-      if (rawOfflineData) {
-        try {
-          // ACL: Валидация локального кэша на случай устаревшей структуры
-          return applyAcl(BookSchema, rawOfflineData, `bookRepository.getInfoCache(${id})`)
-        }
-        catch (cacheError) {
-          console.error(`Local cache corrupted for book ${id}`, cacheError)
-          throw new Error('Local cache corrupted')
-        }
-      }
-      throw error
-    }
-  }
-
-  async list(): Promise<BookDomain[]> {
-    try {
-      const rawListData = await api.books.list()
-      const validList = applyAcl(z.array(BookSchema), rawListData, 'bookRepository.list()')
-      
-      await offlineService.saveBooksList(validList).catch(() => {})
-      return validList
-    }
-    catch (error) {
-      const offlineList = await offlineService.getBooksList()
-      if (offlineList) {
-        return applyAcl(z.array(BookSchema), offlineList, 'bookRepository.listCache()')
-      }
-      throw error
-    }
-  }
-}
-
-export const bookRepository: IBookRepository = new DefaultBookRepository()
-```
-
----
-
-## 3. Использование в Pinia-сторах и Composables
-
-Внутри Pinia Store или UI-компонентов работа с данными производится **исключительно через плагин DI (`useRepos`)**:
-
-```typescript
-// src/05.modules/reader/store/reader.store.ts
-import { defineStore } from 'pinia'
-import { useRepos } from '~/00.plugins/di'
-import { useToastStore } from '~/01.shared/store/toast.store'
-import type { BookDomain } from '~/01.shared/types/schemas/book.schema'
-
-export const useReaderStore = defineStore('reader', () => {
-  const repos = useRepos()
-  const toast = useToastStore()
-  
-  const currentBook = ref<BookDomain | null>(null)
-  const isLoading = ref(false)
-
-  async function loadBookInfo(bookId: number) {
-    isLoading.value = true
-    try {
-      // Прямой вызов через DI-репозиторий (уже прошел ACL!)
-      currentBook.value = await repos.book.getInfo(bookId)
-    }
-    catch (err: any) {
-      toast.error('Не удалось загрузить информацию о книге')
-    }
-    finally {
-      isLoading.value = false
-    }
-  }
-
-  return {
-    currentBook,
-    isLoading,
-    loadBookInfo,
-  }
-})
-
+Примеры — [книги](../../../apps/client/src/03.domain/book/model/use-book-cache.ts), [цитаты](../../../apps/client/src/03.domain/highlight/model/highlights.store.test.ts), [колоды](../../../apps/client/src/03.domain/dictionary/model/decks.store.test.ts), [изоляция DI](../../../apps/client/src/08.app/providers/repositories.test.ts).

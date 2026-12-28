@@ -1,0 +1,4 @@
+interface:
+  display_name: "Insight Book · Atomic Design"
+  short_description: "Выбрать уровень UI Kit и проверить интерфейс"
+  default_prompt: "Используй $insight-book-atomic-design, чтобы выбрать подходящий компонент для этого экрана и проверить его доступность."

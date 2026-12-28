@@ -1,0 +1,4 @@
+interface:
+  display_name: "Insight Book · Плагины"
+  short_description: "Реализовать расширение через контракт хоста"
+  default_prompt: "Используй $plugin-development для изменения плагина и проверки подключения к Insight Book."

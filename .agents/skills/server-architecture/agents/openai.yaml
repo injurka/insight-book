@@ -1,0 +1,4 @@
+interface:
+  display_name: "Insight Book · Архитектура сервера"
+  short_description: "Провести запрос через Elysia, сервис и Drizzle"
+  default_prompt: "Используй $server-architecture, чтобы проверить путь от HTTP-контракта до записи и поведение при повторе."

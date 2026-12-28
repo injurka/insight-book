@@ -1,0 +1,4 @@
+interface:
+  display_name: "Insight Book · Архитектурное ревью"
+  short_description: "Проверить границы, сценарии и риски по коду"
+  default_prompt: "Используй $insight-book-architecture-review для аудита текущего diff с доказательствами, рисками и приоритетами."

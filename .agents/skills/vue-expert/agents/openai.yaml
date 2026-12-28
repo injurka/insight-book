@@ -1,0 +1,4 @@
+interface:
+  display_name: "Insight Book · Vue и Pinia"
+  short_description: "Проверить компоненты, реактивность и очистку эффектов"
+  default_prompt: "Используй $vue-expert, чтобы реализовать компонент и проверить его жизненный цикл в Insight Book."

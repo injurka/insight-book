@@ -9,15 +9,18 @@
 | Задача | Команда |
 | --- | --- |
 | Запустить клиент | `bun run dev:client` |
-| Проверить архитектуру | `bun run --cwd apps/client test architecture.test` |
+| Проверить граф зависимостей и границы | `bun .agents/skills/insight-book-architecture-review/scripts/inspect.ts` |
 | Запустить тесты клиента | `bun run --cwd apps/client test` |
+| Проверить истории UI Kit в Chromium | `bun run --cwd apps/client test:story` |
 | Проверить все пакеты | `bun run lint`, `bun run typecheck`, `bun run test` |
 | Собрать веб-клиент | `bun run build:client` |
 | Собрать интерфейс для Tauri | `bun run build:client:tauri` |
 
 ## Браузерные проверки
 
-Для проверки офлайн-перезапуска нужен production build с service worker. Playwright запускает локальные серверы и создаёт временную базу. Для установленного Chrome можно указать путь в `E2E_CHROME_PATH`. Чтобы не исчерпать лимит запросов авторизации на одном сервере, сценарии чтения и плагинов запускаются отдельно, как в CI.
+Для Storybook и E2E можно указать путь к установленному Chrome в `E2E_CHROME_PATH`. По умолчанию используется Chromium от Playwright.
+
+Для проверки офлайн-перезапуска нужен production build с service worker. В E2E Playwright запускает локальные серверы и создаёт временную базу. Чтобы не исчерпать лимит запросов авторизации на одном сервере, сценарии чтения и плагинов запускаются отдельно, как в CI.
 
 ```sh
 VITE_API_URL=/ bun run --cwd apps/client build

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Insight Book · Офлайн и синхронизация"
+  short_description: "Спроектировать кэш, очередь и повторы без потери данных"
+  default_prompt: "Используй $insight-book-offline, чтобы проверить поведение этой операции при потере сети и смене аккаунта."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Insight Book · Серверные данные"
+  short_description: "Спроектировать репозитории, DI и кэш Pinia Colada"
+  default_prompt: "Используй $api-colada-expert для реализации этого запроса, обновления кэша и проверки гонок."

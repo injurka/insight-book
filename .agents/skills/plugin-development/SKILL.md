@@ -1,126 +1,36 @@
 ---
 name: plugin-development
-description: Разработка и сборка динамических плагинов для InsightBook. Применяется при создании/редактировании плагинов или пакетов packages/plugin-*.
+description: "Встроенные и удалённые плагины Insight Book, packages/plugin-*, plugin-api, слоты, маршруты, Module Federation и каталог. Применяй при изменении расширений или интерфейса хоста."
 ---
 
-# Разработка динамических плагинов InsightBook
+# Подключение расширения Insight Book
 
-Этот скилл содержит архитектурные правила и стандарты для создания и сборки динамических плагинов (загружаемых по URL в рантайме).
+## Выбери способ подключения
 
-## 1. Сборка плагинов (Vite + Module Federation v2)
-Плагины собираются как MF-remote через `@module-federation/vite`. Хостовые зависимости объявляются в `shared` (НЕ бандлятся внутрь плагина):
+Найди похожий пакет и проверь его `package.json`, `src/index.ts`, `vite.config.ts` и тесты. Один пакет может поддерживать оба способа загрузки.
 
-```bash
-# Сборка (только build)
-bun run build
+| Что меняется | Что проверить |
+| --- | --- |
+| Встроенный плагин | Ленивая загрузка через [реестр](../../../apps/client/src/03.domain/plugin/built-in-plugins.ts), стабильный ID, настройки пользователя и включение по умолчанию. Проверь зависимости, алиасы в `apps/client/build/vite.config.web.ts` и `vite.config.tauri.ts`, `paths` и `include` в [tsconfig клиента](../../../apps/client/tsconfig.app.json). |
+| Удалённый модуль | [Пример конфигурации](../../../packages/plugin-grammar-rules/vite.config.ts), экспорт `./Plugin`, уникальное имя remote, `remoteEntry.js`, singleton для Vue, Router, Pinia, vue-i18n и `@injurka/insight-book-plugin-api`. Сверь [загрузчик хоста](../../../apps/client/src/08.app/plugins/remote-plugins.ts). |
+| Интерфейс хоста | Начни с [типов](../../../packages/plugin-api/src/types.ts). Найди действующих потребителей и реализацию в `08.app/plugins`. При добавлении возможности сохрани работу ранних версий. Обнови тестовый контекст [песочницы](../../../packages/plugin-api/src/testing) и тесты хоста. |
 
-# Сборка + упаковка в ZIP для загрузки в каталог
-bun run pack
-```
+## Проведи сценарий через контракт
 
-Скрипт `pack` автоматически:
-1. Запускает сборку (`bun run build`)
-2. Проверяет наличие `manifest.json` и `remoteEntry.js` в `dist/`
-3. Архивирует содержимое `dist/` в `<plugin-id>-v<version>.zip` в корне пакета
-4. ZIP готов к загрузке через админку: Настройки → Плагины → Загрузить в каталог
+1. Экспортируй `default`, соответствующий `InsightBookPlugin`. Дай плагину стабильный kebab-case ID. Для страницы используй `pages.index` или относительный ключ. [addPluginRoutes](../../../apps/client/src/08.app/plugins/plugin-routes.ts) назначает путь `/plugin/<id>`, имя маршрута, layout и границу ошибок. Проверь ленивую загрузку компонента и отклонённый Promise.
+2. Для виджета найди реальный `PluginSlot` и его параметры в шаблоне хоста. В `UIPosition` разрешены произвольные строки, поэтому одной проверки типов мало. Примеры — `library:summary` в [библиотеке](../../../apps/client/src/05.modules/library/ui/library-view.vue) и `reader:header-actions` в [читалке](../../../apps/client/src/05.modules/reader/ui/partials/reader-header.vue). Для `word-popover:actions` сверь `WordPopoverActionProps` и фильтры языков.
+3. В `activate(ctx)` зарегистрируй переводы, навигацию и виджеты с устойчивыми ID, например `ctx.registerUIWidget('library:summary', 'reading-summary', SummaryWidget)`. Для данных используй `ctx.api.dictionary`, `ctx.api.reader`, `ctx.api.llm` или согласованный метод фасада. Устанавливай форму ответа из `unknown` на границе. Не импортируй клиентский стор, приватку хоста или другой плагин.
+4. Обработай отсутствие `ctx.learning`, `ctx.textAnalysis`, `ctx.api.client` и `ctx.api.user.getStorageScope?.()`. Для интерактивного текста используй `ctx.textAnalysis.useSelection` и `overlay` при наличии. Для долговременной истории включи в ключ плагин и подтверждённый scope сервера и аккаунта. Без scope держи пользовательские данные в памяти и очищай их при смене сессии. Не присваивай старую историю первому вошедшему.
+5. В `deactivate` освободи созданные плагином эффекты, таймеры, listeners и незавершённые операции. Сверь поведение [менеджера](../../../apps/client/src/08.app/plugins/plugin-manager.ts) при отключении и частичном сбое активации. Зарегистрированные ресурсы хоста очищает менеджер. Проверь повторную активацию и отсутствие поздней записи старого пользователя.
 
-Также можно запустить скрипт напрямую из корня монорепо:
-```bash
-bun run tools/pack-plugin/src/index.ts packages/plugin-grammar-rules
-```
-```typescript
-import { federation } from '@module-federation/vite'
-import vue from '@vitejs/plugin-vue'
-import { defineConfig } from 'vite'
+## Пример интеграции тренировки
 
-export default defineConfig({
-  plugins: [
-    vue(),
-    federation({
-      name: 'plugin_my_plugin', // уникальное имя remote
-      filename: 'remoteEntry.js',
-      exposes: { './Plugin': './src/index.ts' },
-      shared: {
-        'vue': { singleton: true },
-        'vue-router': { singleton: true },
-        'pinia': { singleton: true },
-        '@injurka/insight-book-plugin-api': { singleton: true },
-      },
-    }),
-  ],
-  build: { target: 'esnext', minify: false, cssCodeSplit: false },
-})
-```
-- **Запрещено** сбандливать Vue или `@injurka/insight-book-plugin-api` внутрь плагина.
-- Точка входа для хоста — expose `./Plugin`, экспортирующий `default: InsightBookPlugin`.
+Слот `library:summary` виден только при `currentView === 'reading-now'`. Если кнопка должна быть и в каталоге, найди подходящую точку расширения или согласуй её изменение. Проверь доступность функции хоста, как при [активации today](../../../packages/plugin-today/src/index.ts). [Страница плагина](../../../packages/plugin-today/src/pages/today-page.vue) использует переданный `reviewDialog`, `v-model:visible`, `plannedCards` и `recorded`. [Хост](../../../apps/client/src/08.app/plugins/learning.ts) лениво подключает [диалог](../../../apps/client/src/05.modules/srs-training/ui/dialog/srs-training-dialog.vue), который сам отправляет оценку. При обработке `recorded` не отправляй ту же оценку второй раз. Проверь пустой и непустой набор карточек.
 
-## 2. Манифест плагина (`manifest.json`)
-Каждый плагин должен иметь `manifest.json` в корне. `entryUrl` указывает на собранный `remoteEntry.js`:
-```json
-{
-  "id": "my-plugin-id",
-  "name": "My Plugin",
-  "version": "1.0.0",
-  "description": "Описание плагина",
-  "icon": "mdi:extension",
-  "entryUrl": "./remoteEntry.js"
-}
-```
+Для полноэкранного режима, шрифтов, графики и встраивания в DOM открой [практику UI плагинов](references/immersive.md).
 
-## 2a. Полноэкранные страницы (`immersive: true` + `orientation`)
-Если плагин — игра или полноэкранный опыт, поставь `immersive: true` в объекте `InsightBookPlugin`. Хост:
-- рендерит `plugin.pages` в layout `06.layouts/immersive` (без `KitAppTitlebar` и `env(safe-area-inset-*)`, edge-to-edge);
-- на Android вызывает команду `set_immersive_mode` (Rust `apps/native/src-tauri/src/lib.rs` → Kotlin `setImmersiveMode` в плагине apk-installer): прячет статус-бар/навигацию (BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE), при уходе со страницы — восстанавливает.
+## Сборка и проверка
 
-`orientation: 'landscape' | 'portrait'` — блокировка ориентации экрана на Android на время просмотра страниц (только вместе с `immersive: true`): layout вызывает команду `set_screen_orientation`, Kotlin-команда `setScreenOrientation` ставит `Activity.requestedOrientation` (SENSOR_LANDSCAPE / SENSOR_PORTRAIT / UNSPECIFIED при выходе). На десктопе и в браузере — no-op.
-
-Route meta выставляется в `addPluginRoutes` (`apps/client/src/00.plugins/plugin-manager.ts`): `meta: { layout, orientation }`.
-
-## 2b. Ассеты: ничего не должно догружаться на глазах игрока
-Игра обязана открываться целиком отрисованной, иначе текстуры «моргают» уже после старта — в первую очередь hover/pressed-состояния кнопок, которые браузер грузит при первом наведении.
-
-- Держи явный манифест текстур (`lib/game-assets.ts`): импорт каждого файла + `new Image()` → `decode()` до первого кадра. Vite отдаёт в JS и CSS один и тот же URL, поэтому прелоад греет ровно те файлы, что нужны рендеру; проверяй по `dist/assets`, что на текстуру одна ссылка, а не два хеша.
-- Игровой слой до готовности прячь через `visibility: hidden` **на детях** корня (`.is-gated > :not(.game-loading)`), а не на корне — у корня должна остаться тёмная подложка, на которую ложится экран загрузки.
-- Экран загрузки показывай с задержкой ~180 мс: мгновенный старт из кеша не должен мигать оверлеем. Гейт ждёт текстуры + `isReady` Pixi + первую раскладку доски, но каждый пункт — с таймаутом-предохранителем (зависший WebGL или API не должен давать вечную загрузку).
-- Иконки регистрируй локально: `addCollection` с данными из `@iconify-json/mdi` (`apps/client/node_modules/@iconify-json/mdi/icons.json`) при `activate`. Хост-бандл `icons-bundle.json` содержит не все имена, поэтому `<Icon icon="mdi:...">` уходит в `api.iconify.design` и появляется с задержкой.
-- Шрифт: полный `apps/client/public/fonts/fonts.css` затягивает в плагин ~413 woff2 (dist ≈ 32 МБ) — оправдан, только если в UI реально есть CJK. Текстовому плагину (латиница/кириллица) достаточно импортировать `apps/client/public/fonts/split/{regular,medium,semibold}/result-critical.css` (~200 КБ, 18 woff2) в точку входа: приложение и песочница рендерят тот же Maple Mono CN, а `font-family: var(--app-font-family, 'Maple Mono CN', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif)` подхватывает пользовательский шрифт приложения. Предзагрузка знаков интерфейса при этом: `document.fonts.load('500 16px "Maple Mono CN"', 'кириллица/латиница/цифры')`.
-
-## 2c. UI внутри приложения: модалки и инжект в DOM хоста
-- Модалка (flex-column + `max-height`): строки-панели (шапка, полоса чипов/фильтров) обязательно `flex: 0 0 auto`, тело — `min-height: 0; overflow-y: auto`. Иначе при упоре в `max-height` flexbox сжимает панели до `min-height`, и контент, перенёсшийся на вторую строку (например, переключатель вида), вылезает за границы панели поверх тела.
-- Кнопку, встраиваемую в DOM хоста (заголовок `.analysis-block` и т.п.), не собирай через `innerHTML`: рендерь её отдельным vnode-деревом (`h()` + `render()` из shared vue) в span-хост с `display: contents` — иконка идёт через `<Icon>` локальной коллекции, обновления — обычным перерендером, снятие — `render(null, host)`.
-
-## 3. Точки расширения (Extension Points)
-Регистрируй UI-компоненты плагина в разрешенные позиции:
-- `'dictionary:training-modes'` — кастомные режимы тренировок.
-- `'reader:header-actions'` — кнопки в шапке читалки.
-- `'settings:custom-tab'` — кастомные вкладки в настройках.
-- `'srs-card:toolbar-actions'` — кнопки в панели управления карточкой словаря.
-- `'srs-card:below-toolbar'` — кастомный контент под панелью управления карточкой словаря.
-- `'word-popover:actions'` — пункты меню «Ещё» в поповере разбора слова (получают `WordPopoverActionProps`; для единого вида меню можно использовать класс `.word-popover-menu-item`, поддерживается опциональная фильтрация по `bookLanguage` и `interfaceLanguages`).
-
-Пример в `activate(ctx)`:
-```typescript
-ctx.registerUIWidget('dictionary:training-modes', 'widget-id', CustomWidgetComponent)
-```
-И обязательно очищай в `deactivate(ctx)`:
-```typescript
-ctx.unregisterUIWidget('widget-id')
-```
-
-## 4. Использование API (Facade Pattern)
-- **Запрещено** импортировать Pinia-сторы приложения напрямую.
-- Используй только фасад `ctx.api` (или хелперы `usePluginApi()` / `getPluginApi()` из `@injurka/insight-book-plugin-api` после `activate`):
-  - `ctx.api.llm.generate({ prompt, systemPrompt, json, temperature })` — вызовы LLM (AI) через бэкенд
-  - `ctx.api.request<T>(url, options)` — HTTP-запросы через клиент приложения (с авторизацией, CORS, LLM-хедерами)
-  - `ctx.api.client` — прямой доступ ко всем методам `api` хоста (`books`, `dictionary`, `quiz`, `tts`, `activity`, и др.)
-  - `ctx.api.dictionary.getWords()`
-  - `ctx.api.reader.getCurrentBook()`
-  - `ctx.api.user.getProfile()`
-
-## 5. Проверка изменений плагина
-- **Порядок после правки:** сначала `bunx eslint --fix <файлы>` — правила `perfectionist/sort-imports`, `vue-setup-order` (ref до computed) и `no-multiple-empty-lines` автофиксятся, без этого lint падает тремя ошибками; затем `bun run build` в пакете плагина; затем `bun run typecheck` в `apps/client`.
-- Сборка `bun run build` в пакете плагина + `bun run typecheck` в `apps/client`: `tsconfig.app.json` клиента включает `packages/plugin-*/src/**/*.ts|vue`, поэтому vue-tsc реально проверяет шаблоны и типы плагина.
-- **Относительные импорты считаются от текущего файла.** Из `ui/partials/` композаблы лежат в `../../composables/`, не в `../composables/` — ошибка резолва ловится сборкой (`UNRESOLVED_IMPORT`) или vue-tsc клиента, а не линтом.
-- **Рабочая копия может меняться параллельно с сессией** (пользователь сам правит или откатывает файлы). Перед правкой: `git status --porcelain` + `git diff` по целевым путям — часть запрошенного может быть уже сделана (функции стора, локали, удалённый хинт). Строй поверх его черновика, не дублируй; чужие незакоммиченные правки не трогай.
-- Песочница (`bun run dev` + `createSandboxApp`) не отрисует страницу, если код импортирует сторы хоста: они полагаются на auto-import из `apps/client` и падают с `defineStore is not defined`. Для UI-проверки запускай клиент целиком, а не песочницу.
-
+- Запусти объявленные в пакете проверки. Для примера `bun run --cwd packages/plugin-grammar-rules build`, затем `bun run --cwd apps/client typecheck`. Убедись, что пакет включён в клиентскую проверку типов. Для проверки границ см. [ревью](../insight-book-architecture-review/SKILL.md).
+- Если есть `createSandboxApp`, проверь UI на тестовом контексте. Затем проверь фактическую интеграцию с хостом. Используй `bun run --cwd apps/client test plugin-manager.test.ts` и подходящий сценарий [Playwright](../insight-book-testing/SKILL.md). Проверь отключение и повторное включение, включая оставшиеся маршруты и стили.
+- Для удалённой поставки сверь `manifest.json` с модулем и содержимым `dist`. В каталоге `entryUrl` указывает на `./remoteEntry.js`, необязательный `styleUrl` — на существующий CSS внутри архива. Проверь правила [приёма пакета](../../../apps/server/src/services/catalog-plugin.service.ts), включая отсутствие HTML из песочницы. Для запрошенного ZIP используй скрипт `pack` пакета или [pack-plugin](../../../tools/pack-plugin/src/index.ts). Сборка, упаковка и публикация — отдельные действия.

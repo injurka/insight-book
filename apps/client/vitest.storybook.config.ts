@@ -25,7 +25,9 @@ export default mergeConfig(viteConfig, defineConfig({
         browser: {
           enabled: true,
           headless: true,
-          provider: playwright({}),
+          provider: playwright({
+            launchOptions: { executablePath: process.env.E2E_CHROME_PATH || undefined },
+          }),
           instances: [{
             browser: 'chromium',
           }],

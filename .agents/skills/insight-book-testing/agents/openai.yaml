@@ -1,0 +1,4 @@
+interface:
+  display_name: "Insight Book · Тестирование"
+  short_description: "Выбрать тесты по рискам и проверить сценарий"
+  default_prompt: "Используй $insight-book-testing, чтобы подобрать и выполнить проверки для текущего изменения."
