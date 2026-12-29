@@ -45,20 +45,24 @@ async function seed() {
 
     const jsonFiles: string[] = []
 
-    for (const subdir of subdirs) {
-      const subdirPath = path.join(DECKS_DIR, subdir)
-      const resultPath = path.join(subdirPath, 'result')
+    async function collectDeckFiles() {
+      for (const subdir of subdirs) {
+        const subdirPath = path.join(DECKS_DIR, subdir)
+        const resultPath = path.join(subdirPath, 'result')
 
-      if (await exists(resultPath)) {
-        const files = await readdir(resultPath)
+        if (await exists(resultPath)) {
+          const files = await readdir(resultPath)
 
-        for (const file of files) {
-          if (file.endsWith('.json')) {
-            jsonFiles.push(path.join(resultPath, file))
+          for (const file of files) {
+            if (file.endsWith('.json')) {
+              jsonFiles.push(path.join(resultPath, file))
+            }
           }
         }
       }
     }
+
+    await collectDeckFiles()
 
     if (jsonFiles.length === 0) {
       logger.info('ℹ️ В папке assets/decks не найдено JSON-файлов для импорта.')
@@ -67,7 +71,7 @@ async function seed() {
 
     logger.info(`📂 Найдено файлов для импорта: ${jsonFiles.length}`)
 
-    for (const filePath of jsonFiles) {
+    async function importDeck(filePath: string) {
       const file = path.basename(filePath)
       logger.info(`📖 Импорт файла: ${file}`)
 
@@ -76,7 +80,8 @@ async function seed() {
 
       if (!data.title || !data.words || !Array.isArray(data.words)) {
         logger.warn(`⚠️ Пропуск файла ${file}: отсутствует title или массив слов words.`)
-        continue
+
+        return
       }
 
       const [insertedDeck] = await catalogDb.insert(officialDecks).values({
@@ -162,6 +167,10 @@ async function seed() {
 
         logger.info(`   └─ ✅ Колода "${data.title}" импортирована успешно (${data.words.length} слов).`)
       }
+    }
+
+    for (const filePath of jsonFiles) {
+      await importDeck(filePath)
     }
 
     logger.info('🎉 Импорт всех файлов каталога успешно завершен!')

@@ -31,7 +31,7 @@ export const boundaries: Rule.RuleModule = {
   },
 }
 
-// Check the whole graph once in a full lint run. The same audit runs in unit tests.
+/** Check the whole graph once in a full lint run. The same audit runs in unit tests. */
 export const graph: Rule.RuleModule = {
   meta: {
     type: 'problem',

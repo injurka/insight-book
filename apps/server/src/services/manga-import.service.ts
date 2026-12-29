@@ -144,30 +144,37 @@ async function processJob(id: string, synchronous = false) {
     if (!['queued', 'running'].includes(job.state))
       return
 
-    for (let attempt = job.attempts + 1; attempt <= 3; attempt++) {
-      await db.update(jobs).set({ state: 'running', attempts: attempt, updated: Date.now() }).where(byId(id))
+    const runWithRetries = async () => {
+      for (let attempt = job.attempts + 1; attempt <= 3; attempt++) {
+        await db.update(jobs).set({ state: 'running', attempts: attempt, updated: Date.now() }).where(byId(id))
 
-      try {
-        await queueImport({ id, kind: 'manga' }, { attempt, size: job.size, received: job.received })
-        await runWorkerTask('processCbz', { filePath: source(id), filename: job.filename, userId: job.userId, importId: id }, 5 * 60_000)
-        break
-      }
-      catch (error) {
-        failure = error
-        await recordWorkerFailure({ id, kind: 'manga' }, error)
-
-        if (error instanceof Error && /worker pool (?:has been )?terminated/i.test(error.message))
-          return
-
-        const current = await owned(job.userId, id)
-
-        if (current.bookId || (error instanceof AppError && error.statusCode < 500))
+        try {
+          await queueImport({ id, kind: 'manga' }, { attempt, size: job.size, received: job.received })
+          await runWorkerTask('processCbz', { filePath: source(id), filename: job.filename, userId: job.userId, importId: id }, 5 * 60_000)
           break
+        }
+        catch (error) {
+          failure = error
+          await recordWorkerFailure({ id, kind: 'manga' }, error)
 
-        if (attempt < 3)
-          await Bun.sleep(1000 * attempt)
+          if (error instanceof Error && /worker pool (?:has been )?terminated/i.test(error.message))
+            return false
+
+          const current = await owned(job.userId, id)
+
+          if (current.bookId || (error instanceof AppError && error.statusCode < 500))
+            break
+
+          if (attempt < 3)
+            await Bun.sleep(1000 * attempt)
+        }
       }
+
+      return true
     }
+
+    if (!await runWithRetries())
+      return
 
     // A worker can stop between committing the book and posting the result.
     await db.update(jobs).set({ state: 'cleanup' }).where(and(byId(id), eq(jobs.state, 'running')))
@@ -195,13 +202,17 @@ export async function appendImport(
   file: File,
   mode: 'chunk' | 'sync' | 'background' = 'chunk',
 ) {
-  if (busy.has(id)) {
+  async function checkBusyUpload() {
     const current = await owned(userId, id)
 
     if (current.received === current.size)
       return { jobId: id, received: current.size }
 
     throw invalid()
+  }
+
+  if (busy.has(id)) {
+    return await checkBusyUpload()
   }
 
   busy.add(id)
@@ -220,42 +231,46 @@ export async function appendImport(
     if (job.state !== 'upload' || offset !== job.received)
       throw invalid()
 
-    const handle = await open(source(id), offset ? 'r+' : 'w')
+    async function writeChunk() {
+      const handle = await open(source(id), offset ? 'r+' : 'w')
 
-    try {
-      if ((await handle.stat()).size < offset)
-        throw invalid()
+      try {
+        if ((await handle.stat()).size < offset)
+          throw invalid()
 
-      await handle.truncate(offset)
-      let position = offset
+        await handle.truncate(offset)
+        let position = offset
 
-      for await (const bytes of file.stream()) {
-        let written = 0
+        for await (const bytes of file.stream()) {
+          let written = 0
 
-        while (written < bytes.length) {
-          const { bytesWritten } = await handle.write(
-            bytes,
-            written,
-            bytes.length - written,
-            position,
-          )
+          while (written < bytes.length) {
+            const { bytesWritten } = await handle.write(
+              bytes,
+              written,
+              bytes.length - written,
+              position,
+            )
 
-          if (!bytesWritten)
-            throw new Error('Empty manga upload write')
+            if (!bytesWritten)
+              throw new Error('Empty manga upload write')
 
-          written += bytesWritten
-          position += bytesWritten
+            written += bytesWritten
+            position += bytesWritten
+          }
         }
+
+        if (position !== received)
+          throw invalid()
+
+        await handle.sync()
       }
-
-      if (position !== received)
-        throw invalid()
-
-      await handle.sync()
+      finally {
+        await handle.close()
+      }
     }
-    finally {
-      await handle.close()
-    }
+
+    await writeChunk()
 
     complete = received === job.size
     await db.update(jobs).set({ received, updated: Date.now(), state: complete ? 'queued' : 'upload' }).where(byId(id))

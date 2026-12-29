@@ -82,13 +82,17 @@ function parseStyles(stylesXml: string): Map<string, StyleInfo> {
     const outlineVal = $(el).find('w\\:pPr w\\:outlineLvl').attr('w:val')
     let headingLevel: number | null = null
 
-    if (outlineVal !== undefined) {
-      const parsed = Number.parseInt(outlineVal, 10)
+    function readOutlineLevel() {
+      if (outlineVal !== undefined) {
+        const parsed = Number.parseInt(outlineVal, 10)
 
-      if (!Number.isNaN(parsed) && parsed >= 0 && parsed <= 5) {
-        headingLevel = parsed + 1
+        if (!Number.isNaN(parsed) && parsed >= 0 && parsed <= 5) {
+          headingLevel = parsed + 1
+        }
       }
     }
+
+    readOutlineLevel()
 
     if (headingLevel === null) {
       const headingMatch = name.match(/^(?:heading|заголовок|标题)\s*(\d+)/i)
@@ -141,25 +145,34 @@ function detectLanguageFromTextAndMeta(textSample: string, metaLang: string, run
 
   const totalLetters = cyrillicCount + hanCount + kanaCount + hangulCount + latinCount
 
-  if (totalLetters > 20) {
-    if (kanaCount > 5 && (kanaCount + hanCount) / totalLetters > 0.3)
-      return 'ja'
+  function detectScriptLanguage() {
+    if (totalLetters > 20) {
+      if (kanaCount > 5 && (kanaCount + hanCount) / totalLetters > 0.3)
+        return 'ja'
 
-    if (hanCount / totalLetters > 0.3)
-      return 'zh'
+      if (hanCount / totalLetters > 0.3)
+        return 'zh'
 
-    if (hangulCount / totalLetters > 0.3)
-      return 'ko'
+      if (hangulCount / totalLetters > 0.3)
+        return 'ko'
 
-    if (cyrillicCount / totalLetters > 0.3) {
-      const normalizedMeta = normalizeLanguageCode(metaLang)
+      if (cyrillicCount / totalLetters > 0.3) {
+        const normalizedMeta = normalizeLanguageCode(metaLang)
 
-      if (['ru', 'uk', 'be', 'bg'].includes(normalizedMeta))
-        return normalizedMeta
+        if (['ru', 'uk', 'be', 'bg'].includes(normalizedMeta))
+          return normalizedMeta
 
-      return 'ru'
+        return 'ru'
+      }
     }
+
+    return undefined
   }
+
+  const detected = detectScriptLanguage()
+
+  if (detected)
+    return detected
 
   if (metaLang) {
     const normalized = normalizeLanguageCode(metaLang)
@@ -168,22 +181,31 @@ function detectLanguageFromTextAndMeta(textSample: string, metaLang: string, run
       return normalized
   }
 
-  let topLang = ''
-  let topCount = 0
+  function preferredRunLanguage() {
+    let topLang = ''
+    let topCount = 0
 
-  for (const [lang, count] of runLangs.entries()) {
-    if (count > topCount) {
-      topLang = lang
-      topCount = count
+    for (const [lang, count] of runLangs.entries()) {
+      if (count > topCount) {
+        topLang = lang
+        topCount = count
+      }
     }
+
+    if (topLang) {
+      const normalized = normalizeLanguageCode(topLang)
+
+      if (normalized)
+        return normalized
+    }
+
+    return undefined
   }
 
-  if (topLang) {
-    const normalized = normalizeLanguageCode(topLang)
+  const runLanguage = preferredRunLanguage()
 
-    if (normalized)
-      return normalized
-  }
+  if (runLanguage)
+    return runLanguage
 
   return cyrillicCount > latinCount ? 'ru' : 'en'
 }
@@ -331,27 +353,31 @@ export function parseDocxFile(filePath: string, filename: string): ParsedDocxBoo
     if (!runHtml)
       return { html: '', text: '' }
 
-    if (runText.trim().length > 0) {
-      const rPr = $run.children('w\\:rPr')
+    function applyRunFormatting() {
+      if (runText.trim().length > 0) {
+        const rPr = $run.children('w\\:rPr')
 
-      if (rPr.length) {
-        const b = rPr.children('w\\:b')
-        const i = rPr.children('w\\:i')
-        const u = rPr.children('w\\:u')
+        if (rPr.length) {
+          const b = rPr.children('w\\:b')
+          const i = rPr.children('w\\:i')
+          const u = rPr.children('w\\:u')
 
-        if (u.length && !isAttrDisabled(u.attr('w:val'))) {
-          runHtml = `<u>${runHtml}</u>`
-        }
+          if (u.length && !isAttrDisabled(u.attr('w:val'))) {
+            runHtml = `<u>${runHtml}</u>`
+          }
 
-        if (i.length && !isAttrDisabled(i.attr('w:val'))) {
-          runHtml = `<em>${runHtml}</em>`
-        }
+          if (i.length && !isAttrDisabled(i.attr('w:val'))) {
+            runHtml = `<em>${runHtml}</em>`
+          }
 
-        if (b.length && !isAttrDisabled(b.attr('w:val'))) {
-          runHtml = `<strong>${runHtml}</strong>`
+          if (b.length && !isAttrDisabled(b.attr('w:val'))) {
+            runHtml = `<strong>${runHtml}</strong>`
+          }
         }
       }
     }
+
+    applyRunFormatting()
 
     return { html: runHtml, text: runText }
   }
@@ -430,42 +456,46 @@ export function parseDocxFile(filePath: string, filename: string): ParsedDocxBoo
 
   const body = $('w\\:body').first()
 
+  function appendParagraph(el: Element) {
+    const { html, text } = extractInlineContainer($, el)
+    const trimmedText = text.replace(/\u00A0/g, ' ').trim()
+    const hasImage = html.includes('<img ')
+
+    if (!trimmedText && !hasImage)
+      return
+
+    if (textSample.length < 4000 && trimmedText) {
+      textSample += `${trimmedText} `
+    }
+
+    const headingLevel = getParagraphHeadingLevel($, el)
+
+    if (headingLevel !== null && trimmedText) {
+      const currentOrder = tocOrder++
+      toc.push({
+        id: `sec-${currentOrder}`,
+        href: '',
+        title: trimmedText,
+        order: currentOrder,
+        level: headingLevel,
+        pageNum: (currentLen > 0 && currentLen + trimmedText.length >= PAGE_SIZE_CHARS)
+          ? pages.length + 2
+          : pages.length + 1,
+      })
+
+      const hTag = `h${Math.min(Math.max(headingLevel, 1), 6)}`
+      pushBlock(`<${hTag}>${html}</${hTag}>\n`, trimmedText.length)
+    }
+    else {
+      pushBlock(`<p>${html}</p>\n`, trimmedText.length || 1)
+    }
+  }
+
   body.children().each((_, el) => {
     const tag = el.tagName
 
     if (tag === 'w:p') {
-      const { html, text } = extractInlineContainer($, el)
-      const trimmedText = text.replace(/\u00A0/g, ' ').trim()
-      const hasImage = html.includes('<img ')
-
-      if (!trimmedText && !hasImage)
-        return
-
-      if (textSample.length < 4000 && trimmedText) {
-        textSample += `${trimmedText} `
-      }
-
-      const headingLevel = getParagraphHeadingLevel($, el)
-
-      if (headingLevel !== null && trimmedText) {
-        const currentOrder = tocOrder++
-        toc.push({
-          id: `sec-${currentOrder}`,
-          href: '',
-          title: trimmedText,
-          order: currentOrder,
-          level: headingLevel,
-          pageNum: (currentLen > 0 && currentLen + trimmedText.length >= PAGE_SIZE_CHARS)
-            ? pages.length + 2
-            : pages.length + 1,
-        })
-
-        const hTag = `h${Math.min(Math.max(headingLevel, 1), 6)}`
-        pushBlock(`<${hTag}>${html}</${hTag}>\n`, trimmedText.length)
-      }
-      else {
-        pushBlock(`<p>${html}</p>\n`, trimmedText.length || 1)
-      }
+      appendParagraph(el)
     }
     else if (tag === 'w:tbl') {
       let tableHtml = '<table>'

@@ -222,14 +222,14 @@ export const analysisCache = {
   },
 
   async getAnalyses(texts: string[], srcLang?: string, persistedOnly = false): Promise<Map<string, LlmAnalysis>> {
-    const result = new Map<string, LlmAnalysis>()
     const scope = texts.length > 0 ? getCacheScope() : null
 
     if (!scope)
-      return result
+      return new Map()
 
     const targetLang = getAppLanguage()
     const normalizedSrc = (srcLang || 'any').toLowerCase().trim()
+    const result = new Map<string, LlmAnalysis>()
     const textsByNorm = groupTextsByNormalized(texts)
     const missingNorms = persistedOnly
       ? [...textsByNorm.keys()]

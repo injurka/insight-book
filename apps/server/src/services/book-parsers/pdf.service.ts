@@ -109,9 +109,9 @@ function reconstructPageLines(spans: PositionedSpan[], pageIdx: number): Reconst
 
   const groups: PositionedSpan[][] = []
 
-  for (const span of spans) {
+  function groupSpan(span: PositionedSpan) {
     if (!span.str && !span.hasEOL)
-      continue
+      return
 
     const lastGroup = groups[groups.length - 1]
 
@@ -120,7 +120,7 @@ function reconstructPageLines(spans: PositionedSpan[], pageIdx: number): Reconst
         groups.push([span])
       }
 
-      continue
+      return
     }
 
     const refSpan = lastGroup[0]
@@ -136,41 +136,45 @@ function reconstructPageLines(spans: PositionedSpan[], pageIdx: number): Reconst
     }
   }
 
+  for (const span of spans) {
+    groupSpan(span)
+  }
+
   // Sort lines top-to-bottom (higher Y is higher on the page in PDF space)
   groups.sort((a, b) => b[0].y - a[0].y)
 
   // Merge groups that ended up with identical Y after sorting if neither forced EOL
   const mergedGroups: PositionedSpan[][] = []
 
-  for (const group of groups) {
-    const prev = mergedGroups[mergedGroups.length - 1]
+  function mergeAlignedGroups() {
+    for (const group of groups) {
+      const prev = mergedGroups[mergedGroups.length - 1]
 
-    if (prev) {
-      const tolerance = Math.max(2.5, Math.min(prev[0].height, group[0].height) * 0.45)
+      if (prev) {
+        const tolerance = Math.max(2.5, Math.min(prev[0].height, group[0].height) * 0.45)
 
-      if (Math.abs(prev[0].y - group[0].y) <= tolerance && !prev[prev.length - 1].hasEOL) {
-        prev.push(...group)
-        continue
+        if (Math.abs(prev[0].y - group[0].y) <= tolerance && !prev[prev.length - 1].hasEOL) {
+          prev.push(...group)
+          continue
+        }
       }
-    }
 
-    mergedGroups.push(group)
+      mergedGroups.push(group)
+    }
   }
+
+  mergeAlignedGroups()
 
   const lines: ReconstructedLine[] = []
 
-  for (const group of mergedGroups) {
+  function appendLine(group: PositionedSpan[]) {
     group.sort((a, b) => a.x - b.x)
 
     let rawText = ''
     let maxHeight = 0
     let ySum = 0
 
-    for (let i = 0; i < group.length; i++) {
-      const curr = group[i]
-      maxHeight = Math.max(maxHeight, curr.height)
-      ySum += curr.y
-
+    function appendSpacing(i: number, curr: PositionedSpan) {
       if (i > 0) {
         const prev = group[i - 1]
         const prevEndsSpace = /\s$/.test(rawText)
@@ -188,6 +192,14 @@ function reconstructPageLines(spans: PositionedSpan[], pageIdx: number): Reconst
           }
         }
       }
+    }
+
+    for (let i = 0; i < group.length; i++) {
+      const curr = group[i]
+      maxHeight = Math.max(maxHeight, curr.height)
+      ySum += curr.y
+
+      appendSpacing(i, curr)
 
       rawText += curr.str
     }
@@ -202,6 +214,10 @@ function reconstructPageLines(spans: PositionedSpan[], pageIdx: number): Reconst
         pageIdx,
       })
     }
+  }
+
+  for (const group of mergedGroups) {
+    appendLine(group)
   }
 
   // Filter out standalone page numbers at the very top or bottom of a page
@@ -316,39 +332,43 @@ export async function parsePdfBuffer(bytes: Uint8Array, filename: string): Promi
 
     const allLines: ReconstructedLine[] = []
 
-    for (let pageIdx = 1; pageIdx <= pdf.numPages; pageIdx++) {
-      const page = await pdf.getPage(pageIdx)
-      const textContent = await page.getTextContent()
+    async function readPageLines() {
+      for (let pageIdx = 1; pageIdx <= pdf.numPages; pageIdx++) {
+        const page = await pdf.getPage(pageIdx)
+        const textContent = await page.getTextContent()
 
-      if (!rawLang && typeof textContent.lang === 'string' && textContent.lang.trim()) {
-        rawLang = textContent.lang.trim()
+        if (!rawLang && typeof textContent.lang === 'string' && textContent.lang.trim()) {
+          rawLang = textContent.lang.trim()
+        }
+
+        const spans: PositionedSpan[] = []
+
+        for (const rawItem of textContent.items) {
+          if (!isPdfTextItem(rawItem))
+            continue
+
+          const x = Number(rawItem.transform[4]) || 0
+          const y = Number(rawItem.transform[5]) || 0
+          const transformHeight = Math.hypot(Number(rawItem.transform[2]) || 0, Number(rawItem.transform[3]) || 0)
+            || Math.abs(Number(rawItem.transform[0]) || 0)
+          const height = rawItem.height > 0 ? rawItem.height : (transformHeight || 12)
+
+          spans.push({
+            str: rawItem.str,
+            x,
+            y,
+            width: rawItem.width || 0,
+            height,
+            hasEOL: Boolean(rawItem.hasEOL),
+          })
+        }
+
+        const pageLines = reconstructPageLines(spans, pageIdx)
+        allLines.push(...pageLines)
       }
-
-      const spans: PositionedSpan[] = []
-
-      for (const rawItem of textContent.items) {
-        if (!isPdfTextItem(rawItem))
-          continue
-
-        const x = Number(rawItem.transform[4]) || 0
-        const y = Number(rawItem.transform[5]) || 0
-        const transformHeight = Math.hypot(Number(rawItem.transform[2]) || 0, Number(rawItem.transform[3]) || 0)
-          || Math.abs(Number(rawItem.transform[0]) || 0)
-        const height = rawItem.height > 0 ? rawItem.height : (transformHeight || 12)
-
-        spans.push({
-          str: rawItem.str,
-          x,
-          y,
-          width: rawItem.width || 0,
-          height,
-          hasEOL: Boolean(rawItem.hasEOL),
-        })
-      }
-
-      const pageLines = reconstructPageLines(spans, pageIdx)
-      allLines.push(...pageLines)
     }
+
+    await readPageLines()
 
     const medianHeight = computeMedianHeight(allLines)
     const pageBuilder = new HtmlPageBuilder()
@@ -389,36 +409,19 @@ export async function parsePdfBuffer(bytes: Uint8Array, filename: string): Promi
       prevBodyLine = null
     }
 
-    for (const line of allLines) {
+    function appendBodyLine(line: ReconstructedLine) {
       if (isHeadingLine(line, medianHeight)) {
-        flushParagraph()
+        appendHeading(line)
 
-        if (textSample.length < 6000) {
-          textSample += `${line.text} `
-        }
-
-        const order = toc.length
-        const pageNum = pageBuilder.getPageNumForNextBlock(line.text.length)
-        markSourcePages(line.pageIdx, line.pageIdx, line.text.length)
-
-        toc.push({
-          id: `sec-${order}`,
-          href: '',
-          title: line.text,
-          order,
-          level: line.height >= medianHeight * 1.5 ? 1 : 2,
-          pageNum,
-        })
-
-        pageBuilder.pushBlock(`<h2>${escapeHtml(line.text)}</h2>\n`, line.text.length)
-        continue
+        return
       }
 
       if (!currentParagraph || !prevBodyLine) {
         paragraphStart = line.pageIdx
         currentParagraph = line.text
         prevBodyLine = line
-        continue
+
+        return
       }
 
       const prevEndsWithTerminal = TERMINAL_PUNCTUATION_RE.test(prevBodyLine.text)
@@ -437,6 +440,33 @@ export async function parsePdfBuffer(bytes: Uint8Array, filename: string): Promi
         currentParagraph = joinLinesText(currentParagraph, line.text)
         prevBodyLine = line
       }
+    }
+
+    function appendHeading(line: ReconstructedLine) {
+      flushParagraph()
+
+      if (textSample.length < 6000) {
+        textSample += `${line.text} `
+      }
+
+      const order = toc.length
+      const pageNum = pageBuilder.getPageNumForNextBlock(line.text.length)
+      markSourcePages(line.pageIdx, line.pageIdx, line.text.length)
+
+      toc.push({
+        id: `sec-${order}`,
+        href: '',
+        title: line.text,
+        order,
+        level: line.height >= medianHeight * 1.5 ? 1 : 2,
+        pageNum,
+      })
+
+      pageBuilder.pushBlock(`<h2>${escapeHtml(line.text)}</h2>\n`, line.text.length)
+    }
+
+    for (const line of allLines) {
+      appendBodyLine(line)
     }
 
     flushParagraph()

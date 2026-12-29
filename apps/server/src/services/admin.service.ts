@@ -144,46 +144,54 @@ export class AdminService {
 
     const updateData: Record<string, unknown> = {}
 
-    if (data.role !== undefined) {
-      const allowedRoles = Object.values(ROLES) as string[]
+    function applyAccountSettings() {
+      if (data.role !== undefined) {
+        const allowedRoles = Object.values(ROLES) as string[]
 
-      if (!allowedRoles.includes(data.role)) {
-        throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, `Invalid role: ${data.role}`)
-      }
-
-      updateData.role = data.role
-    }
-
-    if (data.subscriptionTier !== undefined)
-      updateData.subscriptionTier = data.subscriptionTier
-
-    if (data.tokenLimit !== undefined)
-      updateData.tokenLimit = data.tokenLimit
-
-    if (data.bookLimit !== undefined)
-      updateData.bookLimit = data.bookLimit
-
-    if (data.username !== undefined) {
-      const existing = await userRepository.findByUsername(data.username)
-
-      if (existing && existing.id !== targetUserId) {
-        throw new AppError(400, ERROR_CODES.AUTH.USER_ALREADY_EXISTS, 'User already exists')
-      }
-
-      updateData.username = data.username
-    }
-
-    if (data.email !== undefined) {
-      if (data.email) {
-        const existingEmail = await userRepository.findByEmail(data.email)
-
-        if (existingEmail && existingEmail.id !== targetUserId) {
-          throw new AppError(400, ERROR_CODES.AUTH.EMAIL_ALREADY_EXISTS, 'Email already exists')
+        if (!allowedRoles.includes(data.role)) {
+          throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, `Invalid role: ${data.role}`)
         }
+
+        updateData.role = data.role
       }
 
-      updateData.email = data.email
+      if (data.subscriptionTier !== undefined)
+        updateData.subscriptionTier = data.subscriptionTier
+
+      if (data.tokenLimit !== undefined)
+        updateData.tokenLimit = data.tokenLimit
+
+      if (data.bookLimit !== undefined)
+        updateData.bookLimit = data.bookLimit
     }
+
+    applyAccountSettings()
+
+    async function applyIdentityFields() {
+      if (data.username !== undefined) {
+        const existing = await userRepository.findByUsername(data.username)
+
+        if (existing && existing.id !== targetUserId) {
+          throw new AppError(400, ERROR_CODES.AUTH.USER_ALREADY_EXISTS, 'User already exists')
+        }
+
+        updateData.username = data.username
+      }
+
+      if (data.email !== undefined) {
+        if (data.email) {
+          const existingEmail = await userRepository.findByEmail(data.email)
+
+          if (existingEmail && existingEmail.id !== targetUserId) {
+            throw new AppError(400, ERROR_CODES.AUTH.EMAIL_ALREADY_EXISTS, 'Email already exists')
+          }
+        }
+
+        updateData.email = data.email
+      }
+    }
+
+    await applyIdentityFields()
 
     const passwordChanged = Boolean(data.password)
 

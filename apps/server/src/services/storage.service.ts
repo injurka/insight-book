@@ -4,6 +4,35 @@ import path from 'node:path'
 import { DUMP_STORAGE, DUMPS_PATH, UPLOAD_STORAGE, UPLOADS_PATH } from '../config'
 import { S3Service, s3Service } from './s3.service'
 
+const contentTypes = new Map([
+  ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.webp', 'image/webp'],
+  ['.gif', 'image/gif'],
+  ['.avif', 'image/avif'],
+  ['.json', 'application/json'],
+  ['.sqlite', 'application/vnd.sqlite3'],
+  ['.epub', 'application/epub+zip'],
+  ['.cbz', 'application/vnd.comicbook+zip'],
+  ['.cbr', 'application/vnd.comicbook-rar'],
+  ['.rar', 'application/vnd.rar'],
+  ['.fb2', 'application/xml'],
+  ['.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  ['.txt', 'text/plain; charset=utf-8'],
+  ['.srt', 'text/plain; charset=utf-8'],
+  ['.ass', 'text/plain; charset=utf-8'],
+  ['.ssa', 'text/plain; charset=utf-8'],
+  ['.vtt', 'text/vtt; charset=utf-8'],
+  ['.md', 'text/markdown; charset=utf-8'],
+  ['.markdown', 'text/markdown; charset=utf-8'],
+  ['.pdf', 'application/pdf'],
+  ['.mobi', 'application/x-mobipocket-ebook'],
+  ['.prc', 'application/x-mobipocket-ebook'],
+  ['.azw', 'application/vnd.amazon.ebook'],
+  ['.azw3', 'application/vnd.amazon.ebook'],
+])
+
 export interface StorageStream {
   body: AsyncIterable<Uint8Array>
   size: number
@@ -192,47 +221,7 @@ export class LocalStorageService implements IStorageService {
       return null
     }
 
-    const lowerKey = key.toLowerCase()
-    let contentType = 'application/octet-stream'
-
-    if (lowerKey.endsWith('.png'))
-      contentType = 'image/png'
-    else if (lowerKey.endsWith('.jpg') || lowerKey.endsWith('.jpeg'))
-      contentType = 'image/jpeg'
-    else if (lowerKey.endsWith('.webp'))
-      contentType = 'image/webp'
-    else if (lowerKey.endsWith('.gif'))
-      contentType = 'image/gif'
-    else if (lowerKey.endsWith('.avif'))
-      contentType = 'image/avif'
-    else if (lowerKey.endsWith('.json'))
-      contentType = 'application/json'
-    else if (lowerKey.endsWith('.sqlite'))
-      contentType = 'application/vnd.sqlite3'
-    else if (lowerKey.endsWith('.epub'))
-      contentType = 'application/epub+zip'
-    else if (lowerKey.endsWith('.cbz'))
-      contentType = 'application/vnd.comicbook+zip'
-    else if (lowerKey.endsWith('.cbr'))
-      contentType = 'application/vnd.comicbook-rar'
-    else if (lowerKey.endsWith('.rar'))
-      contentType = 'application/vnd.rar'
-    else if (lowerKey.endsWith('.fb2'))
-      contentType = 'application/xml'
-    else if (lowerKey.endsWith('.docx'))
-      contentType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    else if (lowerKey.endsWith('.txt') || lowerKey.endsWith('.srt') || lowerKey.endsWith('.ass') || lowerKey.endsWith('.ssa'))
-      contentType = 'text/plain; charset=utf-8'
-    else if (lowerKey.endsWith('.vtt'))
-      contentType = 'text/vtt; charset=utf-8'
-    else if (lowerKey.endsWith('.md') || lowerKey.endsWith('.markdown'))
-      contentType = 'text/markdown; charset=utf-8'
-    else if (lowerKey.endsWith('.pdf'))
-      contentType = 'application/pdf'
-    else if (lowerKey.endsWith('.mobi') || lowerKey.endsWith('.prc'))
-      contentType = 'application/x-mobipocket-ebook'
-    else if (lowerKey.endsWith('.azw') || lowerKey.endsWith('.azw3'))
-      contentType = 'application/vnd.amazon.ebook'
+    const contentType = contentTypes.get(key.slice(key.lastIndexOf('.')).toLowerCase()) ?? 'application/octet-stream'
 
     return { buffer, contentType }
   }

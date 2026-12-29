@@ -17,7 +17,7 @@ export interface IAnalysisRepository {
   generateTts: (bookId: number, text: string, voice: string, signal?: AbortSignal, forceCacheBypass?: boolean) => Promise<TtsResult>
   generateGenericTts: (text: string, voice: string, signal?: AbortSignal, forceCacheBypass?: boolean) => Promise<TtsResult>
 
-  // Local Cache Methods
+  /** Local Cache Methods */
   getLocalAnalysis: (text: string, language?: string) => Promise<LlmAnalysis | null | undefined>
   getLocalAnalyses: (texts: string[], language?: string, persistedOnly?: boolean) => Promise<Map<string, LlmAnalysis>>
   saveLocalAnalyses: (items: { sentence: string, analysis: LlmAnalysis }[], language: string, targetLanguage: string) => Promise<boolean>

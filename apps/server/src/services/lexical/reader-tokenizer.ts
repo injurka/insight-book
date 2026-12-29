@@ -16,7 +16,7 @@ export async function tokenizeHtmlPage(html: string, language: string) {
     const sentences = splitIntoSentences(block.fullText, language)
     const blockTokens: { text: string, pos: string, sentId: number, tokenIdx: number, encodedRaw: string, isValidSent: boolean }[] = []
 
-    for (const sent of sentences) {
+    async function tokenizeSentence(sent: string) {
       if (!/[\p{L}\p{N}]/u.test(sent)) {
         blockTokens.push({
           text: sent,
@@ -56,10 +56,14 @@ export async function tokenizeHtmlPage(html: string, language: string) {
       sentenceIdCounter++
     }
 
+    for (const sent of sentences) {
+      await tokenizeSentence(sent)
+    }
+
     let currentTokenIdx = 0
     let currentTokenCharOffset = 0
 
-    for (const node of block.textNodes) {
+    function renderTextNode(node: typeof block.textNodes[number]) {
       let nodeText = node.data
       let newHtml = ''
       let activeSentId = -1
@@ -74,29 +78,9 @@ export async function tokenizeHtmlPage(html: string, language: string) {
         }
       }
 
-      while (nodeText.length > 0 && currentTokenIdx < blockTokens.length) {
-        const token = blockTokens[currentTokenIdx]
-        const remainingInToken = token.text.substring(currentTokenCharOffset)
-
-        const takeLen = Math.min(nodeText.length, remainingInToken.length)
-        const chunk = remainingInToken.substring(0, takeLen)
-
-        nodeText = nodeText.substring(takeLen)
-        currentTokenCharOffset += takeLen
-
-        if (currentTokenCharOffset >= token.text.length) {
-          currentTokenIdx++
-          currentTokenCharOffset = 0
-        }
-
+      function appendChunk(token: typeof blockTokens[number], chunk: string) {
         if (token.sentId !== activeSentId || token.isValidSent !== activeIsValid) {
-          if (activeSentId !== -1) {
-            if (activeIsValid)
-              closeSentence()
-            else newHtml += sentenceHtmlBuf
-
-            sentenceHtmlBuf = ''
-          }
+          finishSentence()
 
           activeSentId = token.sentId
           activeEncodedRaw = token.encodedRaw
@@ -114,17 +98,45 @@ export async function tokenizeHtmlPage(html: string, language: string) {
         }
       }
 
-      if (activeSentId !== -1) {
-        if (activeIsValid)
-          closeSentence()
-        else newHtml += sentenceHtmlBuf
+      function finishSentence() {
+        if (activeSentId !== -1) {
+          if (activeIsValid)
+            closeSentence()
+          else newHtml += sentenceHtmlBuf
+        }
+
+        sentenceHtmlBuf = ''
       }
+
+      while (nodeText.length > 0 && currentTokenIdx < blockTokens.length) {
+        const token = blockTokens[currentTokenIdx]
+        const remainingInToken = token.text.substring(currentTokenCharOffset)
+
+        const takeLen = Math.min(nodeText.length, remainingInToken.length)
+        const chunk = remainingInToken.substring(0, takeLen)
+
+        nodeText = nodeText.substring(takeLen)
+        currentTokenCharOffset += takeLen
+
+        if (currentTokenCharOffset >= token.text.length) {
+          currentTokenIdx++
+          currentTokenCharOffset = 0
+        }
+
+        appendChunk(token, chunk)
+      }
+
+      finishSentence()
 
       if (nodeText.length > 0) {
         newHtml += nodeText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       }
 
       $(node).replaceWith(newHtml)
+    }
+
+    for (const node of block.textNodes) {
+      renderTextNode(node)
     }
   }
 
@@ -148,10 +160,11 @@ export async function tokenizeOcrBlocks(blocks: (Record<string, unknown> & { tex
     const sentences = splitIntoSentences(text, language)
     let newHtml = ''
 
-    for (const raw of sentences) {
+    async function appendSentence(raw: string) {
       if (!/[\p{L}\p{N}]/u.test(raw)) {
         newHtml += raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        continue
+
+        return
       }
 
       const tokens = await tokenizeText(raw, language)
@@ -179,6 +192,10 @@ export async function tokenizeOcrBlocks(blocks: (Record<string, unknown> & { tex
       sentHtml += '</span>'
       sentenceIdCounter++
       newHtml += sentHtml
+    }
+
+    for (const raw of sentences) {
+      await appendSentence(raw)
     }
 
     processedBlocks.push({ ...block, html: newHtml })

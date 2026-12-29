@@ -121,15 +121,13 @@ describe('useReaderContent - applyTranslations (left pane)', () => {
   it('does not bake highlights into the HTML (they are applied via CSS Custom Highlight API)', () => {
     setPage(sentenceSpan('s1', ['hello', 'brave', 'world']))
     const highlightsStore = useHighlightsStore()
-    highlightsStore.highlights = [
-      {
-        id: 1,
-        bookId: 1,
-        text: 'brave',
-        color: '#fde047',
-        pageNum: 1,
-      } as Highlight,
-    ]
+    highlightsStore.highlights.push({
+      id: 1,
+      bookId: 1,
+      text: 'brave',
+      color: '#fde047',
+      pageNum: 1,
+    } as Highlight)
 
     const { leftPaneContent } = useReaderContent()
     const html = leftPaneContent.value
@@ -429,7 +427,7 @@ describe('useReaderContent - in-place DOM translation patching', () => {
     expect(firstWordEl).not.toBeNull()
 
     const firstMap: Record<string, LlmAnalysis> = {
-      'hello world': { translation: 'Привет, мир', grammarRules: [] } as unknown as LlmAnalysis,
+      'hello world': { translation: 'Привет, мир', grammarRules: [], transcription: '', vocabulary: [] },
     }
     const patchedFirst = patchTranslationsInContainer(container, firstMap, {
       blur: false,
@@ -449,8 +447,8 @@ describe('useReaderContent - in-place DOM translation patching', () => {
 
     // Adding second translation patches ONLY the second slot and keeps word DOM identity intact
     const secondMap: Record<string, LlmAnalysis> = {
-      'hello world': { translation: 'Привет, мир', grammarRules: [] } as unknown as LlmAnalysis,
-      'next': { translation: 'Дальше', grammarRules: [] } as unknown as LlmAnalysis,
+      'hello world': { translation: 'Привет, мир', grammarRules: [], transcription: '', vocabulary: [] },
+      'next': { translation: 'Дальше', grammarRules: [], transcription: '', vocabulary: [] },
     }
     const patchedThird = patchTranslationsInContainer(container, secondMap, {
       blur: false,

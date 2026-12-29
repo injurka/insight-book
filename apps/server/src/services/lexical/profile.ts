@@ -2,7 +2,7 @@ import type { LexicalWordData } from '../../types'
 import type { ProfileToken, WordEvidence } from './types'
 
 const isContentTag = (pos: string) => /^[nvad]/u.test(pos) || ['word', 'unk'].includes(pos)
-const isNameTag = (pos: string) => /^n[rst]/u.test(pos)
+const nameTag = /^n[rst]/u
 const normalize = (word: string) => word.normalize('NFKC').replace(/’/g, '\'').toLowerCase()
 const byFrequency = (a: LexicalWordData, b: LexicalWordData) => b.count - a.count || a.word.localeCompare(b.word)
 
@@ -56,7 +56,7 @@ export class LexicalProfile {
       this.addDiversity(key)
 
       // Adjacent adjective+noun and noun+noun pairs, never across punctuation or sentences.
-      if (previous && /^[na]/u.test(previous.pos) && token.pos.startsWith('n') && !previous.entity && !token.entity && !isNameTag(previous.pos) && !isNameTag(token.pos) && !previous.nameCandidate && !token.nameCandidate) {
+      if (previous && /^[na]/u.test(previous.pos) && token.pos.startsWith('n') && !previous.entity && !token.entity && !nameTag.test(previous.pos) && !nameTag.test(token.pos) && !previous.nameCandidate && !token.nameCandidate) {
         const phrase = `${normalize(previous.word)}${['zh', 'ja'].includes(this.language) ? '' : ' '}${normalize(token.word)}`
         this.record(
           this.phrases,
@@ -105,7 +105,7 @@ export class LexicalProfile {
     if (/^\p{Lu}/u.test(token.word))
       entry.capitalized++
 
-    if (token.entity || isNameTag(token.pos))
+    if (token.entity || nameTag.test(token.pos))
       entry.entity++
   }
 
@@ -134,7 +134,7 @@ export class LexicalProfile {
   }
 
   finish() {
-    const isName = (entry: WordEvidence) => isNameTag(entry.pos)
+    const isName = (entry: WordEvidence) => nameTag.test(entry.pos)
       || (entry.entity >= 2 && (['zh', 'ja'].includes(this.language) || entry.capitalized / entry.count >= 0.8))
     const toWord = (entry: WordEvidence): LexicalWordData => ({
       word: isName(entry) ? (this.language === 'ru' ? entry.word.charAt(0).toUpperCase() + entry.word.slice(1) : [...entry.forms].sort((a, b) => b[1] - a[1])[0][0]) : entry.word,

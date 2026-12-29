@@ -218,7 +218,7 @@ export interface UserDictItem {
   grammarNote: string | null
   vocabularyNote: string | null
 
-  // FSRS Fields
+  /** FSRS Fields */
   state: number
   due: string
   stability: number

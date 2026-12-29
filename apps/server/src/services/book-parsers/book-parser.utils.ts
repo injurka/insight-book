@@ -218,80 +218,7 @@ function isLikelyWindows1251(bytes: Uint8Array): boolean {
   return cyrillicLetterBytes / highBytes >= 0.85 && cyrillicLowerBytes / cyrillicLetterBytes >= 0.65
 }
 
-/**
- * Автоматически определяет кодировку буфера (UTF-8, UTF-16LE/BE, GB18030/GBK, Big5, Shift_JIS, EUC-KR, Windows-1251)
- * и возвращает декодированную строку без BOM.
- */
-export function decodeTextBuffer(bytes: Uint8Array, explicitCharset?: string): string {
-  if (bytes.length === 0)
-    return ''
-
-  // 1. Проверка BOM
-  if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
-    return new TextDecoder('utf-8').decode(bytes.subarray(3))
-  }
-
-  if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
-    return new TextDecoder('utf-16le').decode(bytes.subarray(2))
-  }
-
-  if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
-    return new TextDecoder('utf-16be').decode(bytes.subarray(2))
-  }
-
-  // 2. Явно переданная кодировка (например, из <meta charset="...">)
-  if (explicitCharset) {
-    const normalized = explicitCharset.trim().toLowerCase()
-
-    if (normalized === 'windows-1251' || normalized === 'cp1251' || normalized === 'win1251') {
-      return decodeWindows1251(bytes)
-    }
-
-    try {
-      return new TextDecoder(normalized).decode(bytes)
-    }
-    catch {
-      // Fallback к автодетекту
-    }
-  }
-
-  // 3. Проверка на UTF-16 без BOM (чередование нулевых байтов)
-  if (bytes.length >= 16) {
-    const sampleLen = Math.min(bytes.length, 512)
-    let evenZeros = 0
-    let oddZeros = 0
-    const pairs = Math.floor(sampleLen / 2)
-
-    for (let i = 0; i < pairs * 2; i += 2) {
-      if (bytes[i] === 0)
-        evenZeros++
-
-      if (bytes[i + 1] === 0)
-        oddZeros++
-    }
-
-    if (oddZeros / pairs > 0.4 && evenZeros / pairs < 0.05) {
-      return new TextDecoder('utf-16le').decode(bytes)
-    }
-
-    if (evenZeros / pairs > 0.4 && oddZeros / pairs < 0.05) {
-      return new TextDecoder('utf-16be').decode(bytes)
-    }
-  }
-
-  // 4. Строгая проверка UTF-8
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-  }
-  catch {
-    // Не валидный UTF-8 — переходим к эвристикам
-  }
-
-  // 5. Проверка на Windows-1251 (кириллица)
-  if (isLikelyWindows1251(bytes)) {
-    return decodeWindows1251(bytes)
-  }
-
+function decodeLegacy(bytes: Uint8Array) {
   // 6. Перебор популярных CJK кодировок и Windows-1251 по качеству символов
   const candidates: Array<{ text: string, score: number }> = []
 
@@ -321,12 +248,118 @@ export function decodeTextBuffer(bytes: Uint8Array, explicitCharset?: string): s
   return new TextDecoder('utf-8').decode(bytes)
 }
 
+function decodeUtf16(bytes: Uint8Array) {
+  if (bytes.length >= 16) {
+    const sampleLen = Math.min(bytes.length, 512)
+    let evenZeros = 0
+    let oddZeros = 0
+    const pairs = Math.floor(sampleLen / 2)
+
+    for (let i = 0; i < pairs * 2; i += 2) {
+      if (bytes[i] === 0)
+        evenZeros++
+
+      if (bytes[i + 1] === 0)
+        oddZeros++
+    }
+
+    if (oddZeros / pairs > 0.4 && evenZeros / pairs < 0.05) {
+      return new TextDecoder('utf-16le').decode(bytes)
+    }
+
+    if (evenZeros / pairs > 0.4 && oddZeros / pairs < 0.05) {
+      return new TextDecoder('utf-16be').decode(bytes)
+    }
+  }
+
+  return undefined
+}
+
+function decodeBom(bytes: Uint8Array) {
+  if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+    return new TextDecoder('utf-8').decode(bytes.subarray(3))
+  }
+
+  if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
+    return new TextDecoder('utf-16le').decode(bytes.subarray(2))
+  }
+
+  if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+    return new TextDecoder('utf-16be').decode(bytes.subarray(2))
+  }
+
+  return undefined
+}
+
+/**
+ * Автоматически определяет кодировку буфера (UTF-8, UTF-16LE/BE, GB18030/GBK, Big5, Shift_JIS, EUC-KR, Windows-1251)
+ * и возвращает декодированную строку без BOM.
+ */
+export function decodeTextBuffer(bytes: Uint8Array, explicitCharset?: string): string {
+  if (bytes.length === 0)
+    return ''
+
+  // 1. Проверка BOM
+  const bomText = decodeBom(bytes)
+
+  if (bomText !== undefined)
+    return bomText
+
+  // 2. Явно переданная кодировка (например, из <meta charset="...">)
+  if (explicitCharset) {
+    const normalized = explicitCharset.trim().toLowerCase()
+
+    if (normalized === 'windows-1251' || normalized === 'cp1251' || normalized === 'win1251') {
+      return decodeWindows1251(bytes)
+    }
+
+    try {
+      return new TextDecoder(normalized).decode(bytes)
+    }
+    catch {
+      // Fallback к автодетекту
+    }
+  }
+
+  // 3. Проверка на UTF-16 без BOM (чередование нулевых байтов)
+  const utf16Text = decodeUtf16(bytes)
+
+  if (utf16Text !== undefined)
+    return utf16Text
+
+  // 4. Строгая проверка UTF-8
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  }
+  catch {
+    // Не валидный UTF-8 — переходим к эвристикам
+  }
+
+  // 5. Проверка на Windows-1251 (кириллица)
+  if (isLikelyWindows1251(bytes)) {
+    return decodeWindows1251(bytes)
+  }
+
+  return decodeLegacy(bytes)
+}
+
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
+}
+
+function cyrillicLanguage(metaLang?: string) {
+  if (metaLang) {
+    const normalizedMeta = normalizeLanguageCode(metaLang)
+
+    if (['ru', 'uk', 'be', 'bg'].includes(normalizedMeta))
+      return normalizedMeta
+  }
+
+  return 'ru'
 }
 
 /**
@@ -343,27 +376,29 @@ export function detectLanguageFromText(textSample: string, metaLang?: string): s
 
   const totalLetters = cyrillicCount + hanCount + kanaCount + hangulCount + latinCount
 
-  if (totalLetters > 10) {
-    if (kanaCount > 3 && (kanaCount + hanCount) / totalLetters > 0.25)
-      return 'ja'
+  function detectScriptLanguage() {
+    if (totalLetters > 10) {
+      if (kanaCount > 3 && (kanaCount + hanCount) / totalLetters > 0.25)
+        return 'ja'
 
-    if (hanCount / totalLetters > 0.25)
-      return 'zh'
+      if (hanCount / totalLetters > 0.25)
+        return 'zh'
 
-    if (hangulCount / totalLetters > 0.25)
-      return 'ko'
+      if (hangulCount / totalLetters > 0.25)
+        return 'ko'
 
-    if (cyrillicCount / totalLetters > 0.3) {
-      if (metaLang) {
-        const normalizedMeta = normalizeLanguageCode(metaLang)
-
-        if (['ru', 'uk', 'be', 'bg'].includes(normalizedMeta))
-          return normalizedMeta
+      if (cyrillicCount / totalLetters > 0.3) {
+        return cyrillicLanguage(metaLang)
       }
-
-      return 'ru'
     }
+
+    return undefined
   }
+
+  const detected = detectScriptLanguage()
+
+  if (detected)
+    return detected
 
   if (metaLang) {
     const normalized = normalizeLanguageCode(metaLang)

@@ -304,8 +304,10 @@ export class BookRepository implements IBookRepository {
     })
   }
 
-  // Source EPUB pages are immutable. Replacements have new ids, while
-  // re-recognition of a manga page changes its OCR revision.
+  /**
+   * Source EPUB pages are immutable. Replacements have new ids, while
+   * re-recognition of a manga page changes its OCR revision.
+   */
   async getCoveragePages(bookId: number, manga: boolean) {
     if (!manga) {
       const pages = schema.bookPages

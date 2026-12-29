@@ -365,6 +365,69 @@ export function parseHtmlBuffer(bytes: Uint8Array, filename: string): ParsedHtml
       pageBuilder.pushBlock(`<p>${html}</p>\n`, text.length || 1)
     }
 
+    function appendBlock(node: Element, tag: string) {
+      if (HEADING_TAGS.has(tag)) {
+        appendHeading(node, tag)
+      }
+      else if (tag === 'p' || tag === 'blockquote') {
+        const { html, text } = renderInlineChildren($, node)
+
+        if (!text && !html.includes('<img '))
+          return
+
+        appendSample(text)
+        pageBuilder.pushBlock(`<${tag}>${html}</${tag}>\n`, text.length || 1)
+      }
+      else if (tag === 'pre') {
+        const rawCode = $(node).text().replace(/\r\n?/g, '\n').trim()
+
+        if (!rawCode)
+          return
+
+        appendSample(rawCode)
+        pageBuilder.pushBlock(`<pre>${escapeHtml(rawCode)}</pre>\n`, rawCode.length)
+      }
+      else if (tag === 'ul' || tag === 'ol' || tag === 'table') {
+        const { html, text } = tag === 'table' ? renderTable($, node) : renderList($, node, tag)
+
+        if (!html)
+          return
+
+        appendSample(text)
+        pageBuilder.pushBlock(html, text.length || 1)
+      }
+      else if (tag === 'hr') {
+        pageBuilder.pushBlock('<hr/>\n', 1)
+      }
+      else {
+        // Container tag (div, section, article, main, figure, etc.)
+        traverseNodes($(node).contents().toArray())
+      }
+    }
+
+    function appendHeading(node: Element, tag: string) {
+      const { html, text } = renderInlineChildren($, node)
+
+      if (!text)
+        return
+
+      appendSample(text)
+      const level = Number.parseInt(tag.slice(1), 10)
+      const pageNum = pageBuilder.getPageNumForNextBlock(text.length)
+      const order = tocOrder++
+
+      toc.push({
+        id: `sec-${order}`,
+        href: '',
+        title: text,
+        order,
+        level,
+        pageNum,
+      })
+
+      pageBuilder.pushBlock(`<${tag}>${html}</${tag}>\n`, text.length)
+    }
+
     for (const node of nodes) {
       if (node.type === 'text') {
         const rendered = renderInlineNode($, node)
@@ -387,80 +450,7 @@ export function parseHtmlBuffer(bytes: Uint8Array, filename: string): ParsedHtml
 
       flushInlineBuffer()
 
-      if (HEADING_TAGS.has(tag)) {
-        const { html, text } = renderInlineChildren($, node)
-
-        if (!text)
-          continue
-
-        appendSample(text)
-        const level = Number.parseInt(tag.slice(1), 10)
-        const pageNum = pageBuilder.getPageNumForNextBlock(text.length)
-        const order = tocOrder++
-
-        toc.push({
-          id: `sec-${order}`,
-          href: '',
-          title: text,
-          order,
-          level,
-          pageNum,
-        })
-
-        pageBuilder.pushBlock(`<${tag}>${html}</${tag}>\n`, text.length)
-      }
-      else if (tag === 'p') {
-        const { html, text } = renderInlineChildren($, node)
-
-        if (!text && !html.includes('<img '))
-          continue
-
-        appendSample(text)
-        pageBuilder.pushBlock(`<p>${html}</p>\n`, text.length || 1)
-      }
-      else if (tag === 'blockquote') {
-        const { html, text } = renderInlineChildren($, node)
-
-        if (!text && !html.includes('<img '))
-          continue
-
-        appendSample(text)
-        pageBuilder.pushBlock(`<blockquote>${html}</blockquote>\n`, text.length || 1)
-      }
-      else if (tag === 'pre') {
-        const rawCode = $(node).text().replace(/\r\n?/g, '\n').trim()
-
-        if (!rawCode)
-          continue
-
-        appendSample(rawCode)
-        pageBuilder.pushBlock(`<pre>${escapeHtml(rawCode)}</pre>\n`, rawCode.length)
-      }
-      else if (tag === 'ul' || tag === 'ol') {
-        const { html, text } = renderList($, node, tag)
-
-        if (!html)
-          continue
-
-        appendSample(text)
-        pageBuilder.pushBlock(html, text.length || 1)
-      }
-      else if (tag === 'table') {
-        const { html, text } = renderTable($, node)
-
-        if (!html)
-          continue
-
-        appendSample(text)
-        pageBuilder.pushBlock(html, text.length || 1)
-      }
-      else if (tag === 'hr') {
-        pageBuilder.pushBlock('<hr/>\n', 1)
-      }
-      else {
-        // Container tag (div, section, article, main, figure, etc.)
-        traverseNodes($(node).contents().toArray())
-      }
+      appendBlock(node, tag)
     }
 
     flushInlineBuffer()

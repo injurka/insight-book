@@ -106,7 +106,7 @@ export async function purgeBook(scope: string, bookId: number, removeFromShelf: 
   await clearMediaCacheForBook(bookId, scope)
 }
 
-// A confirmed deletion must survive an interrupted IndexedDB cleanup.
+/** A confirmed deletion must survive an interrupted IndexedDB cleanup. */
 export function pendingRemovals(scope: string): number[] {
   try {
     const ids: unknown = JSON.parse(localStorage.getItem(`shelf_cleanup:${scope}`) || '[]')

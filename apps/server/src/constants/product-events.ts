@@ -28,22 +28,14 @@ export function sanitizeEventMeta(raw: unknown): EventMetaRecord | null {
   const result: EventMetaRecord = {}
   let count = 0
 
-  for (const [rawKey, rawVal] of Object.entries(raw as Record<string, unknown>)) {
-    if (count >= MAX_META_KEYS)
-      break
-
-    const key = rawKey.trim().slice(0, 40)
-
-    if (!key || rawVal === undefined)
-      continue
-
+  function addField(key: string, rawVal: unknown) {
     if (REDACTED_TEXT_KEYS.has(key)) {
       if (typeof rawVal === 'string' && rawVal.trim().length > 0) {
         result[`${key}_len`] = rawVal.trim().length
         count++
       }
 
-      continue
+      return
     }
 
     if (rawVal === null || typeof rawVal === 'boolean') {
@@ -60,6 +52,18 @@ export function sanitizeEventMeta(raw: unknown): EventMetaRecord | null {
       result[key] = rawVal.slice(0, MAX_META_STRING_LENGTH)
       count++
     }
+  }
+
+  for (const [rawKey, rawVal] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= MAX_META_KEYS)
+      break
+
+    const key = rawKey.trim().slice(0, 40)
+
+    if (!key || rawVal === undefined)
+      continue
+
+    addField(key, rawVal)
   }
 
   return count > 0 ? result : null

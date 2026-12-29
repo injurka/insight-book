@@ -29,13 +29,7 @@ export function isTtsTextWithinLimit(text: string): boolean {
   return text.length <= getTtsTextMaxLength(text)
 }
 
-// Письменности, допустимые для «слова»:
-// - \p{Script=...} — буквы конкретной письменности
-// - \p{N} — цифры (ASCII и полной ширины)
-// - \p{M} — комбинируемые диакритические знаки (NFD: «e» + U+0301, Script=Inherited)
-// Якорные границы: слово должно начинаться и заканчиваться буквой/цифрой скрипта,
-// чтобы «-apple», «hello-» и «'world'» не проходили; апострофы/дефисы — только внутри.
-// Lookahead требует минимум одну букву — голые цифры («5») и пунктуация словом не считаются.
+// Require a letter from the target script. Allow digits at the edges and combining marks, apostrophes and hyphens inside.
 const WORD_SCRIPTS: Record<string, RegExp> = {
   latin: /^(?=.*\p{Script=Latin})[\p{Script=Latin}\p{N}](?:[\p{Script=Latin}\p{M}\p{N}'’-]*[\p{Script=Latin}\p{N}])?$/u,
   cyrillic: /^(?=.*\p{Script=Cyrillic})[\p{Script=Cyrillic}\p{N}](?:[\p{Script=Cyrillic}\p{M}\p{N}'’-]*[\p{Script=Cyrillic}\p{N}])?$/u,

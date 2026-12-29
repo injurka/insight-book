@@ -23,11 +23,11 @@ export async function extractBookDeckWords(bookId: number, language: string): Pr
       for (const sentence of splitIntoSentences(block.fullText, language)) {
         const tokens = language === 'en' ? tokenizeEnglishProfile(sentence, lemmaCache) : await tokenizeText(sentence, language)
 
-        for (const token of tokens) {
+        function recordToken(token: typeof tokens[number]) {
           const word = (token.lemma || token.word).normalize('NFKC').replace(/’/g, '\'').toLowerCase()
 
           if (!isBookDeckWord(word, language))
-            continue
+            return
 
           let entry = words.get(word)
 
@@ -62,6 +62,10 @@ export async function extractBookDeckWords(bookId: number, language: string): Pr
 
           if (entry.contexts.length < 3 && !entry.contexts.some(c => c.sentence === sentence))
             entry.contexts.push({ sentence: sentence.slice(0, 1500), page: page.pageNum })
+        }
+
+        for (const token of tokens) {
+          recordToken(token)
         }
       }
     }

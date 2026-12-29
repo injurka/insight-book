@@ -34,8 +34,8 @@ describe('useDialogueTts', () => {
     }
     const playedSentences: number[] = []
 
-    const originalAudio = (globalThis as unknown as { Audio?: unknown }).Audio
-    ;(globalThis as unknown as { Audio: unknown }).Audio = class {
+    const originalAudio = Object.getOwnPropertyDescriptor(globalThis, 'Audio')
+    class MockAudio {
       onplay: (() => void) | null = null
       onended: (() => void) | null = null
 
@@ -55,6 +55,7 @@ describe('useDialogueTts', () => {
 
       pause() {}
     }
+    Object.defineProperty(globalThis, 'Audio', { configurable: true, writable: true, value: MockAudio })
 
     try {
       await new Promise<void>((resolve) => {
@@ -73,7 +74,10 @@ describe('useDialogueTts', () => {
       expect(tts.currentPlayingMessageId.value).toBeNull()
     }
     finally {
-      ;(globalThis as unknown as { Audio: unknown }).Audio = originalAudio
+      if (originalAudio)
+        Object.defineProperty(globalThis, 'Audio', originalAudio)
+      else
+        Reflect.deleteProperty(globalThis, 'Audio')
     }
   })
 
@@ -100,8 +104,8 @@ describe('useDialogueTts', () => {
 
     let createdAudioVolume: number | null = null
     let createdAudioRate: number | null = null
-    const originalAudio = (globalThis as unknown as { Audio?: unknown }).Audio
-    ;(globalThis as unknown as { Audio: unknown }).Audio = class {
+    const originalAudio = Object.getOwnPropertyDescriptor(globalThis, 'Audio')
+    class MockAudio {
       volume = 1
       playbackRate = 1
       onplay: (() => void) | null = null
@@ -117,6 +121,7 @@ describe('useDialogueTts', () => {
 
       pause() {}
     }
+    Object.defineProperty(globalThis, 'Audio', { configurable: true, writable: true, value: MockAudio })
 
     try {
       await tts.playAudio(
@@ -130,7 +135,10 @@ describe('useDialogueTts', () => {
       tts.stopAudio()
     }
     finally {
-      ;(globalThis as unknown as { Audio: unknown }).Audio = originalAudio
+      if (originalAudio)
+        Object.defineProperty(globalThis, 'Audio', originalAudio)
+      else
+        Reflect.deleteProperty(globalThis, 'Audio')
     }
   })
 

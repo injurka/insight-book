@@ -233,44 +233,7 @@ function parseSrtOrVtt(content: string, isVtt: boolean): { title?: string, metaL
 
   const arrowRegex = /^((?:\d{1,3}:)?\d{1,2}:\d{2}[,.]\d{1,3})\s*-->\s*((?:\d{1,3}:)?\d{1,2}:\d{2}[,.]\d{1,3})(?:\s.*)?$/
 
-  for (let i = 0; i < blocks.length; i++) {
-    const block = blocks[i].trim()
-
-    if (!block)
-      continue
-
-    const lines = block.split('\n').map(l => l.trim())
-
-    if (isVtt && i === 0 && lines[0].startsWith('WEBVTT')) {
-      const headerInlineTitle = lines[0].replace(/^WEBVTT\s*(?:-\s*)?/, '').trim()
-
-      if (headerInlineTitle && !headerInlineTitle.includes(':')) {
-        title = headerInlineTitle
-      }
-
-      for (let h = 1; h < lines.length; h++) {
-        const colonIdx = lines[h].indexOf(':')
-
-        if (colonIdx > 0) {
-          const key = lines[h].slice(0, colonIdx).trim().toLowerCase()
-          const val = lines[h].slice(colonIdx + 1).trim()
-
-          if (key === 'title' && val && !IGNORED_TITLES.has(val.toLowerCase())) {
-            title = val
-          }
-          else if ((key === 'language' || key === 'lang') && val) {
-            metaLang = val
-          }
-        }
-      }
-
-      continue
-    }
-
-    if (isVtt && /^(?:NOTE|STYLE|REGION)(?:\s|$)/i.test(lines[0])) {
-      continue
-    }
-
+  function appendCue(lines: string[]) {
     // Find the line containing `-->`
     let arrowLineIdx = -1
     let startMs: number | null = null
@@ -288,18 +251,18 @@ function parseSrtOrVtt(content: string, isVtt: boolean): { title?: string, metaL
     }
 
     if (arrowLineIdx === -1 || startMs === null || endMs === null)
-      continue
+      return
 
     const payloadLines = lines.slice(arrowLineIdx + 1)
 
     if (payloadLines.length === 0)
-      continue
+      return
 
     const rawBody = payloadLines.join('\n')
     const { speaker, text } = extractSpeakerAndStripVttTags(rawBody)
 
     if (!text.trim())
-      continue
+      return
 
     cues.push({
       startMs,
@@ -307,6 +270,51 @@ function parseSrtOrVtt(content: string, isVtt: boolean): { title?: string, metaL
       speaker,
       text,
     })
+  }
+
+  function readVttHeader(lines: string[]) {
+    const headerInlineTitle = lines[0].replace(/^WEBVTT\s*(?:-\s*)?/, '').trim()
+
+    if (headerInlineTitle && !headerInlineTitle.includes(':')) {
+      title = headerInlineTitle
+    }
+
+    for (let h = 1; h < lines.length; h++) {
+      const colonIdx = lines[h].indexOf(':')
+
+      if (colonIdx > 0) {
+        const key = lines[h].slice(0, colonIdx).trim().toLowerCase()
+        const val = lines[h].slice(colonIdx + 1).trim()
+
+        if (key === 'title' && val && !IGNORED_TITLES.has(val.toLowerCase())) {
+          title = val
+        }
+        else if ((key === 'language' || key === 'lang') && val) {
+          metaLang = val
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i].trim()
+
+    if (!block)
+      continue
+
+    const lines = block.split('\n').map(l => l.trim())
+
+    if (isVtt && i === 0 && lines[0].startsWith('WEBVTT')) {
+      readVttHeader(lines)
+
+      continue
+    }
+
+    if (isVtt && /^(?:NOTE|STYLE|REGION)(?:\s|$)/i.test(lines[0])) {
+      continue
+    }
+
+    appendCue(lines)
   }
 
   return { title, metaLang, cues }
@@ -325,6 +333,96 @@ function parseAssOrSsa(content: string): { title?: string, cues: SubtitleCue[] }
 
   const cues: SubtitleCue[] = []
 
+  function appendDialogue(line: string) {
+    const dialogueBody = line.replace(/^Dialogue\s*:\s*/i, '')
+    const parts: string[] = []
+    let cursor = 0
+
+    for (let f = 0; f < totalFields - 1; f++) {
+      const commaPos = dialogueBody.indexOf(',', cursor)
+
+      if (commaPos === -1)
+        break
+
+      parts.push(dialogueBody.slice(cursor, commaPos).trim())
+      cursor = commaPos + 1
+    }
+
+    parts.push(dialogueBody.slice(cursor))
+
+    if (parts.length <= textIdx)
+      return
+
+    const startMs = parseTimestampToMs(parts[startIdx] || '')
+    const endMs = parseTimestampToMs(parts[endIdx] || '')
+
+    if (startMs === null || endMs === null)
+      return
+
+    const rawText = parts[textIdx] || ''
+
+    // Skip ASS vector drawing commands like {\p1}...
+    if (/\{[^}]*\\p[1-9]\b[^}]*\}/.test(rawText))
+      return
+
+    const strippedAss = rawText
+      .replace(/\{[^}]*\}/g, '')
+      .replace(/\\N/gi, '\n')
+      .replace(/\\h/g, ' ')
+
+    const cleaned = cleanCueText(strippedAss)
+
+    if (!cleaned)
+      return
+
+    const rawSpeaker = nameIdx >= 0 && nameIdx < parts.length ? parts[nameIdx].trim() : ''
+    const speaker = rawSpeaker && !IGNORED_SPEAKERS.has(rawSpeaker.toLowerCase())
+      ? rawSpeaker
+      : undefined
+
+    cues.push({
+      startMs,
+      endMs,
+      speaker,
+      text: cleaned,
+    })
+  }
+
+  function readFormat(line: string) {
+    const formatBody = line.replace(/^Format\s*:\s*/i, '')
+    const cols = formatBody.split(',').map(c => c.trim().toLowerCase())
+
+    if (cols.length >= 3) {
+      totalFields = cols.length
+      const sIdx = cols.indexOf('start')
+      const eIdx = cols.indexOf('end')
+      const nIdx = cols.includes('name') ? cols.indexOf('name') : cols.indexOf('actor')
+      const tIdx = cols.indexOf('text')
+
+      if (sIdx !== -1)
+        startIdx = sIdx
+
+      if (eIdx !== -1)
+        endIdx = eIdx
+
+      if (nIdx !== -1)
+        nameIdx = nIdx
+
+      if (tIdx !== -1)
+        textIdx = tIdx
+    }
+  }
+
+  function readTitle(line: string) {
+    if (/^Title\s*:/i.test(line)) {
+      const candidate = line.slice(line.indexOf(':') + 1).trim()
+
+      if (candidate && !IGNORED_TITLES.has(candidate.toLowerCase())) {
+        title = candidate
+      }
+    }
+  }
+
   for (const rawLine of lines) {
     const line = rawLine.trim()
 
@@ -339,92 +437,14 @@ function parseAssOrSsa(content: string): { title?: string, cues: SubtitleCue[] }
     }
 
     if (currentSection === 'script info') {
-      if (/^Title\s*:/i.test(line)) {
-        const candidate = line.slice(line.indexOf(':') + 1).trim()
-
-        if (candidate && !IGNORED_TITLES.has(candidate.toLowerCase())) {
-          title = candidate
-        }
-      }
+      readTitle(line)
     }
     else if (currentSection === 'events') {
       if (/^Format\s*:/i.test(line)) {
-        const formatBody = line.replace(/^Format\s*:\s*/i, '')
-        const cols = formatBody.split(',').map(c => c.trim().toLowerCase())
-
-        if (cols.length >= 3) {
-          totalFields = cols.length
-          const sIdx = cols.indexOf('start')
-          const eIdx = cols.indexOf('end')
-          const nIdx = cols.includes('name') ? cols.indexOf('name') : cols.indexOf('actor')
-          const tIdx = cols.indexOf('text')
-
-          if (sIdx !== -1)
-            startIdx = sIdx
-
-          if (eIdx !== -1)
-            endIdx = eIdx
-
-          if (nIdx !== -1)
-            nameIdx = nIdx
-
-          if (tIdx !== -1)
-            textIdx = tIdx
-        }
+        readFormat(line)
       }
       else if (/^Dialogue\s*:/i.test(line)) {
-        const dialogueBody = line.replace(/^Dialogue\s*:\s*/i, '')
-        const parts: string[] = []
-        let cursor = 0
-
-        for (let f = 0; f < totalFields - 1; f++) {
-          const commaPos = dialogueBody.indexOf(',', cursor)
-
-          if (commaPos === -1)
-            break
-
-          parts.push(dialogueBody.slice(cursor, commaPos).trim())
-          cursor = commaPos + 1
-        }
-
-        parts.push(dialogueBody.slice(cursor))
-
-        if (parts.length <= textIdx)
-          continue
-
-        const startMs = parseTimestampToMs(parts[startIdx] || '')
-        const endMs = parseTimestampToMs(parts[endIdx] || '')
-
-        if (startMs === null || endMs === null)
-          continue
-
-        const rawText = parts[textIdx] || ''
-
-        // Skip ASS vector drawing commands like {\p1}...
-        if (/\{[^}]*\\p[1-9]\b[^}]*\}/.test(rawText))
-          continue
-
-        const strippedAss = rawText
-          .replace(/\{[^}]*\}/g, '')
-          .replace(/\\N/gi, '\n')
-          .replace(/\\h/g, ' ')
-
-        const cleaned = cleanCueText(strippedAss)
-
-        if (!cleaned)
-          continue
-
-        const rawSpeaker = nameIdx >= 0 && nameIdx < parts.length ? parts[nameIdx].trim() : ''
-        const speaker = rawSpeaker && !IGNORED_SPEAKERS.has(rawSpeaker.toLowerCase())
-          ? rawSpeaker
-          : undefined
-
-        cues.push({
-          startMs,
-          endMs,
-          speaker,
-          text: cleaned,
-        })
+        appendDialogue(line)
       }
     }
   }

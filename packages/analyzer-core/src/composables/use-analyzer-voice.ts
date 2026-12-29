@@ -124,7 +124,7 @@ export function useAnalyzerVoice(transcribeAudio: (blob: Blob) => Promise<string
 
   function attachVadAnalyser(stream: MediaStream, onSilenceStop?: () => void): void {
     try {
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      const Ctx = window.AudioContext || (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
 
       if (!Ctx)
         return

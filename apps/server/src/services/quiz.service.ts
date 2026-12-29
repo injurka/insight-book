@@ -149,13 +149,17 @@ export const quizService = {
     let starsEarned = 0
     const isPassed = clampedScore >= 80
 
-    if (isPassed) {
-      if (clampedScore === 100)
-        starsEarned = 3
-      else if (clampedScore >= 90)
-        starsEarned = 2
-      else starsEarned = 1
+    function awardStars() {
+      if (isPassed) {
+        if (clampedScore === 100)
+          starsEarned = 3
+        else if (clampedScore >= 90)
+          starsEarned = 2
+        else starsEarned = 1
+      }
     }
+
+    awardStars()
 
     const currentProgress = await quizRepository.getProgressForLevel(userId, normalizedLang, levelValue)
 
@@ -188,26 +192,24 @@ export const quizService = {
     let nextLevelUnlocked = false
     let nextLevelValue: string | null = null
 
-    if (isPassed) {
-      if (currentIdx + 1 < levelsList.length) {
-        nextLevelValue = levelsList[currentIdx + 1]
-        const nextProgress = await quizRepository.getProgressForLevel(userId, normalizedLang, nextLevelValue)
+    if (isPassed && currentIdx + 1 < levelsList.length) {
+      nextLevelValue = levelsList[currentIdx + 1]
+      const nextProgress = await quizRepository.getProgressForLevel(userId, normalizedLang, nextLevelValue)
 
-        if (!nextProgress) {
-          await quizRepository.insertProgress({
-            userId,
-            language: normalizedLang,
-            levelValue: nextLevelValue,
-            bestScore: 0,
-            stars: 0,
-            unlocked: true,
-          })
-          nextLevelUnlocked = true
-        }
-        else if (!nextProgress.unlocked) {
-          await quizRepository.updateProgress(nextProgress.id, { unlocked: true })
-          nextLevelUnlocked = true
-        }
+      if (!nextProgress) {
+        await quizRepository.insertProgress({
+          userId,
+          language: normalizedLang,
+          levelValue: nextLevelValue,
+          bestScore: 0,
+          stars: 0,
+          unlocked: true,
+        })
+        nextLevelUnlocked = true
+      }
+      else if (!nextProgress.unlocked) {
+        await quizRepository.updateProgress(nextProgress.id, { unlocked: true })
+        nextLevelUnlocked = true
       }
     }
 

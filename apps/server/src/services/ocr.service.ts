@@ -228,28 +228,32 @@ async function refineOcrText(
 
     const padding = 15
 
-    for (const block of validBlocks) {
-      const left = Math.max(0, Math.floor(block.x) - padding)
-      const top = Math.max(0, Math.floor(block.y) - padding)
-      const right = Math.min(metadata.width, Math.ceil(block.x + block.w) + padding)
-      const bottom = Math.min(metadata.height, Math.ceil(block.y + block.h) + padding)
-      const width = right - left
-      const height = bottom - top
+    const appendCrops = async () => {
+      for (const block of validBlocks) {
+        const left = Math.max(0, Math.floor(block.x) - padding)
+        const top = Math.max(0, Math.floor(block.y) - padding)
+        const right = Math.min(metadata.width, Math.ceil(block.x + block.w) + padding)
+        const bottom = Math.min(metadata.height, Math.ceil(block.y + block.h) + padding)
+        const width = right - left
+        const height = bottom - top
 
-      if (width > 0 && height > 0) {
-        const cropBuffer = await sharp(imageBuffer)
-          .extract({ left, top, width, height })
-          .jpeg({ quality: 90 })
-          .toBuffer()
+        if (width > 0 && height > 0) {
+          const cropBuffer = await sharp(imageBuffer)
+            .extract({ left, top, width, height })
+            .jpeg({ quality: 90 })
+            .toBuffer()
 
-        contentArray.push({
-          type: 'image_url',
-          image_url: {
-            url: `data:image/jpeg;base64,${cropBuffer.toString('base64')}`,
-          },
-        })
+          contentArray.push({
+            type: 'image_url',
+            image_url: {
+              url: `data:image/jpeg;base64,${cropBuffer.toString('base64')}`,
+            },
+          })
+        }
       }
     }
+
+    await appendCrops()
 
     const apiUrl = config.ocrUrl || config.url
     const apiKey = config.ocrKey || config.key
@@ -343,75 +347,83 @@ async function refineOcrText(
         const err = parseError as Error
         logger.warn(`[OCR Refinement] First attempt failed to parse JSON. Error: ${err.message || err}. Retrying...`)
 
-        // Выполняем ровно 1 повторный запрос с инструкцией об ошибке
-        const retryMessages = [
-          ...messages,
-          { role: 'assistant', content },
-          { role: 'user', content: `Your previous response was not valid JSON or did not contain the correct number of items. Please fix it. Error details: ${err.message || err}. Make sure to output ONLY valid JSON.` },
-        ]
-
-        const retryBudget = refineBudget + Buffer.byteLength(content) + 512
-        await using retry = await reserveTokens(userId, retryBudget, 8192)
-        response = await measureProvider(
-          config,
-          'ocr',
-          model,
-          () => fetch(`${apiUrl}/chat/completions`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-              model,
-              max_tokens: retry.outputLimit,
-              messages: retryMessages,
-              temperature: 0.1,
-            }),
-            signal: refinementSignal,
-          }),
-        )
-
-        if (response.ok) {
-          data = await response.json() as OpenAiResponse
-          const retryContent = data.choices?.[0]?.message?.content || ''
-          const retryPromptTokens = data.usage?.prompt_tokens ?? retryBudget
-          const retryCompletionTokens = data.usage?.completion_tokens || 0
-
-          const retryInputTextForLog = JSON.stringify([
-            ...safeInput,
+        async function retryRefinement() {
+          // Выполняем ровно 1 повторный запрос с инструкцией об ошибке
+          const retryMessages = [
+            ...messages,
             { role: 'assistant', content },
-            { role: 'user', content: 'Your previous response was not valid JSON or did not contain the correct number of items...' },
-          ], null, 2)
+            { role: 'user', content: `Your previous response was not valid JSON or did not contain the correct number of items. Please fix it. Error details: ${err.message || err}. Make sure to output ONLY valid JSON.` },
+          ]
 
-          await trackConfiguredUsage(
+          const retryBudget = refineBudget + Buffer.byteLength(content) + 512
+          await using retry = await reserveTokens(userId, retryBudget, 8192)
+          response = await measureProvider(
             config,
-            userId,
-            'ocr_refine',
+            'ocr',
             model,
-            retryPromptTokens,
-            retryCompletionTokens,
-            retryInputTextForLog,
-            retryContent,
-            undefined,
-            retry,
+            () => fetch(`${apiUrl}/chat/completions`, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                model,
+                max_tokens: retry.outputLimit,
+                messages: retryMessages,
+                temperature: 0.1,
+              }),
+              signal: refinementSignal,
+            }),
           )
 
-          cleanJson = retryContent.replace(/^```json\n?/, '').replace(/\n?```$/, '').trim()
+          if (response.ok) {
+            data = await response.json() as OpenAiResponse
+            const retryContent = data.choices?.[0]?.message?.content || ''
+            const retryPromptTokens = data.usage?.prompt_tokens ?? retryBudget
+            const retryCompletionTokens = data.usage?.completion_tokens || 0
 
-          try {
-            const refinedTexts = JSON.parse(cleanJson)
+            const retryInputTextForLog = JSON.stringify([
+              ...safeInput,
+              { role: 'assistant', content },
+              { role: 'user', content: 'Your previous response was not valid JSON or did not contain the correct number of items...' },
+            ], null, 2)
 
-            if (Array.isArray(refinedTexts) && refinedTexts.length === validBlocks.length) {
-              for (let i = 0; i < validBlocks.length; i++) {
-                validBlocks[i].text = cleanOcrText(refinedTexts[i]) || validBlocks[i].text
+            await trackConfiguredUsage(
+              config,
+              userId,
+              'ocr_refine',
+              model,
+              retryPromptTokens,
+              retryCompletionTokens,
+              retryInputTextForLog,
+              retryContent,
+              undefined,
+              retry,
+            )
+
+            cleanJson = retryContent.replace(/^```json\n?/, '').replace(/\n?```$/, '').trim()
+
+            function applyRetryResponse() {
+              try {
+                const refinedTexts = JSON.parse(cleanJson)
+
+                if (Array.isArray(refinedTexts) && refinedTexts.length === validBlocks.length) {
+                  for (let i = 0; i < validBlocks.length; i++) {
+                    validBlocks[i].text = cleanOcrText(refinedTexts[i]) || validBlocks[i].text
+                  }
+                }
+                else {
+                  logger.error(refinedTexts?.length, '[OCR Refinement] Second attempt failed validation. Length:')
+                }
+              }
+              catch (retryParseError) {
+                logger.error({ cleanJson, err: retryParseError }, '[OCR Refinement] Second attempt failed to parse JSON response:')
               }
             }
-            else {
-              logger.error(refinedTexts?.length, '[OCR Refinement] Second attempt failed validation. Length:')
-            }
-          }
-          catch (retryParseError) {
-            logger.error({ cleanJson, err: retryParseError }, '[OCR Refinement] Second attempt failed to parse JSON response:')
+
+            applyRetryResponse()
           }
         }
+
+        await retryRefinement()
       }
     }
   }

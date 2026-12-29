@@ -87,6 +87,6 @@ export function createApiFacade(): InsightBookPluginApiFacade {
         }
       },
     },
-    client: api as unknown as Record<string, unknown>,
+    client: api,
   }
 }

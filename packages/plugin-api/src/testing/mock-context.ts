@@ -208,7 +208,7 @@ export function createMockPluginContext(options: MockContextOptions = {}): MockP
         return (await options.onRequest(endpoint, reqOptions)) as T
       }
 
-      return { success: true } as unknown as T
+      return { success: true } as T
     },
     llm: {
       generate: async <T = unknown>(payload: PluginLlmGeneratePayload): Promise<PluginLlmGenerateResult<T>> => {

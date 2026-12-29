@@ -24,7 +24,7 @@ export function importError(error: unknown) {
   return typeof code === 'string' && /^\w{1,48}$/.test(code) ? code : 'UNKNOWN'
 }
 
-// A diagnostics failure must not change the result of an import or trigger a retry.
+/** A diagnostics failure must not change the result of an import or trigger a retry. */
 export async function recordImport({ id, kind }: Identity, stage: ImportStage, metrics: Metrics = {}) {
   const fields = { stage, storage: UPLOAD_STORAGE, updated: Date.now(), ...metrics }
   const level = fields.error ? 'warn' : 'info'
@@ -61,7 +61,7 @@ export function queueImport(job: WorkerJob, fields: Metrics = {}) {
   })
 }
 
-// The worker may die before reporting its last stage to the parent process.
+/** The worker may die before reporting its last stage to the parent process. */
 export async function recordWorkerFailure(job: WorkerJob, error: unknown) {
   const last = await db.query.importDiagnostics.findFirst({ where: eq(importDiagnostics.id, job.id) }).catch(() => undefined)
 

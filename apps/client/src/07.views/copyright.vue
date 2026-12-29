@@ -65,8 +65,7 @@ const router = useRouter()
         </p>
         <ul>
           <li>
-            <strong>Vue.js, Vue Router, Pinia, VueUse</strong> —
-            распространяются под лицензией <a href="https://opensource.org/licenses/MIT" target="_blank" rel="noopener noreferrer">MIT License</a> (Copyright © Evan You и участники проекта).
+            <strong>Vue.js, Vue Router, Pinia, VueUse</strong> — распространяются под лицензией <a href="https://opensource.org/licenses/MIT" target="_blank" rel="noopener noreferrer">MIT License</a> (Copyright © Evan You и участники проекта).
           </li>
           <li>
             <strong>Material Design Icons (MDI)</strong> —

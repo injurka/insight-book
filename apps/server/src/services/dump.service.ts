@@ -213,22 +213,26 @@ async function runDump(logCallback: ((msg: string) => void) | undefined, options
     )
 
     // Book images extracted out of SQLite (uploads/books/*) are required to restore illustrated books intact.
-    const mediaPrefixes = ['books/', 'plugins/', ...(includeExtraMedia ? ['covers/', 'avatars/'] : [])]
-    log(`📂 Copying media to dump (${mediaPrefixes.join(', ')})...`)
+    async function copyMedia() {
+      const mediaPrefixes = ['books/', 'plugins/', ...(includeExtraMedia ? ['covers/', 'avatars/'] : [])]
+      log(`📂 Copying media to dump (${mediaPrefixes.join(', ')})...`)
 
-    for (const prefix of mediaPrefixes) {
-      const copiedFiles = await copyPrefixToDump(
-        prefix,
-        dumpPrefix,
-        sourceStorage,
-        targetDumpStorage,
-        log,
-        priority,
-      )
+      for (const prefix of mediaPrefixes) {
+        const copiedFiles = await copyPrefixToDump(
+          prefix,
+          dumpPrefix,
+          sourceStorage,
+          targetDumpStorage,
+          log,
+          priority,
+        )
 
-      for (const file of copiedFiles)
-        files.push(file)
+        for (const file of copiedFiles)
+          files.push(file)
+      }
     }
+
+    await copyMedia()
 
     if (files.length === 0)
       throw new Error('No local databases or media to back up')
@@ -241,11 +245,15 @@ async function runDump(logCallback: ((msg: string) => void) | undefined, options
     log(`🎉 Dump created successfully: ${dumpPrefix}`)
     await pruneOldDumps(targetDumpStorage, log).catch(err => log(`⚠️ Could not prune old dumps: ${err}`))
 
-    if (logEntry) {
-      await db.update(schema.dumpLogs)
-        .set({ status: 'success', completedAt: new Date().toISOString() })
-        .where(eq(schema.dumpLogs.id, logEntry.id))
+    async function recordDumpSuccess() {
+      if (logEntry) {
+        await db.update(schema.dumpLogs)
+          .set({ status: 'success', completedAt: new Date().toISOString() })
+          .where(eq(schema.dumpLogs.id, logEntry.id))
+      }
     }
+
+    await recordDumpSuccess()
 
     return dumpPrefix
   }
@@ -253,11 +261,15 @@ async function runDump(logCallback: ((msg: string) => void) | undefined, options
     const err = error as Error
     log(`❌ Dump failed: ${err.message}`)
 
-    if (logEntry) {
-      await db.update(schema.dumpLogs)
-        .set({ status: 'failed', error: err.message || 'Unknown error', completedAt: new Date().toISOString() })
-        .where(eq(schema.dumpLogs.id, logEntry.id))
+    async function recordDumpFailure() {
+      if (logEntry) {
+        await db.update(schema.dumpLogs)
+          .set({ status: 'failed', error: err.message || 'Unknown error', completedAt: new Date().toISOString() })
+          .where(eq(schema.dumpLogs.id, logEntry.id))
+      }
     }
+
+    await recordDumpFailure()
 
     throw error
   }

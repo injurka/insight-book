@@ -7,7 +7,7 @@ function positiveId(value: unknown): string | undefined {
   return typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? value : undefined
 }
 
-// Carry only validated book coordinates through authentication, never an arbitrary URL.
+/** Carry only validated book coordinates through authentication, never an arbitrary URL. */
 export function bookQuery(to: Pick<RouteLocationNormalized, 'name' | 'query' | 'params'>) {
   if (to.name === AppRouteNames.BookInfo) {
     const id = positiveId(to.params.id)

@@ -226,16 +226,17 @@ export function usePageAnalysisQueue(onResult: (task: AnalysisTask, analysis: Ll
 
           const task = batch.find(it => it.id === result.id)
 
-          if (task) {
-            await repos.analysis.saveLocalAnalysis(task.text, result.analysis, book.language)
+          if (!task)
+            continue
 
-            if (signal.aborted)
-              return
+          await repos.analysis.saveLocalAnalysis(task.text, result.analysis, book.language)
 
-            handleTaskSuccess(task, result.analysis)
-            queueDone.value++
-            taskQueue.value = taskQueue.value.filter(t => t.id !== task.id)
-          }
+          if (signal.aborted)
+            return
+
+          handleTaskSuccess(task, result.analysis)
+          queueDone.value++
+          taskQueue.value = taskQueue.value.filter(t => t.id !== task.id)
         }
 
         const unresolvedTasks = batch.filter(task => taskQueue.value.some(queuedTask => queuedTask.id === task.id))
@@ -255,8 +256,7 @@ export function usePageAnalysisQueue(onResult: (task: AnalysisTask, analysis: Ll
           console.error('Analyze batch error:', err)
           phaseFailed = true
 
-          for (const task of batch)
-            handleTaskFailure(task)
+          batch.forEach(task => handleTaskFailure(task))
         }
 
         taskQueue.value = taskQueue.value.filter(t => !batch.some(it => it.id === t.id))

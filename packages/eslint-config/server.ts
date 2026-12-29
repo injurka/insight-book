@@ -6,6 +6,7 @@ export interface InsightBookServerConfigOptions {
 
 export function insightBookServerConfig({ ignores = [] }: InsightBookServerConfigOptions = {}) {
   return antfu({
+    antislop: true,
     typescript: true,
     formatters: true,
     rules: {
@@ -37,5 +38,7 @@ export function insightBookServerConfig({ ignores = [] }: InsightBookServerConfi
       'antfu/if-newline': 'error',
     },
     ignores,
+  }).override('antfu/antislop/rules/universal', {
+    rules: { 'slop/no-em-dash': 'off' },
   })
 }

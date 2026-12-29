@@ -14,10 +14,8 @@ import { addPluginRoutes, removePluginRoutes } from './plugin-routes'
 import { createRemoteLoader } from './remote-plugins'
 import { textAnalysis } from './text-analysis'
 
-function logPluginInfo(message: string) {
-  // eslint-disable-next-line no-console -- lifecycle and success messages are informational, not warnings
-  console.info(message)
-}
+// eslint-disable-next-line no-console -- plugin lifecycle messages are informational
+const logPluginInfo = console.info.bind(console)
 
 function logPluginNotification(message: string, type: 'info' | 'success' | 'warning' | 'error' = 'info') {
   const logMessage = `[Plugin Notify] ${type}: ${message}`

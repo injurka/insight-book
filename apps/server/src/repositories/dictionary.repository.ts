@@ -190,7 +190,7 @@ export class DictionaryRepository implements IDictionaryRepository {
     return words.map(w => ({
       ...w,
       deckIds: w.wordToDecks.map(wd => wd.deckId),
-    })) as unknown as UserDictItem[]
+    })) as UserDictItem[]
   }
 
   async getWordFromUserDictionary(
@@ -227,7 +227,7 @@ export class DictionaryRepository implements IDictionaryRepository {
     return {
       ...item,
       deckIds: item.wordToDecks.map(wd => wd.deckId),
-    } as unknown as UserDictItem
+    } as UserDictItem
   }
 
   async getWordById(wordId: number, userId: number, database: DatabaseExecutor = db) {
@@ -545,6 +545,13 @@ export class DictionaryRepository implements IDictionaryRepository {
     const changed: ImportedWord[] = []
     const updatedAt = new Date().toISOString()
 
+    function fillMissingFields(merged: ImportedWord, row: ImportedWord) {
+      for (const field of importFields) {
+        if (!merged[field]?.trim() && row[field]?.trim())
+          merged[field] = row[field]!
+      }
+    }
+
     for (const row of rows) {
       const current = byWord.get(row.word)
 
@@ -555,10 +562,7 @@ export class DictionaryRepository implements IDictionaryRepository {
 
       const merged = { ...current }
 
-      for (const field of importFields) {
-        if (!merged[field]?.trim() && row[field]?.trim())
-          merged[field] = row[field]!
-      }
+      fillMissingFields(merged, row)
 
       if (importFields.some(field => merged[field] !== current[field]))
         changed.push({ ...merged, updatedAt })

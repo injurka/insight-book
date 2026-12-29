@@ -152,7 +152,6 @@ async function runLocalHeaderCheck() {
   }
 }
 
-// eslint-disable-next-line complexity
 async function runGlobalRegionCheck() {
   const targetUrl = 'https://insight-book.ru/configs/app-config.js'
 
@@ -191,58 +190,66 @@ async function runGlobalRegionCheck() {
       timeMs: number
     }>> = {}
 
-    for (const [nodeKey, nodeInfo] of Object.entries(initData.nodes)) {
-      const countryCode = nodeInfo[0]
-      const countryName = nodeInfo[1]
-      const cityName = nodeInfo[2]
-      const continent = getContinent(countryCode)
+    function groupNodeResults() {
+      for (const [nodeKey, nodeInfo] of Object.entries(initData.nodes)) {
+        const countryCode = nodeInfo[0]
+        const countryName = nodeInfo[1]
+        const cityName = nodeInfo[2]
+        const continent = getContinent(countryCode)
 
-      const nodeResults = resultData[nodeKey]
+        const nodeResults = resultData[nodeKey]
 
-      if (nodeResults && nodeResults[0]) {
-        const firstResult = nodeResults[0]
-        const isSuccess = firstResult[0] === 1
-        const timeSec = typeof firstResult[1] === 'number' ? firstResult[1] : 0
-        const statusStr = firstResult[3]
-        const cdnIp = String(firstResult[4] || 'N/A')
+        if (nodeResults && nodeResults[0]) {
+          const firstResult = nodeResults[0]
+          const isSuccess = firstResult[0] === 1
+          const timeSec = typeof firstResult[1] === 'number' ? firstResult[1] : 0
+          const statusStr = firstResult[3]
+          const cdnIp = String(firstResult[4] || 'N/A')
 
-        if (!grouped[continent]) {
-          grouped[continent] = []
+          if (!grouped[continent]) {
+            grouped[continent] = []
+          }
+
+          grouped[continent].push({
+            nodeKey,
+            country: countryName,
+            city: cityName,
+            cdnIp,
+            status: isSuccess ? statusStr : 'FAIL',
+            timeMs: Math.round(timeSec * 1000),
+          })
+        }
+      }
+    }
+
+    groupNodeResults()
+
+    function printRegions() {
+      const continentOrder = ['🌍 Europe', '🌎 North America', '🌏 Asia & Oceania', '🌐 Other']
+
+      for (const continent of continentOrder) {
+        const items = grouped[continent]
+
+        if (!items || items.length === 0)
+          continue
+
+        console.log(`📌 РЕГИОН: ${continent}`)
+        console.log('-------------------------------------------------------------------')
+
+        for (const item of items) {
+          const loc = `${item.city}, ${item.country}`.padEnd(28)
+          const ipStr = `Edge IP: ${item.cdnIp}`.padEnd(26)
+          const timeStr = `${item.timeMs}ms`.padStart(6)
+          const icon = item.status === 200 || item.status === '200' ? '✅' : '❌'
+
+          console.log(`  ${icon}  ${loc} | ${ipStr} | Status: ${item.status} | TTFB: ${timeStr}`)
         }
 
-        grouped[continent].push({
-          nodeKey,
-          country: countryName,
-          city: cityName,
-          cdnIp,
-          status: isSuccess ? statusStr : 'FAIL',
-          timeMs: Math.round(timeSec * 1000),
-        })
+        console.log('-------------------------------------------------------------------\n')
       }
     }
 
-    const continentOrder = ['🌍 Europe', '🌎 North America', '🌏 Asia & Oceania', '🌐 Other']
-
-    for (const continent of continentOrder) {
-      const items = grouped[continent]
-
-      if (!items || items.length === 0)
-        continue
-
-      console.log(`📌 РЕГИОН: ${continent}`)
-      console.log('-------------------------------------------------------------------')
-
-      for (const item of items) {
-        const loc = `${item.city}, ${item.country}`.padEnd(28)
-        const ipStr = `Edge IP: ${item.cdnIp}`.padEnd(26)
-        const timeStr = `${item.timeMs}ms`.padStart(6)
-        const icon = item.status === 200 || item.status === '200' ? '✅' : '❌'
-
-        console.log(`  ${icon}  ${loc} | ${ipStr} | Status: ${item.status} | TTFB: ${timeStr}`)
-      }
-
-      console.log('-------------------------------------------------------------------\n')
-    }
+    printRegions()
   }
   catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err)

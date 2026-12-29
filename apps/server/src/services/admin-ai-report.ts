@@ -69,25 +69,29 @@ export function computeAiReport(
   let monthCost = 0
   let activeUsers = 0
 
-  for (const daysActive of activity) {
-    let active = false
+  function countActiveUsers() {
+    for (const daysActive of activity) {
+      let active = false
 
-    for (const date of daysActive) {
-      const point = dates.get(date)
+      for (const date of daysActive) {
+        const point = dates.get(date)
 
-      if (point) {
-        point.active++
-        active = true
+        if (point) {
+          point.active++
+          active = true
+        }
       }
-    }
 
-    if (active)
-      activeUsers++
+      if (active)
+        activeUsers++
+    }
   }
 
-  for (const row of usage) {
+  countActiveUsers()
+
+  function recordUsage(row: Usage) {
     if (row.date > today)
-      continue
+      return
 
     const rate = Object.hasOwn(pricing, row.model) ? pricing[row.model] : undefined
     const priced = rate && Number.isFinite(rate.input) && Number.isFinite(rate.output)
@@ -103,7 +107,7 @@ export function computeAiReport(
     const point = dates.get(row.date)
 
     if (!point)
-      continue
+      return
 
     cost += amount
     point.cost += amount
@@ -126,30 +130,38 @@ export function computeAiReport(
     }
   }
 
+  for (const row of usage) {
+    recordUsage(row)
+  }
+
   const cache = new Map<string, AiReport['cache'][number]>()
 
-  for (const sample of samples) {
-    const point = dates.get(sample.date)
+  function estimateCacheSavings() {
+    for (const sample of samples) {
+      const point = dates.get(sample.date)
 
-    if (!point)
-      continue
+      if (!point)
+        continue
 
-    point.errors += sample.errors
+      point.errors += sample.errors
 
-    if (!sample.hits && !sample.misses)
-      continue
+      if (!sample.hits && !sample.misses)
+        continue
 
-    const action = sample.kind
-    const row = cache.get(action) ?? { action, hits: 0, misses: 0, saved: null }
-    row.hits += sample.hits
-    row.misses += sample.misses
-    const avg = estimates.get(action)
+      const action = sample.kind
+      const row = cache.get(action) ?? { action, hits: 0, misses: 0, saved: null }
+      row.hits += sample.hits
+      row.misses += sample.misses
+      const avg = estimates.get(action)
 
-    if (avg)
-      row.saved = row.hits * avg.sum / avg.count
+      if (avg)
+        row.saved = row.hits * avg.sum / avg.count
 
-    cache.set(action, row)
+      cache.set(action, row)
+    }
   }
+
+  estimateCacheSavings()
 
   const sorted = (map: Map<string, Cost>) => [...map.values()].sort((a, b) => b.cost - a.cost || b.tokens - a.tokens)
 

@@ -106,17 +106,12 @@ export function pickLatestTimestamp(candidates: Array<string | null | undefined>
       continue
     }
 
-    if (date > best.date) {
+    const sameDay = date === best.date
+    const morePrecise = best.isDateOnly && !parsed.isDateOnly
+    const later = best.isDateOnly === parsed.isDateOnly && parsed.ms > best.ms
+
+    if (date > best.date || (sameDay && (morePrecise || later)))
       best = { ...parsed, date }
-    }
-    else if (date === best.date) {
-      if (best.isDateOnly && !parsed.isDateOnly) {
-        best = { ...parsed, date }
-      }
-      else if (best.isDateOnly === parsed.isDateOnly && parsed.ms > best.ms) {
-        best = { ...parsed, date }
-      }
-    }
   }
 
   return best?.iso ?? null

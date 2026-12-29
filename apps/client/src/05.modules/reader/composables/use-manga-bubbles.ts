@@ -112,26 +112,27 @@ export function useMangaBubbles(onPointerDown: (e: MouseEvent | TouchEvent, t: s
     const page = readerStore.currentPage
     const quotes = new Map<string, Highlight[]>()
 
-    if (page) {
-      for (const quote of highlightsStore.highlights) {
-        if (quote.bookId !== page.bookId || quote.pageNum !== page.pageNum)
-          continue
+    if (!page)
+      return quotes
 
-        const text = normalizeString(quote.text)
+    for (const quote of highlightsStore.highlights) {
+      if (quote.bookId !== page.bookId || quote.pageNum !== page.pageNum)
+        continue
 
-        if (!quote.mangaAnchor && !text)
-          continue
+      const text = normalizeString(quote.text)
 
-        // Unplaced lines only have a transient OCR index. Match their full text instead.
-        const key = quote.mangaAnchor
-          ? quote.mangaAnchor.endsWith(':0:0:0:0')
-            ? `line:${quote.text.trim()}`
-            : `box:${quote.mangaAnchor}:${quote.text.trim()}`
-          : `text:${text}`
-        const list = quotes.get(key) ?? []
-        list.push(quote)
-        quotes.set(key, list)
-      }
+      if (!quote.mangaAnchor && !text)
+        continue
+
+      // Unplaced lines only have a transient OCR index. Match their full text instead.
+      const key = quote.mangaAnchor
+        ? quote.mangaAnchor.endsWith(':0:0:0:0')
+          ? `line:${quote.text.trim()}`
+          : `box:${quote.mangaAnchor}:${quote.text.trim()}`
+        : `text:${text}`
+      const list = quotes.get(key) ?? []
+      list.push(quote)
+      quotes.set(key, list)
     }
 
     return quotes

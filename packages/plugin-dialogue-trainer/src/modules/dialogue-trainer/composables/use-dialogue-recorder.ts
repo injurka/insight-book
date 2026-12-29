@@ -127,7 +127,7 @@ export function useDialogueRecorder() {
 
   function startVad(stream: MediaStream, onSilence?: () => void, silenceTimeoutMs = DEFAULT_SILENCE_TIMEOUT_MS) {
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      const AudioCtx = window.AudioContext || (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
 
       if (!AudioCtx) {
         return

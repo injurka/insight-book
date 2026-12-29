@@ -212,7 +212,7 @@ export interface UserDictItem {
   grammarNote: string | null
   vocabularyNote: string | null
 
-  // FSRS Fields
+  /** FSRS Fields */
   state: number
   due: string
   stability: number
@@ -364,8 +364,7 @@ export interface QuizQuestion {
 
 export type DeepDiveQuizResponse = Record<string, unknown>
 
-// --- Service-specific internal interfaces ---
-
+/** --- Service-specific internal interfaces --- */
 export interface OcrBlock {
   id: number
   text: string

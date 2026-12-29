@@ -75,7 +75,7 @@ export function createAnalyzerApi(options: AnalyzerApiOptions) {
       const res = await api.request<{ success: boolean, data?: T, text?: string }>('/api/llm/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: payload as unknown as Record<string, unknown>,
+        body: { ...payload },
         withLlm: true,
         signal,
       })
@@ -138,7 +138,7 @@ export function createAnalyzerApi(options: AnalyzerApiOptions) {
       const response = await api.request<{ audioBase64?: string | null }>('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: payload as unknown as Record<string, unknown>,
+        body: { ...payload },
         signal,
         silentErrors: true,
       })

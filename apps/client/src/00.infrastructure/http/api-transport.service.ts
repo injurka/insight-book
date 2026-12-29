@@ -212,7 +212,7 @@ function resolveBoundSignal(onUploadProgress: ((progress: UploadProgress) => voi
 
 export function createApiFetch(): typeof globalThis.fetch {
   const tauriTransport: FetchTransport | null = isTauri
-    ? (tauriFetch as unknown as FetchTransport)
+    ? (tauriFetch as FetchTransport)
     : null
 
   return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

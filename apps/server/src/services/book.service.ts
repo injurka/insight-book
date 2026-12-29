@@ -596,18 +596,7 @@ export class BookService {
     let uniqueWords: string[] = []
     const bookLang = normalizeLanguageCode(book.language)
 
-    if (book.type === 'manga') {
-      const pageRow = await this.bookRepo.getMangaPageInfo(bookId, pageNum)
-      const ocrBlocks = pageRow?.ocrData && pageRow.ocrVersion === mangaOcrVersion(book, getAiConfig().ocr)
-        ? JSON.parse(pageRow.ocrData)
-        : []
-
-      if (ocrBlocks && ocrBlocks.length > 0) {
-        const { uniqueWords: ocrWords } = await runWorkerTask<{ uniqueWords: string[] }>('tokenizeOcrBlocks', { blocks: ocrBlocks, language: bookLang })
-        uniqueWords = ocrWords
-      }
-    }
-    else {
+    const loadTextWords = async () => {
       const cached = await this.bookRepo.getNlpCache(bookId, pageNum)
 
       const parsed = readNlpPage(cached?.data, bookLang)
@@ -623,6 +612,21 @@ export class BookService {
           uniqueWords = epWords
         }
       }
+    }
+
+    if (book.type === 'manga') {
+      const pageRow = await this.bookRepo.getMangaPageInfo(bookId, pageNum)
+      const ocrBlocks = pageRow?.ocrData && pageRow.ocrVersion === mangaOcrVersion(book, getAiConfig().ocr)
+        ? JSON.parse(pageRow.ocrData)
+        : []
+
+      if (ocrBlocks && ocrBlocks.length > 0) {
+        const { uniqueWords: ocrWords } = await runWorkerTask<{ uniqueWords: string[] }>('tokenizeOcrBlocks', { blocks: ocrBlocks, language: bookLang })
+        uniqueWords = ocrWords
+      }
+    }
+    else {
+      await loadTextWords()
     }
 
     return dictionaryService.lookupWords(

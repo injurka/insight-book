@@ -284,21 +284,27 @@ async function callOpenAiCompatible(params: {
     headers.Authorization = `Bearer ${config.key}`
   }
 
-  const bodyVariants: Record<string, unknown>[] = [
-    baseBody,
-  ]
+  function buildRequestVariants() {
+    const bodyVariants: Record<string, unknown>[] = [
+      baseBody,
+    ]
 
-  if (forceJson) {
-    const withoutResponseFormat = { ...baseBody }
-    delete withoutResponseFormat.response_format
-    bodyVariants.push(withoutResponseFormat)
+    if (forceJson) {
+      const withoutResponseFormat = { ...baseBody }
+      delete withoutResponseFormat.response_format
+      bodyVariants.push(withoutResponseFormat)
+    }
+
+    // Some OpenAI-compatible servers only support max_completion_tokens.
+    for (const variant of [...bodyVariants]) {
+      const { max_tokens: limit, ...rest } = variant
+      bodyVariants.push({ ...rest, max_completion_tokens: limit })
+    }
+
+    return bodyVariants
   }
 
-  // Some OpenAI-compatible servers only support max_completion_tokens.
-  for (const variant of [...bodyVariants]) {
-    const { max_tokens: limit, ...rest } = variant
-    bodyVariants.push({ ...rest, max_completion_tokens: limit })
-  }
+  const bodyVariants = buildRequestVariants()
 
   let lastError: unknown
 
@@ -392,32 +398,38 @@ async function callGeminiNative(params: {
     }
   }
 
-  const bodyVariants: Record<string, unknown>[] = []
+  function buildRequestVariants() {
+    const bodyVariants: Record<string, unknown>[] = []
 
-  {
-    const body = structuredCloneJson(baseBody) as { generationConfig: Record<string, unknown>, systemInstruction?: unknown, contents: GeminiContent[] }
+    {
+      const body = structuredCloneJson(baseBody) as { generationConfig: Record<string, unknown>, systemInstruction?: unknown, contents: GeminiContent[] }
 
-    if (forceJson) {
-      body.generationConfig.responseMimeType = 'application/json'
-      body.generationConfig.response_mime_type = 'application/json'
+      if (forceJson) {
+        body.generationConfig.responseMimeType = 'application/json'
+        body.generationConfig.response_mime_type = 'application/json'
+      }
+
+      body.generationConfig.thinkingConfig = { thinkingBudget: 0 }
+      bodyVariants.push(body)
     }
 
-    body.generationConfig.thinkingConfig = { thinkingBudget: 0 }
-    bodyVariants.push(body)
-  }
+    {
+      const body = structuredCloneJson(baseBody) as { generationConfig: Record<string, unknown>, systemInstruction?: unknown, contents: GeminiContent[] }
 
-  {
-    const body = structuredCloneJson(baseBody) as { generationConfig: Record<string, unknown>, systemInstruction?: unknown, contents: GeminiContent[] }
+      if (forceJson) {
+        body.generationConfig.responseMimeType = 'application/json'
+        body.generationConfig.response_mime_type = 'application/json'
+      }
 
-    if (forceJson) {
-      body.generationConfig.responseMimeType = 'application/json'
-      body.generationConfig.response_mime_type = 'application/json'
+      bodyVariants.push(body)
     }
 
-    bodyVariants.push(body)
+    bodyVariants.push(structuredCloneJson(baseBody))
+
+    return bodyVariants
   }
 
-  bodyVariants.push(structuredCloneJson(baseBody))
+  const bodyVariants = buildRequestVariants()
 
   let lastError: unknown
 

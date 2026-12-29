@@ -167,7 +167,57 @@ async function main() {
 
   const filesToInject: string[] = []
 
-  if (mode === 'single') {
+  async function collectAllFiles() {
+    for (const langPair of pairs) {
+      const resultDir = path.resolve(decksDir, langPair, 'result')
+
+      if (await exists(resultDir)) {
+        const jsonFiles = await getJsonFiles(resultDir)
+
+        for (const f of jsonFiles) {
+          filesToInject.push(path.resolve(resultDir, f))
+        }
+      }
+    }
+
+    if (filesToInject.length === 0) {
+      logger.error(`❌ Ошибка: Не найдено ни одного JSON файла в папках result всех языковых пар.`)
+      process.exit(1)
+    }
+  }
+
+  async function selectLanguageFiles() {
+    const selectedPair = await select({
+      message: '📂 Выберите языковую пару:',
+      options: pairs.map(p => ({ value: p, label: p })),
+    })
+
+    if (isCancel(selectedPair)) {
+      cancel('Отменено')
+      process.exit(0)
+    }
+
+    const langPair = selectedPair as string
+    const resultDir = path.resolve(decksDir, langPair, 'result')
+
+    if (!(await exists(resultDir))) {
+      logger.error(`❌ Ошибка: Папка result не найдена по пути ${resultDir}. Сначала сгенерируйте колоду.`)
+      process.exit(1)
+    }
+
+    const jsonFiles = await getJsonFiles(resultDir)
+
+    if (jsonFiles.length === 0) {
+      logger.error(`❌ Ошибка: В папке ${resultDir} не найдено JSON файлов.`)
+      process.exit(1)
+    }
+
+    for (const f of jsonFiles) {
+      filesToInject.push(path.resolve(resultDir, f))
+    }
+  }
+
+  async function selectSingleFile() {
     const selectedPair = await select({
       message: '📂 Выберите языковую пару:',
       options: pairs.map(p => ({ value: p, label: p })),
@@ -206,53 +256,15 @@ async function main() {
     const relativePath = selectedFile as string
     filesToInject.push(path.resolve(resultDir, relativePath))
   }
+
+  if (mode === 'single') {
+    await selectSingleFile()
+  }
   else if (mode === 'all_in_pair') {
-    const selectedPair = await select({
-      message: '📂 Выберите языковую пару:',
-      options: pairs.map(p => ({ value: p, label: p })),
-    })
-
-    if (isCancel(selectedPair)) {
-      cancel('Отменено')
-      process.exit(0)
-    }
-
-    const langPair = selectedPair as string
-    const resultDir = path.resolve(decksDir, langPair, 'result')
-
-    if (!(await exists(resultDir))) {
-      logger.error(`❌ Ошибка: Папка result не найдена по пути ${resultDir}. Сначала сгенерируйте колоду.`)
-      process.exit(1)
-    }
-
-    const jsonFiles = await getJsonFiles(resultDir)
-
-    if (jsonFiles.length === 0) {
-      logger.error(`❌ Ошибка: В папке ${resultDir} не найдено JSON файлов.`)
-      process.exit(1)
-    }
-
-    for (const f of jsonFiles) {
-      filesToInject.push(path.resolve(resultDir, f))
-    }
+    await selectLanguageFiles()
   }
   else if (mode === 'all') {
-    for (const langPair of pairs) {
-      const resultDir = path.resolve(decksDir, langPair, 'result')
-
-      if (await exists(resultDir)) {
-        const jsonFiles = await getJsonFiles(resultDir)
-
-        for (const f of jsonFiles) {
-          filesToInject.push(path.resolve(resultDir, f))
-        }
-      }
-    }
-
-    if (filesToInject.length === 0) {
-      logger.error(`❌ Ошибка: Не найдено ни одного JSON файла в папках result всех языковых пар.`)
-      process.exit(1)
-    }
+    await collectAllFiles()
   }
 
   let totalInjected = 0

@@ -1,5 +1,7 @@
-// A successful HTTP response is not enough. Keep the URL alive until the
-// caller either commits the decoded page or discards the superseded request.
+/**
+ * A successful HTTP response is not enough. Keep the URL alive until the
+ * caller either commits the decoded page or discards the superseded request.
+ */
 export async function decodeMangaImage(blob: Blob, signal: AbortSignal): Promise<string> {
   signal.throwIfAborted()
   const url = URL.createObjectURL(blob)

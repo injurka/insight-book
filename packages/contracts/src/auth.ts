@@ -1,7 +1,6 @@
 import { z } from 'zod'
 
-// ── Shared User & Auth Entity Schemas ───────────────────────────────────────
-
+/** ── Shared User & Auth Entity Schemas ─────────────────────────────────────── */
 export const UserDataSchema = z.object({
   id: z.number(),
   username: z.string().default(''),
@@ -96,8 +95,7 @@ export const AuthUnlinkResponseSchema = z.object({
   user: UserDataSchema,
 })
 
-// ── Auth Request DTO Schemas (Standard Schema / Server + Client) ────────────
-
+/** ── Auth Request DTO Schemas (Standard Schema / Server + Client) ──────────── */
 export const AuthLoginRequestSchema = z.object({
   login: z.string().min(1, 'Логин или email обязателен'),
   password: z.string().min(1, 'Пароль обязателен'),
@@ -143,8 +141,7 @@ export const AuthYandexLinkRequestSchema = z.object({
   locale: z.string().max(32).optional(),
 })
 
-// ── Types ───────────────────────────────────────────────────────────────────
-
+/** ── Types ─────────────────────────────────────────────────────────────────── */
 export type UserDataDomain = z.infer<typeof UserDataSchema>
 export type AuthMeResponseDomain = z.infer<typeof AuthMeResponseSchema>
 export type AuthOAuthStatusDomain = z.infer<typeof AuthOAuthStatusSchema>

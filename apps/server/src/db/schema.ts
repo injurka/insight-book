@@ -101,7 +101,7 @@ export const subscriptionTiers = sqliteTable('subscription_tiers', {
   updatedAt: text('updatedAt').notNull().default(sql`(datetime('now'))`),
 })
 
-// Rotating opaque refresh tokens; only SHA-256 hashes are persisted.
+/** Rotating opaque refresh tokens; only SHA-256 hashes are persisted. */
 export const authSessions = sqliteTable('auth_sessions', {
   tokenHash: text('token_hash').primaryKey(),
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),

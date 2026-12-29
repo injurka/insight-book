@@ -18,7 +18,7 @@ interface BunWithMarkdown {
 }
 
 function renderMarkdownToHtml(markdown: string): string {
-  const bunWithMd = Bun as unknown as BunWithMarkdown
+  const bunWithMd = Bun as BunWithMarkdown
 
   return bunWithMd.markdown.html(markdown, {
     tables: true,

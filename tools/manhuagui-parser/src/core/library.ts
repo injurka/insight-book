@@ -37,7 +37,7 @@ export function scanLibrary(root: string, id: string, chapters: ChapterInfo[], w
     }
   }
 
-  for (const { file, ready } of sources) {
+  function scanSource(file: string, ready: boolean) {
     try {
       const zip = file.endsWith('.cbz') ? new AdmZip(file) : undefined
       const entries = zip?.getEntries()
@@ -60,6 +60,10 @@ export function scanLibrary(root: string, id: string, chapters: ChapterInfo[], w
     catch {
       warn(`Не удалось прочитать ${file}`)
     }
+  }
+
+  for (const { file, ready } of sources) {
+    scanSource(file, ready)
   }
   return found
 }

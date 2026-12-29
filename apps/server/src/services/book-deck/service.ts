@@ -59,7 +59,7 @@ async function resolveContents(
     ))
     const cache = await db.select().from(schema.llmCache).where(and(eq(schema.llmCache.language, language), eq(schema.llmCache.targetLanguage, targetLanguage), inArray(schema.llmCache.sentenceHash, batch.map(w => hashSentence(w.word, language, targetLanguage)))))
 
-    for (const word of batch) {
+    function resolveWord(word: BookDeckWord) {
       const entry = dictionary.find(d => d.word === word.word)
 
       if (entry) {
@@ -87,6 +87,10 @@ async function resolveContents(
             word.source = 'cache'
         }
       }
+    }
+
+    for (const word of batch) {
+      resolveWord(word)
     }
   }
 }
@@ -159,12 +163,16 @@ export const bookDeckService = {
       let source = original.source
       let sharedContent: WordAutoFillResponse | null = null
 
-      if (!regenerate && !isWordContentComplete(content)) {
+      const loadCachedContent = async () => {
         const [cached] = await db.select().from(schema.llmCache).where(and(eq(schema.llmCache.sentenceHash, hashSentence(word, draft.language, targetLanguage)), eq(schema.llmCache.language, draft.language), eq(schema.llmCache.targetLanguage, targetLanguage))).limit(1)
         content = completeContent(content, cached ? cachedContentOf(cached.analysis) : null)
 
         if (isWordContentComplete(content) && !original.dictionaryId)
           source = 'cache'
+      }
+
+      if (!regenerate && !isWordContentComplete(content)) {
+        await loadCachedContent()
       }
 
       if (regenerate || !isWordContentComplete(content)) {
@@ -249,7 +257,7 @@ export const bookDeckService = {
       const [deck] = await tx.insert(schema.dictDecks).values({ userId, name: name.trim(), language: row.language, targetLanguage }).returning()
       let addedWords = 0
 
-      for (let offset = 0; offset < words.length; offset += 50) {
+      const saveBatch = async (offset: number) => {
         const batch = words.slice(offset, offset + 50)
         const existing = await tx.select().from(schema.userDictionary).where(and(
           eq(schema.userDictionary.userId, userId),
@@ -273,7 +281,7 @@ export const bookDeckService = {
           for (const entry of added) byWord.set(entry.word, entry)
         }
 
-        for (const word of batch.filter(w => w.content && existing.some(e => e.word === w.word))) {
+        async function updateWord(word: BookDeckWord) {
           const old = byWord.get(word.word)!
           const content = word.content!
 
@@ -293,11 +301,19 @@ export const bookDeckService = {
           }
         }
 
+        for (const word of batch.filter(w => w.content && existing.some(e => e.word === w.word))) {
+          await updateWord(word)
+        }
+
         await tx.insert(schema.wordToDeck).values(batch.map(w => ({ wordId: byWord.get(w.word)!.id, deckId: deck.id }))).onConflictDoNothing()
         const contexts = batch.flatMap(w => w.contexts.map(c => ({ userId, wordId: byWord.get(w.word)!.id, bookId: row.bookId, sentence: c.sentence })))
 
         for (let index = 0; index < contexts.length; index += 50)
           await tx.insert(schema.wordEncounters).values(contexts.slice(index, index + 50)).onConflictDoNothing()
+      }
+
+      for (let offset = 0; offset < words.length; offset += 50) {
+        await saveBatch(offset)
       }
 
       if (addedWords) {

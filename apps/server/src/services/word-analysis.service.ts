@@ -47,16 +47,25 @@ async function fetchAndCacheSentenceAnalysis(
     ? undefined
     : await db.query.llmCache.findFirst({ where: eq(schema.llmCache.sentenceHash, hash) })
 
-  if (freshCached && !refresh) {
-    try {
-      const p = JSON.parse(decompressData(freshCached.analysis))
+  function readFreshAnalysis() {
+    if (freshCached && !refresh) {
+      try {
+        const p = JSON.parse(decompressData(freshCached.analysis))
 
-      if (!isOldFormatAnalysis(p)) {
-        return p as LlmAnalysis
+        if (!isOldFormatAnalysis(p)) {
+          return p as LlmAnalysis
+        }
       }
+      catch { }
     }
-    catch { }
+
+    return undefined
   }
+
+  const hit = readFreshAnalysis()
+
+  if (hit)
+    return hit
 
   await checkTokenLimit(userId)
 
@@ -70,6 +79,48 @@ async function fetchAndCacheSentenceAnalysis(
 
   const modelsToTry = [config.model, config.fallbackModel].filter(Boolean) as string[]
   let lastError: Error | null = null
+
+  async function saveAnalysis(parsed: LlmAnalysis) {
+    if (config.isCustom || localOnly)
+      return parsed
+
+    const compressedAnalysis = compressData(JSON.stringify(parsed))
+
+    if (expectedWordAnalysis) {
+      const [updated] = await db.update(schema.llmCache)
+        .set({ analysis: compressedAnalysis })
+        .where(and(eq(schema.llmCache.sentenceHash, hash), eq(schema.llmCache.analysis, expectedWordAnalysis)))
+        .returning({ sentenceHash: schema.llmCache.sentenceHash })
+
+      if (!updated)
+        throw wordAnalysisChanged()
+
+      return parsed
+    }
+
+    const [saved] = await db.insert(schema.llmCache).values({
+      sentenceHash: hash,
+      language,
+      targetLanguage: targetLang,
+      sentence,
+      analysis: compressedAnalysis,
+    }).onConflictDoUpdate({
+      target: schema.llmCache.sentenceHash,
+      set: {
+        analysis: compressedAnalysis,
+      },
+      setWhere: regenerateWord ? undefined : freshCached ? eq(schema.llmCache.analysis, freshCached.analysis) : sql`false`,
+    }).returning({ sentenceHash: schema.llmCache.sentenceHash })
+
+    if (!saved) {
+      const current = await db.query.llmCache.findFirst({ where: eq(schema.llmCache.sentenceHash, hash) })
+
+      if (current)
+        return LlmAnalysisSchema.parse(JSON.parse(decompressData(current.analysis)))
+    }
+
+    return parsed
+  }
 
   for (const model of modelsToTry) {
     try {
@@ -90,44 +141,7 @@ async function fetchAndCacheSentenceAnalysis(
 
       // Никогда не записываем ответы пользовательского BYOK LLM в глобальный общий кэш,
       // чтобы исключить отравление кэша (cache poisoning) и межпользовательский XSS.
-      if (!config.isCustom && !localOnly) {
-        const compressedAnalysis = compressData(JSON.stringify(parsed))
-
-        if (expectedWordAnalysis) {
-          const [updated] = await db.update(schema.llmCache)
-            .set({ analysis: compressedAnalysis })
-            .where(and(eq(schema.llmCache.sentenceHash, hash), eq(schema.llmCache.analysis, expectedWordAnalysis)))
-            .returning({ sentenceHash: schema.llmCache.sentenceHash })
-
-          if (!updated)
-            throw wordAnalysisChanged()
-
-          return parsed
-        }
-
-        const [saved] = await db.insert(schema.llmCache).values({
-          sentenceHash: hash,
-          language,
-          targetLanguage: targetLang,
-          sentence,
-          analysis: compressedAnalysis,
-        }).onConflictDoUpdate({
-          target: schema.llmCache.sentenceHash,
-          set: {
-            analysis: compressedAnalysis,
-          },
-          setWhere: regenerateWord ? undefined : freshCached ? eq(schema.llmCache.analysis, freshCached.analysis) : sql`false`,
-        }).returning({ sentenceHash: schema.llmCache.sentenceHash })
-
-        if (!saved) {
-          const current = await db.query.llmCache.findFirst({ where: eq(schema.llmCache.sentenceHash, hash) })
-
-          if (current)
-            return LlmAnalysisSchema.parse(JSON.parse(decompressData(current.analysis)))
-        }
-      }
-
-      return parsed
+      return await saveAnalysis(parsed)
     }
     catch (e) {
       if (e instanceof AppError)
@@ -249,18 +263,22 @@ export async function analyzeSentence(
         where: eq(schema.llmCache.sentenceHash, hash),
       })
 
+  async function linkBook() {
+    if (bookId) {
+      await db.insert(schema.bookLlmCache).values({
+        bookId,
+        sentenceHash: hash,
+        type,
+      }).onConflictDoNothing()
+    }
+  }
+
   if (cached) {
     try {
       const parsed = JSON.parse(decompressData(cached.analysis))
 
       if (!isOldFormatAnalysis(parsed)) {
-        if (bookId) {
-          await db.insert(schema.bookLlmCache).values({
-            bookId,
-            sentenceHash: hash,
-            type,
-          }).onConflictDoNothing()
-        }
+        await linkBook()
 
         void recordCache('analyze_sentence', 1, 0)
 
@@ -519,7 +537,7 @@ export async function analyzeBatch(
   const cacheMap = new Map(cachedDocs.map(d => [d.sentenceHash, decompressData(d.analysis)]))
   const bookCacheInserts: { bookId: number, sentenceHash: string, type: 'sentence' | 'word' }[] = []
 
-  for (const item of itemHashes) {
+  function readBatchCache(item: typeof itemHashes[number]) {
     const cachedAnalysisStr = cacheMap.get(item.hash)
 
     if (cachedAnalysisStr) {
@@ -529,13 +547,18 @@ export async function analyzeBatch(
         if (!isOldFormatAnalysis(parsed)) {
           bookCacheInserts.push({ bookId, sentenceHash: item.hash, type: item.type || 'sentence' })
           results.push({ id: item.id, analysis: parsed })
-          continue
+
+          return
         }
       }
       catch { }
     }
 
     missingItems.push(item)
+  }
+
+  for (const item of itemHashes) {
+    readBatchCache(item)
   }
 
   if (bookCacheInserts.length > 0) {
@@ -583,24 +606,28 @@ export async function analyzeBatch(
       const llmCacheInserts: { sentenceHash: string, language: string, targetLanguage: string, sentence: string, analysis: Buffer }[] = []
       const newBookCacheInserts: { bookId: number, sentenceHash: string, type: 'sentence' | 'word' }[] = []
 
-      for (const res of parsedArray) {
-        const originalItem = missingItems.find(m => m.id === res.id)
+      function collectResults() {
+        for (const res of parsedArray) {
+          const originalItem = missingItems.find(m => m.id === res.id)
 
-        if (originalItem) {
-          const hash = hashSentence(originalItem.sentence, language, targetLang)
+          if (originalItem) {
+            const hash = hashSentence(originalItem.sentence, language, targetLang)
 
-          llmCacheInserts.push({
-            sentenceHash: hash,
-            language,
-            targetLanguage: targetLang,
-            sentence: originalItem.sentence,
-            analysis: compressData(JSON.stringify(res.analysis)),
-          })
-          newBookCacheInserts.push({ bookId, sentenceHash: hash, type: originalItem.type || 'sentence' })
+            llmCacheInserts.push({
+              sentenceHash: hash,
+              language,
+              targetLanguage: targetLang,
+              sentence: originalItem.sentence,
+              analysis: compressData(JSON.stringify(res.analysis)),
+            })
+            newBookCacheInserts.push({ bookId, sentenceHash: hash, type: originalItem.type || 'sentence' })
+          }
+
+          results.push(res)
         }
-
-        results.push(res)
       }
+
+      collectResults()
 
       if (llmCacheInserts.length > 0 && !config.isCustom) {
         const previousRows = cachedDocs.filter(row => llmCacheInserts.some(item => item.sentenceHash === row.sentenceHash))

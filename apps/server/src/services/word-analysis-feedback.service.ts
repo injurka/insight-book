@@ -15,7 +15,9 @@ function voteState(vote: WordAnalysisVote | null, reason?: WordAnalysisFeedbackR
 }
 
 function countReason(reason: WordAnalysisFeedbackReason) {
-  return sql<number>`count(case when ${feedback.reason} = ${reason} then 1 end)`.as(reason)
+  const count = sql<number>`count(case when ${feedback.reason} = ${reason} then 1 end)`
+
+  return count.as(reason)
 }
 
 export class WordAnalysisFeedbackService {

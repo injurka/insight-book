@@ -99,12 +99,10 @@ export function initCjkFontsLoader(doc: Document = document): CjkFontsController
   }
 
   function checkNode(node: Node): boolean {
-    if (node.nodeType === Node.TEXT_NODE || node.nodeType === Node.ELEMENT_NODE) {
-      if (hasCjkCharacters(node.textContent)) {
-        loadCjkCss()
+    if ((node.nodeType === Node.TEXT_NODE || node.nodeType === Node.ELEMENT_NODE) && hasCjkCharacters(node.textContent)) {
+      loadCjkCss()
 
-        return true
-      }
+      return true
     }
 
     return false

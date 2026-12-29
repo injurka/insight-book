@@ -51,15 +51,13 @@ export function isOldFormatAnalysis(parsed: unknown): boolean {
 
   const p = parsed as Record<string, unknown>
 
-  if (Array.isArray(p.grammarRules)) {
-    if (p.grammarRules.some((r: unknown) => typeof r !== 'object' || r === null))
-      return true
-  }
+  if (Array.isArray(p.grammarRules) && (p.grammarRules.some((r: unknown) => typeof r !== 'object' || r === null)))
 
-  if (Array.isArray(p.vocabulary)) {
-    if (p.vocabulary.some((v: unknown) => typeof v !== 'object' || v === null))
-      return true
-  }
+    return true
+
+  if (Array.isArray(p.vocabulary) && (p.vocabulary.some((v: unknown) => typeof v !== 'object' || v === null)))
+
+    return true
 
   return false
 }

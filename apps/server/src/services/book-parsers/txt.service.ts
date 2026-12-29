@@ -43,10 +43,8 @@ function detectTxtChapterHeading(trimmed: string): string | null {
 
   const endsWithSentencePeriod = trimmed.endsWith('.') && !/\d\.$/.test(trimmed)
 
-  if (trimmed.length <= 100 && !endsWithSentencePeriod) {
-    if (RU_HEADING_RE.test(trimmed) || EN_HEADING_RE.test(trimmed)) {
-      return trimmed
-    }
+  if (trimmed.length <= 100 && !endsWithSentencePeriod && (RU_HEADING_RE.test(trimmed) || EN_HEADING_RE.test(trimmed))) {
+    return trimmed
   }
 
   return null
@@ -65,6 +63,34 @@ export function parseTxtBuffer(bytes: Uint8Array, filename: string): ParsedTextB
   const toc: TocItem[] = []
   let textSample = ''
 
+  function readMetadata(trimmed: string) {
+    if (!extractedTitle) {
+      if (nonEmptyCount === 0) {
+        const bracketMatch = trimmed.match(BOOK_BRACKET_TITLE_RE)
+
+        if (bracketMatch) {
+          extractedTitle = bracketMatch[1].trim()
+        }
+      }
+
+      if (!extractedTitle) {
+        const titleMatch = trimmed.match(TITLE_META_RE)
+
+        if (titleMatch) {
+          extractedTitle = titleMatch[1].trim().replace(BOOK_BRACKET_TITLE_RE, '$1').trim()
+        }
+      }
+    }
+
+    if (!extractedAuthor) {
+      const authorMatch = trimmed.match(AUTHOR_META_RE)
+
+      if (authorMatch) {
+        extractedAuthor = authorMatch[1].trim() || null
+      }
+    }
+  }
+
   for (const rawLine of lines) {
     const trimmed = rawLine.replace(/^\s+|\s+$/g, '')
 
@@ -72,31 +98,7 @@ export function parseTxtBuffer(bytes: Uint8Array, filename: string): ParsedTextB
       continue
 
     if (nonEmptyCount < 15) {
-      if (!extractedTitle) {
-        if (nonEmptyCount === 0) {
-          const bracketMatch = trimmed.match(BOOK_BRACKET_TITLE_RE)
-
-          if (bracketMatch) {
-            extractedTitle = bracketMatch[1].trim()
-          }
-        }
-
-        if (!extractedTitle) {
-          const titleMatch = trimmed.match(TITLE_META_RE)
-
-          if (titleMatch) {
-            extractedTitle = titleMatch[1].trim().replace(BOOK_BRACKET_TITLE_RE, '$1').trim()
-          }
-        }
-      }
-
-      if (!extractedAuthor) {
-        const authorMatch = trimmed.match(AUTHOR_META_RE)
-
-        if (authorMatch) {
-          extractedAuthor = authorMatch[1].trim() || null
-        }
-      }
+      readMetadata(trimmed)
     }
 
     nonEmptyCount++

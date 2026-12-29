@@ -10,7 +10,7 @@ export function bookSearchFields(data: { title?: string, author?: string | null 
   }
 }
 
-// SQLite lower() is ASCII-only. Reuse the JS normalizer in resumable batches.
+/** SQLite lower() is ASCII-only. Reuse the JS normalizer in resumable batches. */
 export async function backfillBookSearch(db: DatabaseExecutor) {
   let after = 0
 

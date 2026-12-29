@@ -216,53 +216,57 @@ export class CatalogPluginService {
       throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `Plugin archive exceeds maximum entry count (${MAX_PLUGIN_ENTRIES})`)
     }
 
-    // Ищем manifest.json (может лежать в корне архива или во вложенной папке dist/)
-    const manifestEntry = entries
-      .filter(e => path.posix.basename(e.entryName) === 'manifest.json')
-      .sort((a, b) => a.entryName.length - b.entryName.length)[0]
+    function readManifest() {
+      // Ищем manifest.json (может лежать в корне архива или во вложенной папке dist/)
+      const manifestEntry = entries
+        .filter(e => path.posix.basename(e.entryName) === 'manifest.json')
+        .sort((a, b) => a.entryName.length - b.entryName.length)[0]
 
-    if (!manifestEntry) {
-      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json not found in archive')
-    }
+      if (!manifestEntry) {
+        throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json not found in archive')
+      }
 
-    if (manifestEntry.header.size > 256 * 1024) {
-      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json is too large')
-    }
+      if (manifestEntry.header.size > 256 * 1024) {
+        throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json is too large')
+      }
 
-    let manifest: PluginManifest
+      let manifest: PluginManifest
 
-    try {
-      manifest = JSON.parse(manifestEntry.getData().toString('utf-8'))
-    }
-    catch {
-      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json contains invalid JSON')
-    }
+      try {
+        manifest = JSON.parse(manifestEntry.getData().toString('utf-8'))
+      }
+      catch {
+        throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json contains invalid JSON')
+      }
 
-    if (!manifest.id || !manifest.name || !manifest.version || !manifest.entryUrl) {
-      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: fields id, name, version, entryUrl are required')
-    }
+      if (!manifest.id || !manifest.name || !manifest.version || !manifest.entryUrl) {
+        throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: fields id, name, version, entryUrl are required')
+      }
 
-    if (typeof manifest.id !== 'string' || !PLUGIN_ID_RE.test(manifest.id)) {
-      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: invalid plugin id')
-    }
+      if (typeof manifest.id !== 'string' || !PLUGIN_ID_RE.test(manifest.id)) {
+        throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: invalid plugin id')
+      }
 
-    if (typeof manifest.version !== 'string' || !PLUGIN_VERSION_RE.test(manifest.version)) {
-      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: version must be a valid semver string (e.g. 1.0.0)')
-    }
+      if (typeof manifest.version !== 'string' || !PLUGIN_VERSION_RE.test(manifest.version)) {
+        throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: version must be a valid semver string (e.g. 1.0.0)')
+      }
 
-    if (pluginId !== undefined && manifest.id !== pluginId) {
-      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'Archive plugin ID does not match the plugin being updated')
-    }
+      if (pluginId !== undefined && manifest.id !== pluginId) {
+        throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'Archive plugin ID does not match the plugin being updated')
+      }
 
-    if (manifest.source !== undefined) {
-      if (typeof manifest.source !== 'string' || !/^https?:\/\//i.test(manifest.source)) {
+      if (manifest.source !== undefined && (typeof manifest.source !== 'string' || !/^https?:\/\//i.test(manifest.source))) {
         throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: field source must be an http(s) URL')
       }
+
+      if (typeof manifest.entryUrl !== 'string') {
+        throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: entryUrl must be a string')
+      }
+
+      return { manifest, manifestEntry }
     }
 
-    if (typeof manifest.entryUrl !== 'string') {
-      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, 'manifest.json: entryUrl must be a string')
-    }
+    const { manifest, manifestEntry } = readManifest()
 
     const normalizedEntryPath = validateRelativePluginAssetPath(manifest.entryUrl, 'entryUrl')
     const normalizedStylePath = manifest.styleUrl !== undefined
@@ -348,13 +352,17 @@ export class CatalogPluginService {
       return [{ data, key, contentType: getPluginContentType(rawRelativePath) }]
     })
 
-    if (!relativePathSet.has(normalizedEntryPath)) {
-      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `manifest.json: entryUrl "${manifest.entryUrl}" was not found in the archive`)
+    function validateAssets() {
+      if (!relativePathSet.has(normalizedEntryPath)) {
+        throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `manifest.json: entryUrl "${manifest.entryUrl}" was not found in the archive`)
+      }
+
+      if (normalizedStylePath && !relativePathSet.has(normalizedStylePath)) {
+        throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `manifest.json: styleUrl "${manifest.styleUrl}" was not found in the archive`)
+      }
     }
 
-    if (normalizedStylePath && !relativePathSet.has(normalizedStylePath)) {
-      throw new AppError(400, ERROR_CODES.PLUGIN.INVALID_MANIFEST, `manifest.json: styleUrl "${manifest.styleUrl}" was not found in the archive`)
-    }
+    validateAssets()
 
     // Удаляем старую версию этой же версии (перезапись), остальные версии сохраняем
     await storageService.deleteFolder(storagePrefix)

@@ -37,9 +37,11 @@ if (UPLOAD_STORAGE === 'local') {
   await fs.mkdir(path.join(UPLOADS_PATH, 'avatars'), { recursive: true })
 }
 
-// ============================================================================
-// 1. ИНИЦИАЛИЗАЦИЯ ПОДКЛЮЧЕНИЯ
-// ============================================================================
+/**
+ * ============================================================================
+ * 1. ИНИЦИАЛИЗАЦИЯ ПОДКЛЮЧЕНИЯ
+ * ============================================================================
+ */
 export const client = createClient({ url: DATABASE_URL, authToken: DATABASE_AUTH_TOKEN })
 
 if (DATABASE_URL.startsWith('file:')) {
@@ -55,9 +57,59 @@ await client.execute('PRAGMA foreign_keys = ON')
 export const db = drizzle(client, { schema, logger: false })
 export type DatabaseExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]
 
-// ============================================================================
-// 2. АВТОМАТИЧЕСКАЯ СИНХРОНИЗАЦИЯ БАЗЫ ДАННЫХ И ДЕФОЛТНЫЙ ЮЗЕР
-// ============================================================================
+/**
+ * ============================================================================
+ * 2. АВТОМАТИЧЕСКАЯ СИНХРОНИЗАЦИЯ БАЗЫ ДАННЫХ И ДЕФОЛТНЫЙ ЮЗЕР
+ * ============================================================================
+ */
+async function ensureAdmin() {
+  try {
+    const adminExists = await db.query.users.findFirst({ where: eq(schema.users.id, 1) })
+
+    if (!adminExists) {
+      logger.info('👤 Default admin user not found. Creating one...')
+      const passwordHash = await Bun.password.hash(ADMIN_PASSWORD)
+
+      await db.insert(schema.users).values({
+        id: 1,
+        username: ADMIN_USERNAME,
+        passwordHash,
+        role: ROLES.ADMIN,
+        tokenLimit: null,
+        bookLimit: null,
+      })
+      logger.info(`👤 Default Admin user created (Username: ${ADMIN_USERNAME}).`)
+    }
+  }
+  catch (e) {
+    logger.error(e, '⚠️ Could not check/create admin user:')
+  }
+}
+
+async function initializeCatalog() {
+  try {
+    logger.info(`🗄️  Catalog Database initialized at ${CATALOG_DATABASE_URL}`)
+    await initCatalogDb()
+
+    const deckRes = await catalogClient.execute('SELECT count(*) as count FROM official_decks')
+    const wordRes = await catalogClient.execute('SELECT count(*) as count FROM official_deck_words')
+
+    const decksCount = Number(deckRes.rows[0]?.count || 0)
+    const wordsCount = Number(wordRes.rows[0]?.count || 0)
+
+    if (decksCount > 0) {
+      logger.info(`✅ Catalog database verified: found ${decksCount} decks and ${wordsCount} words.`)
+    }
+    else {
+      logger.info(`✅ Catalog database verified (Empty).`)
+      logger.info(`💡 Tip: Run 'bun run deck:seed' to populate the catalog with standard decks.`)
+    }
+  }
+  catch (e) {
+    logger.error(e, '❌ Failed to setup catalog database tables:')
+  }
+}
+
 export const databaseReady = (async () => {
   // Запускаем миграции только если скрипт запущен напрямую как API сервер (через index.ts)
   const isMainServer = Bun.main && path.basename(Bun.main) === 'index.ts'
@@ -75,49 +127,9 @@ export const databaseReady = (async () => {
       process.exit(1)
     }
 
-    try {
-      logger.info(`🗄️  Catalog Database initialized at ${CATALOG_DATABASE_URL}`)
-      await initCatalogDb()
+    await initializeCatalog()
 
-      const deckRes = await catalogClient.execute('SELECT count(*) as count FROM official_decks')
-      const wordRes = await catalogClient.execute('SELECT count(*) as count FROM official_deck_words')
-
-      const decksCount = Number(deckRes.rows[0]?.count || 0)
-      const wordsCount = Number(wordRes.rows[0]?.count || 0)
-
-      if (decksCount > 0) {
-        logger.info(`✅ Catalog database verified: found ${decksCount} decks and ${wordsCount} words.`)
-      }
-      else {
-        logger.info(`✅ Catalog database verified (Empty).`)
-        logger.info(`💡 Tip: Run 'bun run deck:seed' to populate the catalog with standard decks.`)
-      }
-    }
-    catch (e) {
-      logger.error(e, '❌ Failed to setup catalog database tables:')
-    }
-
-    try {
-      const adminExists = await db.query.users.findFirst({ where: eq(schema.users.id, 1) })
-
-      if (!adminExists) {
-        logger.info('👤 Default admin user not found. Creating one...')
-        const passwordHash = await Bun.password.hash(ADMIN_PASSWORD)
-
-        await db.insert(schema.users).values({
-          id: 1,
-          username: ADMIN_USERNAME,
-          passwordHash,
-          role: ROLES.ADMIN,
-          tokenLimit: null,
-          bookLimit: null,
-        })
-        logger.info(`👤 Default Admin user created (Username: ${ADMIN_USERNAME}).`)
-      }
-    }
-    catch (e) {
-      logger.error(e, '⚠️ Could not check/create admin user:')
-    }
+    await ensureAdmin()
 
     try {
       const { subscriptionTierService } = await import('../services/subscription-tier.service')

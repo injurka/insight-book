@@ -41,10 +41,9 @@ export function useDialogHistory(dialogId: string, visible: Ref<boolean>) {
       return
 
     // Закрываем только ту модалку, которая находится на самом верху стека
-    if (isTopDialog()) {
-      if (visible.value)
-        visible.value = false
-    }
+    if (isTopDialog() && visible.value)
+
+      visible.value = false
   }
 
   function cleanupHistory() {

@@ -460,7 +460,7 @@ export class AdminAnalyticsService {
     const activeDates = new Set<string>()
     const heatmap: UserHeatmapDay[] = []
 
-    for (const row of allDaily) {
+    function recordDay(row: typeof allDaily[number]) {
       pagesRead += row.pagesRead
       wordsAdded += row.wordsAdded
       wordsReviewed += row.wordsReviewed
@@ -498,12 +498,16 @@ export class AdminAnalyticsService {
       }
     }
 
+    for (const row of allDaily) {
+      recordDay(row)
+    }
+
     const pricing = getAiConfig().pricing
     let latestTokenDate: string | null = null
     const tokenRows7d: RawTokenUsageRow[] = []
     const tokenRows30d: RawTokenUsageRow[] = []
 
-    for (const row of tokenRows) {
+    function recordTokenUsage(row: typeof tokenRows[number]) {
       if (row.inputTokens > 0 || row.outputTokens > 0) {
         activeDates.add(row.date)
 
@@ -518,24 +522,32 @@ export class AdminAnalyticsService {
         tokenRows7d.push(row)
     }
 
+    for (const row of tokenRows) {
+      recordTokenUsage(row)
+    }
+
     const llmAll = buildLlmPeriodBreakdown(tokenRows, pricing)
     const llm30d = buildLlmPeriodBreakdown(tokenRows30d, pricing)
     const llm7d = buildLlmPeriodBreakdown(tokenRows7d, pricing)
 
-    const userLastActiveDate = toUtcDateStr(user.lastActiveAt)
+    const addActivityDates = () => {
+      const userLastActiveDate = toUtcDateStr(user.lastActiveAt)
 
-    if (userLastActiveDate)
-      activeDates.add(userLastActiveDate)
+      if (userLastActiveDate)
+        activeDates.add(userLastActiveDate)
 
-    const progDate = toUtcDateStr(progAgg?.lastUpdatedAt)
+      const progDate = toUtcDateStr(progAgg?.lastUpdatedAt)
 
-    if (progDate)
-      activeDates.add(progDate)
+      if (progDate)
+        activeDates.add(progDate)
 
-    const dictDate = toUtcDateStr(dictAgg?.lastUpdatedAt)
+      const dictDate = toUtcDateStr(dictAgg?.lastUpdatedAt)
 
-    if (dictDate)
-      activeDates.add(dictDate)
+      if (dictDate)
+        activeDates.add(dictDate)
+    }
+
+    addActivityDates()
 
     const lastActiveAt = pickLatestTimestamp([
       user.lastActiveAt,

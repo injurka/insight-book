@@ -122,8 +122,10 @@ export async function withIdempotency<T>(ctx: IdempotencyContext, execute: (data
   }
 }
 
-// Keep storage I/O outside the write transaction. Only the metadata commit
-// and its replay marker need to be atomic, including for older clients.
+/**
+ * Keep storage I/O outside the write transaction. Only the metadata commit
+ * and its replay marker need to be atomic, including for older clients.
+ */
 export function commitOnce<T>(ctx: IdempotencyContext, execute: (database: DatabaseExecutor) => Promise<T>) {
   return extractIdempotencyKey(ctx.request) ? withIdempotency(ctx, execute) : db.transaction(execute)
 }

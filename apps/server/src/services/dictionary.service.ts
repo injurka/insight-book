@@ -218,7 +218,7 @@ export class DictionaryService {
 
     let deckIds = item.deckIds || []
 
-    if (deckIds.length === 0) {
+    const assignDefaultDeck = async () => {
       let defaultDeck = await this.dictRepo.getDefaultDeck(
         userId,
         item.language || 'en',
@@ -238,6 +238,10 @@ export class DictionaryService {
       }
 
       deckIds = [defaultDeck.id]
+    }
+
+    if (deckIds.length === 0) {
+      await assignDefaultDeck()
     }
 
     const upserted = await this.dictRepo.upsertWordToDictionary({

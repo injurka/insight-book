@@ -101,10 +101,8 @@ export function useWordTranslation({ resolveEffectiveBook, getCurrentBook }: Ana
         applyAiAnalysisData(res, { language: currentBook.language, targetLanguage })
     }
     catch (err: unknown) {
-      if (err instanceof Error && err.name !== 'AbortError' && wordPopover.value && currentRequest() === controller) {
-        if (!wordPopover.value.translation) {
-          wordPopover.value.translation = i18n.global.t('analysis.offlineTranslationNotFound')
-        }
+      if (err instanceof Error && err.name !== 'AbortError' && wordPopover.value && currentRequest() === controller && !wordPopover.value.translation) {
+        wordPopover.value.translation = i18n.global.t('analysis.offlineTranslationNotFound')
       }
     }
     finally {

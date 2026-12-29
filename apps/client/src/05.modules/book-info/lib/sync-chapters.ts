@@ -64,7 +64,7 @@ function estimateContent(
   return chapters.reduce((sum, ch) => sum + (ch.imageBytes ?? (ch.last - ch.first + 1) * 512 * 1024), 0)
 }
 
-// Cold-cache planning estimates. No image, OCR or AI requests are made for the preview.
+/** Cold-cache planning estimates. No image, OCR or AI requests are made for the preview. */
 export function estimateSync(book: Pick<Book, 'type' | 'stats' | 'totalPages'>, chapters: SyncChapter[], options: BookSyncOptions) {
   const manga = book.type === 'manga'
   const pages = chapters.reduce((n, chapter) => n + chapter.last - chapter.first + 1, 0)

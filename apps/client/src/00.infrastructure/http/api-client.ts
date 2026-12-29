@@ -129,18 +129,25 @@ export const request = ofetch.create({
     const errCode = data.code
     let errMessage = String(data?.message || data?.error || (response?.status ? `HTTP ${response.status} ${response.statusText || ''}` : 'Unknown error'))
 
-    if (errCode && i18n.global.te(`errors.api.${errCode}`)) {
-      errMessage = i18n.global.t(`errors.api.${errCode}`, data?.details || {})
-    }
-    else if (errCode && i18n.global.te(`errors.${errCode}`)) {
-      errMessage = i18n.global.t(`errors.${errCode}`, data?.details || {})
-    }
-    else if (response?.status === 500) {
+    function setServerError() {
       const isLlmError = options?.withLlm || (typeof errMessage === 'string' && (errMessage.includes('LLM') || errMessage.includes('AI')))
       errMessage = isLlmError
         ? (i18n.global.t('errors.aiServer'))
         : (i18n.global.t('errors.server500'))
     }
+
+    function localizeResponseError() {
+      const details = data?.details || {}
+
+      if (errCode && i18n.global.te(`errors.api.${errCode}`))
+        errMessage = i18n.global.t(`errors.api.${errCode}`, details)
+      else if (errCode && i18n.global.te(`errors.${errCode}`))
+        errMessage = i18n.global.t(`errors.${errCode}`, details)
+      else if (response.status === 500)
+        setServerError()
+    }
+
+    localizeResponseError()
 
     if (!options.silentErrors || errCode !== 'WORD_NOT_FOUND') {
       console.error('[API] Request failed', {
@@ -217,12 +224,16 @@ export const request = ofetch.create({
     if (status === 401 || status === 403)
       providers.onUnauthorized()
 
-    if (isTimeout)
-      finalError.name = 'TimeoutError'
-    else if (isAbort)
-      finalError.name = 'AbortError'
-    else if (isNetworkError)
-      finalError.name = 'FetchError'
+    function setRequestErrorName() {
+      if (isTimeout)
+        finalError.name = 'TimeoutError'
+      else if (isAbort)
+        finalError.name = 'AbortError'
+      else if (isNetworkError)
+        finalError.name = 'FetchError'
+    }
+
+    setRequestErrorName()
 
     throw finalError
   },

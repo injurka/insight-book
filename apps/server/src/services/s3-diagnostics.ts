@@ -41,8 +41,10 @@ function errorCode(error: unknown) {
   return typeof name === 'string' && /^\w{1,48}$/.test(name) ? name : 'UNKNOWN'
 }
 
-// Initialize wraps the SDK retry middleware. GET measures time to response
-// headers; the caller owns the stream and may never consume the entire body.
+/**
+ * Initialize wraps the SDK retry middleware. GET measures time to response
+ * headers; the caller owns the stream and may never consume the entire body.
+ */
 export function instrumentS3(client: S3Client, target: 'media' | 'dump') {
   client.middlewareStack.add((next, context) => async (args) => {
     const start = performance.now()

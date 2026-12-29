@@ -4,8 +4,10 @@ import sharp from 'sharp'
 import { recognizeMangaPage } from './ocr.service'
 import { storageService } from './storage.service'
 
-// The layout adapter uses pixels of the image sent to OCR. Refine in that
-// coordinate system first. Persist boxes in the original page coordinate space.
+/**
+ * The layout adapter uses pixels of the image sent to OCR. Refine in that
+ * coordinate system first. Persist boxes in the original page coordinate space.
+ */
 export function scaleOcrBlocks(blocks: OcrBlock[], input: { width: number, height: number }, page: { imageWidth: number, imageHeight: number }) {
   const scaleX = page.imageWidth / input.width
   const scaleY = page.imageHeight / input.height

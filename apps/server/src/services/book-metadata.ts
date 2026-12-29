@@ -138,7 +138,7 @@ export async function suggestBookMetadata(id: number, userId: number, config: Ll
   const chapters = manga ? chapterSample(book.toc) : []
   let excerpt = ''
 
-  if (manga) {
+  const appendMangaImages = async () => {
     for (const page of new Set([Math.min(3, book.totalPages), Math.min(12, book.totalPages), 1])) {
       if (images.length >= 3 || page < 1)
         break
@@ -149,6 +149,10 @@ export async function suggestBookMetadata(id: number, userId: number, config: Ll
       if (image && image !== cover)
         images.push(image)
     }
+  }
+
+  if (manga) {
+    await appendMangaImages()
   }
   else {
     const page = await bookRepository.getBookPageContent(id, 1)

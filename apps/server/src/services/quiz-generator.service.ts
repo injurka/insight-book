@@ -114,7 +114,7 @@ function validateQuizQuestions(questions: QuizQuestion[]): string | null {
   if (questions.length < 10)
     return `Quiz array length ${questions.length} is too short, must be at least 10 questions`
 
-  for (let i = 0; i < questions.length; i++) {
+  function validateQuestion(i: number) {
     const q = questions[i]
 
     if (!q.type || !['choice', 'cloze', 'reorder'].includes(q.type)) {
@@ -151,11 +151,18 @@ function validateQuizQuestions(questions: QuizQuestion[]): string | null {
       }
     }
 
-    if (q.type === 'choice' || q.type === 'cloze') {
-      if (!q.options.includes(q.correctAnswer)) {
-        return `Question ${i + 1} correctAnswer "${q.correctAnswer}" is not present in options list [${q.options.join(', ')}]`
-      }
+    if ((q.type === 'choice' || q.type === 'cloze') && !q.options.includes(q.correctAnswer)) {
+      return `Question ${i + 1} correctAnswer "${q.correctAnswer}" is not present in options list [${q.options.join(', ')}]`
     }
+
+    return null
+  }
+
+  for (let i = 0; i < questions.length; i++) {
+    const issue = validateQuestion(i)
+
+    if (issue)
+      return issue
   }
 
   return null
@@ -198,45 +205,50 @@ export async function generateLevelQuiz(
 
       if (Array.isArray(parsed) && parsed.length > 0) {
         let validQuiz = parsed
-        const validationError = validateQuizQuestions(parsed)
+        async function correctQuiz() {
+          const validationError = validateQuizQuestions(parsed)
 
-        if (validationError) {
-          logger.warn(`[Quiz critic] Validation failed: ${validationError}. Requesting correction...`)
+          if (validationError) {
+            logger.warn(`[Quiz critic] Validation failed: ${validationError}. Requesting correction...`)
 
-          const correctionMessages: ModelMessage[] = [
-            ...messages,
-            { role: 'assistant', content: JSON.stringify(parsed) },
-            { role: 'user', content: `CRITICAL ERROR in your generated quiz: ${validationError}. Please fix the errors and output the corrected full JSON array of questions.` },
-          ]
+            const correctionMessages: ModelMessage[] = [
+              ...messages,
+              { role: 'assistant', content: JSON.stringify(parsed) },
+              { role: 'user', content: `CRITICAL ERROR in your generated quiz: ${validationError}. Please fix the errors and output the corrected full JSON array of questions.` },
+            ]
 
-          const corrected = await callLlmJsonWithRetry<QuizQuestion[]>(
-            model,
-            correctionMessages,
-            0.2,
-            AbortSignal.timeout(90000),
-            config,
-            raw => parseLlmJson<QuizQuestion[]>(raw),
-            { userId, action: `generate_quiz` },
-          )
+            const corrected = await callLlmJsonWithRetry<QuizQuestion[]>(
+              model,
+              correctionMessages,
+              0.2,
+              AbortSignal.timeout(90000),
+              config,
+              raw => parseLlmJson<QuizQuestion[]>(raw),
+              { userId, action: `generate_quiz` },
+            )
 
-          const finalError = validateQuizQuestions(corrected.parsed)
+            const finalError = validateQuizQuestions(corrected.parsed)
 
-          if (!finalError) {
-            validQuiz = corrected.parsed
-          }
-          else {
-            logger.warn(`[Quiz critic] Correction also failed: ${finalError}. Proceeding with original.`)
+            if (!finalError) {
+              validQuiz = corrected.parsed
+            }
+            else {
+              logger.warn(`[Quiz critic] Correction also failed: ${finalError}. Proceeding with original.`)
+            }
           }
         }
 
-        const srcLangName = getLangName(language)
-        const targetLangName = getLangName(targetLang)
-        const levelLabel = formatDifficultyLabel(levelValue, language)
+        await correctQuiz()
 
-        const reviewerMessages: ModelMessage[] = [
-          {
-            role: 'system',
-            content: `You are an expert ${srcLangName} linguist and test reviewer for the ${levelLabel} level. 
+        async function reviewQuiz() {
+          const srcLangName = getLangName(language)
+          const targetLangName = getLangName(targetLang)
+          const levelLabel = formatDifficultyLabel(levelValue, language)
+
+          const reviewerMessages: ModelMessage[] = [
+            {
+              role: 'system',
+              content: `You are an expert ${srcLangName} linguist and test reviewer for the ${levelLabel} level.\x20
 Your task is to review the provided JSON quiz.
 1. Fix any grammatical or logical errors in the questions, options, or explanations.
 2. Ensure that the vocabulary and grammar strictly adhere to the ${levelLabel} level. Simplify overly complex sentences or words.
@@ -249,36 +261,39 @@ Your task is to review the provided JSON quiz.
 9. For 'cloze' questions, verify that ONLY the 'correctAnswer' fits the blank. If any distractor in the 'options' can also grammatically and logically fit the blank (e.g., both "меня" and "её" for "___ зовут Анна"), REPLACE that distractor with an unequivocally incorrect word so there is NO ambiguity.
 10. If the quiz is mostly good, just return the improved JSON array of questions with your fixes applied.
 Output MUST be a valid JSON array of question objects, exactly matching the schema. No markdown formatting outside of JSON.`,
-          },
-          { role: 'user', content: JSON.stringify(validQuiz) },
-        ]
+            },
+            { role: 'user', content: JSON.stringify(validQuiz) },
+          ]
 
-        try {
-          const reviewed = await callLlmJsonWithRetry<QuizQuestion[]>(
-            model,
-            reviewerMessages,
-            0.3,
-            AbortSignal.timeout(90000),
-            config,
-            raw => parseLlmJson<QuizQuestion[]>(raw),
-            { userId, action: `generate_quiz` },
-          )
+          try {
+            const reviewed = await callLlmJsonWithRetry<QuizQuestion[]>(
+              model,
+              reviewerMessages,
+              0.3,
+              AbortSignal.timeout(90000),
+              config,
+              raw => parseLlmJson<QuizQuestion[]>(raw),
+              { userId, action: `generate_quiz` },
+            )
 
-          const reviewError = validateQuizQuestions(reviewed.parsed)
+            const reviewError = validateQuizQuestions(reviewed.parsed)
 
-          if (!reviewError && Array.isArray(reviewed.parsed) && reviewed.parsed.length > 0) {
-            return reconstructReorderOptions(reviewed.parsed, language)
+            if (!reviewError && Array.isArray(reviewed.parsed) && reviewed.parsed.length > 0) {
+              return reconstructReorderOptions(reviewed.parsed, language)
+            }
+
+            logger.warn(`[Quiz Reviewer] Semantic correction broke schema: ${reviewError}. Returning original technically valid quiz.`)
+
+            return reconstructReorderOptions(validQuiz, language)
           }
+          catch (revError) {
+            logger.warn(revError, `[Quiz Reviewer] LLM reviewer failed. Returning original technically valid quiz.`)
 
-          logger.warn(`[Quiz Reviewer] Semantic correction broke schema: ${reviewError}. Returning original technically valid quiz.`)
-
-          return reconstructReorderOptions(validQuiz, language)
+            return reconstructReorderOptions(validQuiz, language)
+          }
         }
-        catch (revError) {
-          logger.warn(revError, `[Quiz Reviewer] LLM reviewer failed. Returning original technically valid quiz.`)
 
-          return reconstructReorderOptions(validQuiz, language)
-        }
+        return await reviewQuiz()
       }
 
       throw new Error('LLM did not return a valid quiz array')

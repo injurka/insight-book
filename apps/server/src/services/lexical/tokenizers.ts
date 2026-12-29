@@ -30,7 +30,7 @@ class ChineseTokenizer implements LanguageTokenizer {
 
     if (!this.initPromise) {
       this.initPromise = import('nodejieba').then((mod) => {
-        const loaded = (mod.default || mod) as unknown as NodeJiebaModule
+        const loaded = (mod.default || mod) as NodeJiebaModule
         this.jieba = loaded
 
         return loaded
@@ -175,7 +175,7 @@ class EnglishTokenizer implements LanguageTokenizer {
 
     if (!this.initPromise) {
       this.initPromise = import('compromise').then((mod) => {
-        const loaded = (mod.default || mod) as unknown as CompromiseModule
+        const loaded = (mod.default || mod) as CompromiseModule
         this.nlpFn = loaded
 
         return loaded
@@ -382,7 +382,7 @@ export function getTokenizer(language: string): LanguageTokenizer {
   }
 }
 
-// Reader and OCR must retain every character, even if a dictionary tokenizer drops it.
+/** Reader and OCR must retain every character, even if a dictionary tokenizer drops it. */
 export async function tokenizeText(text: string, language: string): Promise<TokenizedWord[]> {
   const tokens = await getTokenizer(language).tokenize(text)
   const preserved = tokens.map(token => token.word).join('') === text

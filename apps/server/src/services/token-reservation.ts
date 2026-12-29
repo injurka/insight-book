@@ -15,8 +15,10 @@ export interface TokenReservation extends AsyncDisposable {
   settled: boolean
 }
 
-// One INSERT ... SELECT admits the call and locks its budget across processes.
-// Expiry covers a crashed worker and exceeds all upstream request deadlines.
+/**
+ * One INSERT ... SELECT admits the call and locks its budget across processes.
+ * Expiry covers a crashed worker and exceeds all upstream request deadlines.
+ */
 export async function reserveTokens(userId: number, input: number, output = 0): Promise<TokenReservation> {
   const minimum = Math.ceil(input) + (output > 0 ? 1 : 0)
   const requested = Math.ceil(input) + Math.ceil(output)

@@ -1,8 +1,10 @@
 const CONCURRENCY = 8
 
-// Checkpoints contain completed pages, which may have gaps. Old contiguous
-// checkpoints are a special case. Serialize snapshots so a slower save cannot
-// overwrite a newer one. Only metadata survives beyond each upload.
+/**
+ * Checkpoints contain completed pages, which may have gaps. Old contiguous
+ * checkpoints are a special case. Serialize snapshots so a slower save cannot
+ * overwrite a newer one. Only metadata survives beyond each upload.
+ */
 export async function uploadPages<T extends { pageNum: number }>(
   total: number,
   resume: T[],

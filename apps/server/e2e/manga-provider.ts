@@ -19,7 +19,7 @@ Bun.serve({
   hostname: '127.0.0.1',
   port: Number(process.env.PORT),
   async fetch(request) {
-    if (request.method === 'GET') {
+    async function serveFixture() {
       const name = new URL(request.url).pathname.slice(1)
 
       if (!name)
@@ -39,6 +39,10 @@ Bun.serve({
       const bytes = await image.toFormat(format).toBuffer()
 
       return new Response(new Uint8Array(bytes), { headers: { 'Content-Type': `image/${format}` } })
+    }
+
+    if (request.method === 'GET') {
+      return await serveFixture()
     }
 
     if (new URL(request.url).pathname.endsWith('/audio/speech')) {

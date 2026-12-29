@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-// Built-in billing actions. Third-party plugins can also supply custom keys.
+/** Built-in billing actions. Third-party plugins can also supply custom keys. */
 export const tokenActions = [
   'analyze_sentence',
   'regenerate_word_analysis',

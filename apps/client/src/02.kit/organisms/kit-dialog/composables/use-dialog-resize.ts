@@ -64,6 +64,20 @@ export function useDialogResize({
     let newX = startPosX
     let newY = startPosY
 
+    function resizeFromCenter() {
+      if (currentHandle.includes('right'))
+        newWidth = startWidth + dx * 2
+
+      if (currentHandle.includes('left'))
+        newWidth = startWidth - dx * 2
+
+      if (currentHandle.includes('bottom'))
+        newHeight = startHeight + dy * 2
+
+      if (currentHandle.includes('top'))
+        newHeight = startHeight - dy * 2
+    }
+
     if (isFloating.value) {
       if (currentHandle.includes('right'))
         newWidth = startWidth + dx
@@ -82,17 +96,7 @@ export function useDialogResize({
       }
     }
     else {
-      if (currentHandle.includes('right'))
-        newWidth = startWidth + dx * 2
-
-      if (currentHandle.includes('left'))
-        newWidth = startWidth - dx * 2
-
-      if (currentHandle.includes('bottom'))
-        newHeight = startHeight + dy * 2
-
-      if (currentHandle.includes('top'))
-        newHeight = startHeight - dy * 2
+      resizeFromCenter()
     }
 
     return { newWidth, newHeight, newX, newY }

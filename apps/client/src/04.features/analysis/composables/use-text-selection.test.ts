@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearQuoteHighlights, findQuoteRange, setQuoteHighlights } from '~/01.shared/lib/dom-highlighter'
 
 // Мокаем хранилище анализа: тестируем таймер длинного нажатия,
@@ -58,12 +58,12 @@ function makeTouchEvent(
   target: HTMLElement,
   x: number,
   y: number,
-): Event {
+): TouchEvent {
   const e = new Event(type, { bubbles: true, cancelable: true })
   Object.defineProperty(e, 'target', { value: target })
   Object.defineProperty(e, 'touches', { value: [{ clientX: x, clientY: y }] })
 
-  return e
+  return e as TouchEvent
 }
 
 function setup() {
@@ -259,6 +259,13 @@ describe('useTextSelection press timer', () => {
   })
 })
 
+function clickOn(el: HTMLElement): MouseEvent {
+  const e = new MouseEvent('click', { bubbles: true, cancelable: true })
+  Object.defineProperty(e, 'target', { value: el })
+
+  return e
+}
+
 describe('useTextSelection tts button', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -275,13 +282,6 @@ describe('useTextSelection tts button', () => {
     document.body.appendChild(btn)
 
     return btn
-  }
-
-  function clickOn(el: HTMLElement): MouseEvent {
-    const e = new MouseEvent('click', { bubbles: true, cancelable: true })
-    Object.defineProperty(e, 'target', { value: el })
-
-    return e
   }
 
   async function flushMicrotasks() {
@@ -345,13 +345,6 @@ describe('useTextSelection translation blur & pointer down guards', () => {
   afterEach(() => {
     vi.useRealTimers()
   })
-
-  function clickOn(el: HTMLElement): MouseEvent {
-    const e = new MouseEvent('click', { bubbles: true, cancelable: true })
-    Object.defineProperty(e, 'target', { value: el })
-
-    return e
-  }
 
   it('снимает класс is-blurred при клике на заблюренный interleaved-translation', () => {
     const { selection } = setup()

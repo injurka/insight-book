@@ -1,8 +1,8 @@
 import type { LearningApi } from '@injurka/insight-book-plugin-api'
-import type { Router } from 'vue-router'
 import { useLearningRecord } from '@injurka/insight-book-plugin-api'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { createLearningHub } from './learning'
 
 const dictionary = vi.hoisted(() => ({ get: vi.fn(), upsert: vi.fn() }))
@@ -18,7 +18,7 @@ afterEach(() => {
 })
 
 describe('learning integrations', () => {
-  const router = { push: vi.fn() } as unknown as Router
+  const router = createRouter({ history: createMemoryHistory(), routes: [] })
 
   it('unregisters providers and listeners independently when plugins are disabled', () => {
     const hub = createLearningHub()

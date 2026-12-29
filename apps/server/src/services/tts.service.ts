@@ -109,6 +109,25 @@ async function generateAndCacheTts(
   let usedModel = primaryModel
   let usedVoice = voice
 
+  async function generateFallback(fallbackModel: string) {
+    logger.info(`[TTS] Trying fallback model (${fallbackModel})...`)
+    const isFallbackGemini = fallbackModel.toLowerCase().includes('gemini')
+    const fallbackVoice = isFallbackGemini ? voice : mapVoiceToOpenAi(voice)
+
+    try {
+      audioBuffer = await tryGenerate(fallbackModel, fallbackVoice, isFallbackGemini)
+      usedModel = fallbackModel
+      usedVoice = fallbackVoice
+    }
+    catch (fallbackError: unknown) {
+      if ((fallbackError as Error).name === 'AbortError' || (fallbackError as Error).name === 'TimeoutError')
+        throw fallbackError
+
+      logger.error(`[TTS] Fallback model (${fallbackModel}) also failed.`)
+      throw fallbackError
+    }
+  }
+
   try {
     audioBuffer = await tryGenerate(primaryModel, voice, isPrimaryGemini)
   }
@@ -119,22 +138,7 @@ async function generateAndCacheTts(
     logger.warn(`[TTS] Primary model (${primaryModel}) failed for text: "${normalizedText.substring(0, 20)}". Error: ${(error as Error).message}`)
 
     if (fallbackModel && fallbackModel !== primaryModel) {
-      logger.info(`[TTS] Trying fallback model (${fallbackModel})...`)
-      const isFallbackGemini = fallbackModel.toLowerCase().includes('gemini')
-      const fallbackVoice = isFallbackGemini ? voice : mapVoiceToOpenAi(voice)
-
-      try {
-        audioBuffer = await tryGenerate(fallbackModel, fallbackVoice, isFallbackGemini)
-        usedModel = fallbackModel
-        usedVoice = fallbackVoice
-      }
-      catch (fallbackError: unknown) {
-        if ((fallbackError as Error).name === 'AbortError' || (fallbackError as Error).name === 'TimeoutError')
-          throw fallbackError
-
-        logger.error(`[TTS] Fallback model (${fallbackModel}) also failed.`)
-        throw fallbackError
-      }
+      await generateFallback(fallbackModel)
     }
     else {
       throw error
@@ -369,22 +373,28 @@ export async function checkPronunciationAudio(
   )
 
   try {
-    let data: { text?: string, usage?: { prompt_tokens?: number, completion_tokens?: number } }
-    let usedSttModel = sttModel
+    async function transcribe() {
+      let data: { text?: string, usage?: { prompt_tokens?: number, completion_tokens?: number } }
+      let usedSttModel = sttModel
 
-    try {
-      data = await doSttRequest(sttModel)
-    }
-    catch (primaryErr: unknown) {
-      if (fallbackSttModel && fallbackSttModel !== sttModel) {
-        logger.warn(`[STT] Primary model (${sttModel}) failed, trying fallback (${fallbackSttModel})...`)
-        data = await doSttRequest(fallbackSttModel)
-        usedSttModel = fallbackSttModel
+      try {
+        data = await doSttRequest(sttModel)
       }
-      else {
-        throw primaryErr
+      catch (primaryErr: unknown) {
+        if (fallbackSttModel && fallbackSttModel !== sttModel) {
+          logger.warn(`[STT] Primary model (${sttModel}) failed, trying fallback (${fallbackSttModel})...`)
+          data = await doSttRequest(fallbackSttModel)
+          usedSttModel = fallbackSttModel
+        }
+        else {
+          throw primaryErr
+        }
       }
+
+      return { data, usedSttModel }
     }
+
+    const { data, usedSttModel } = await transcribe()
 
     const heardText = data.text?.trim() || ''
 
@@ -408,12 +418,13 @@ export async function checkPronunciationAudio(
       reservation,
     )
 
-    if (heardText && textSimilarity < 100) {
-      try {
-        const messages: ModelMessage[] = [
-          {
-            role: 'system',
-            content: `You are a strict phonetic and linguistic analyzer. The user was supposed to pronounce a word in ${language}.
+    async function evaluatePronunciation() {
+      if (heardText && textSimilarity < 100) {
+        try {
+          const messages: ModelMessage[] = [
+            {
+              role: 'system',
+              content: `You are a strict phonetic and linguistic analyzer. The user was supposed to pronounce a word in ${language}.
 Analyze the pronunciation mistake phonetically (e.g., Pinyin tones, Romaji, consonants/vowels).
 Return ONLY valid JSON.
 Output STRICT JSON ONLY. Never use backticks for strings.
@@ -422,34 +433,37 @@ Output STRICT JSON ONLY. Never use backticks for strings.
   "heard_phonetic": "<phonetic transcription (pinyin/romaji/etc) of what they actually said>",
   "mistake_analysis": "<Brief explanation of the mistake in ${targetLang}. e.g., 'You said J instead of ZH', 'Wrong tone'>."
 }`,
-          },
-          { role: 'user', content: `Expected word: ${word}\nHeard by STT: ${heardText}` },
-        ]
-        const llmModel = config.model!
+            },
+            { role: 'user', content: `Expected word: ${word}\nHeard by STT: ${heardText}` },
+          ]
+          const llmModel = config.model!
 
-        const { parsed } = await callLlmJsonWithRetry<{ score?: number, heard_phonetic?: string, mistake_analysis?: string }>(
-          llmModel,
-          messages,
-          0.2,
-          AbortSignal.timeout(15000),
-          config,
-          raw => parseLlmJson<{ score?: number, heard_phonetic?: string, mistake_analysis?: string }>(raw),
-          { userId, action: 'check_pronunciation_llm' },
-        )
+          const { parsed } = await callLlmJsonWithRetry<{ score?: number, heard_phonetic?: string, mistake_analysis?: string }>(
+            llmModel,
+            messages,
+            0.2,
+            AbortSignal.timeout(15000),
+            config,
+            raw => parseLlmJson<{ score?: number, heard_phonetic?: string, mistake_analysis?: string }>(raw),
+            { userId, action: 'check_pronunciation_llm' },
+          )
 
-        if (parsed.score !== undefined)
-          finalScore = parsed.score
+          if (parsed.score !== undefined)
+            finalScore = parsed.score
 
-        heardPhonetic = parsed.heard_phonetic || ''
-        mistakeAnalysis = parsed.mistake_analysis || ''
+          heardPhonetic = parsed.heard_phonetic || ''
+          mistakeAnalysis = parsed.mistake_analysis || ''
+        }
+        catch (e) {
+          logger.warn(e, '[Audio Service] Failed to analyze heard text via LLM:')
+        }
       }
-      catch (e) {
-        logger.warn(e, '[Audio Service] Failed to analyze heard text via LLM:')
+      else if (textSimilarity === 100) {
+        mistakeAnalysis = targetLang === 'ru' ? 'Идеальное произношение!' : (targetLang === 'zh' ? '发音完美！' : 'Perfect pronunciation!')
       }
     }
-    else if (textSimilarity === 100) {
-      mistakeAnalysis = targetLang === 'ru' ? 'Идеальное произношение!' : (targetLang === 'zh' ? '发音完美！' : 'Perfect pronunciation!')
-    }
+
+    await evaluatePronunciation()
 
     return {
       heardText,

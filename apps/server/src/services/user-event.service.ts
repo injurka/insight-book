@@ -195,24 +195,28 @@ export function computeSequentialEventFunnel(rows: RawEventFunnelRow[], stepEven
 
   const eventsByUser = new Map<number, Array<{ event: string, ms: number }>>()
 
-  for (const row of rows) {
-    const ms = Date.parse(row.createdAt)
+  function groupEventsByUser() {
+    for (const row of rows) {
+      const ms = Date.parse(row.createdAt)
 
-    if (Number.isNaN(ms))
-      continue
+      if (Number.isNaN(ms))
+        continue
 
-    const list = eventsByUser.get(row.userId)
+      const list = eventsByUser.get(row.userId)
 
-    if (list)
-      list.push({ event: row.event, ms })
-    else
-      eventsByUser.set(row.userId, [{ event: row.event, ms }])
+      if (list)
+        list.push({ event: row.event, ms })
+      else
+        eventsByUser.set(row.userId, [{ event: row.event, ms }])
+    }
   }
+
+  groupEventsByUser()
 
   const stepCounts = Array.from<number>({ length: validSteps.length }).fill(0)
   const stepDeltasMinutes: number[][] = Array.from({ length: validSteps.length }, () => [])
 
-  for (const timeline of eventsByUser.values()) {
+  function countTimeline(timeline: Array<{ event: string, ms: number }>) {
     timeline.sort((a, b) => a.ms - b.ms)
 
     let cursorIdx = 0
@@ -244,6 +248,10 @@ export function computeSequentialEventFunnel(rows: RawEventFunnelRow[], stepEven
 
       prevStepMs = matchedMs
     }
+  }
+
+  for (const timeline of eventsByUser.values()) {
+    countTimeline(timeline)
   }
 
   const firstCount = stepCounts[0] ?? 0

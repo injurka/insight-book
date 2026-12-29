@@ -127,6 +127,23 @@ function createWorker(): Worker {
       return
     }
 
+    const rejectTask = (task: Task) => {
+      const err = appError
+        ? new AppError(
+            appError.status,
+            appError.code,
+            error,
+            appError.details,
+          )
+        : new Error(error)
+
+      if (stack)
+        err.stack = stack
+
+      logger.error({ taskId: id, taskType: task.type, err }, `[Worker Task Failed] ${task.type}: ${error}`)
+      task.reject(err)
+    }
+
     if (task) {
       clearTaskTimer(task)
       taskCallbacks.delete(id)
@@ -135,20 +152,7 @@ function createWorker(): Worker {
         task.resolve(data)
       }
       else {
-        const err = appError
-          ? new AppError(
-              appError.status,
-              appError.code,
-              error,
-              appError.details,
-            )
-          : new Error(error)
-
-        if (stack)
-          err.stack = stack
-
-        logger.error({ taskId: id, taskType: task.type, err }, `[Worker Task Failed] ${task.type}: ${error}`)
-        task.reject(err)
+        rejectTask(task)
       }
     }
 

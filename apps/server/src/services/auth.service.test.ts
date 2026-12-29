@@ -31,15 +31,16 @@ describe('AuthService - OAuth Linking & Unlinking', () => {
             timezone: 'UTC',
             uiLanguage: 'ru',
             lastPushSentAt: null,
+            lastActiveAt: null,
             avatarUrl: null,
           }
         }
 
-        return null
+        return undefined
       }),
-      findByLogin: mock(async () => null),
-      findByEmail: mock(async () => null),
-      findByUsername: mock(async () => null),
+      findByLogin: mock(async () => undefined),
+      findByEmail: mock(async () => undefined),
+      findByUsername: mock(async () => undefined),
       findByYandexId: mock(async (yandexId: string) => {
         if (yandexId === 'already_used_id') {
           return {
@@ -62,13 +63,14 @@ describe('AuthService - OAuth Linking & Unlinking', () => {
             timezone: 'UTC',
             uiLanguage: 'ru',
             lastPushSentAt: null,
+            lastActiveAt: null,
             avatarUrl: null,
           }
         }
 
-        return null
+        return undefined
       }),
-      createUser: mock(async (data: typeof users.$inferInsert) => ({ id: 3, ...data })),
+      createUser: mock(async () => { throw new Error('Unexpected user creation') }),
       updateUser: mock(async (id: number, data: Partial<typeof users.$inferInsert>) => ({
         id,
         username: 'testuser',
@@ -89,17 +91,19 @@ describe('AuthService - OAuth Linking & Unlinking', () => {
         timezone: 'UTC',
         uiLanguage: 'ru',
         lastPushSentAt: null,
+        lastActiveAt: null,
         avatarUrl: data.avatarUrl || null,
       })),
       getUsedBooksCount: mock(async () => 0),
       createEmailConfirmation: mock(async () => {}),
-      findEmailConfirmation: mock(async () => null),
+      findEmailConfirmation: mock(async () => undefined),
       deleteEmailConfirmations: mock(async () => {}),
       count: mock(async () => 1),
+      updateYandexLink: mock(async () => { throw new Error('Unexpected link update') }),
       countByRole: mock(async () => 1),
       list: mock(async () => ({ users: [], total: 0 })),
       delete: mock(async () => {}),
-    } as unknown as IUserRepository
+    }
 
     authService = new AuthService(mockUserRepo)
   })

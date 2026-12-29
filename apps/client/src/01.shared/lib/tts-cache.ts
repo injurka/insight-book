@@ -29,8 +29,10 @@ export function decodeTtsMetadata(value: string | null): TtsCacheMetadata {
   return unknownTtsMetadata()
 }
 
-// Default can reuse any timbre, including keys written before the Gemini migration.
-// Explicit voices keep their own cache identity. Book/language scopes never mix.
+/**
+ * Default can reuse any timbre, including keys written before the Gemini migration.
+ * Explicit voices keep their own cache identity. Book/language scopes never mix.
+ */
 export function isReusableLocalTtsKey(candidate: string, requested: string): boolean {
   if (candidate === requested)
     return true

@@ -70,7 +70,7 @@ describe('admin RAM-only auth session & singleflight cookie refresh', () => {
     configureApi({
       getToken: () => getAdminAccessToken(),
       onUnauthorized,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+      fetchImpl: fetchMock as typeof fetch,
     })
 
     const stats = await api.admin.stats()
@@ -97,7 +97,7 @@ describe('admin RAM-only auth session & singleflight cookie refresh', () => {
     configureApi({
       getToken: () => getAdminAccessToken(),
       onUnauthorized,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+      fetchImpl: fetchMock as typeof fetch,
     })
 
     await expect(request('/api/admin/stats')).rejects.toThrow('Unauthorized')
@@ -135,7 +135,7 @@ describe('admin RAM-only auth session & singleflight cookie refresh', () => {
     configureApi({
       getToken: () => getAdminAccessToken(),
       onUnauthorized: vi.fn(),
-      fetchImpl: fetchMock as unknown as typeof fetch,
+      fetchImpl: fetchMock as typeof fetch,
     })
 
     const me = await api.auth.me()

@@ -77,11 +77,11 @@ describe('pwa service', () => {
     const offlineReady = ref(false)
     const needRefresh = ref(false)
     const updateServiceWorker = vi.fn()
-    let registeredCb: ((reg?: ServiceWorkerRegistration) => void) | undefined
+    let registeredCb: ((reg?: Pick<ServiceWorkerRegistration, 'installing' | 'update'>) => void) | undefined
     let registerErrorCb: ((err: unknown) => void) | undefined
 
     mocks.useRegisterSW.mockImplementation((opts: {
-      onRegistered?: (reg?: ServiceWorkerRegistration) => void
+      onRegistered?: (reg?: Pick<ServiceWorkerRegistration, 'installing' | 'update'>) => void
       onRegisterError?: (err: unknown) => void
     }) => {
       registeredCb = opts.onRegistered
@@ -125,7 +125,7 @@ describe('pwa service', () => {
     const registration = {
       installing: null as ServiceWorker | null,
       update: updateMock,
-    } as unknown as ServiceWorkerRegistration
+    }
     registeredCb?.(registration)
 
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000)

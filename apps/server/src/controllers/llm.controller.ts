@@ -34,22 +34,28 @@ export const llmController = new Elysia({ prefix: '/api/llm' })
     if (!config.url)
       throw new AppError(500, ERROR_CODES.SYSTEM.LLM_NOT_CONFIGURED, 'LLM API not configured')
 
-    const messages: ModelMessage[] = []
+    function buildMessages() {
+      const messages: ModelMessage[] = []
 
-    if (body.messages && body.messages.length > 0) {
-      for (const m of body.messages) {
-        messages.push({ role: m.role, content: m.content })
+      if (body.messages && body.messages.length > 0) {
+        for (const m of body.messages) {
+          messages.push({ role: m.role, content: m.content })
+        }
       }
-    }
-    else {
-      if (body.systemPrompt) {
-        messages.push({ role: 'system', content: body.systemPrompt })
+      else {
+        if (body.systemPrompt) {
+          messages.push({ role: 'system', content: body.systemPrompt })
+        }
+
+        if (body.prompt) {
+          messages.push({ role: 'user', content: body.prompt })
+        }
       }
 
-      if (body.prompt) {
-        messages.push({ role: 'user', content: body.prompt })
-      }
+      return messages
     }
+
+    const messages = buildMessages()
 
     if (messages.length === 0) {
       throw new AppError(400, ERROR_CODES.SYSTEM.VALIDATION_ERROR, 'No prompt or messages provided')

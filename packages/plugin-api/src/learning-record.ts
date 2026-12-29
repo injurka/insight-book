@@ -9,8 +9,10 @@ interface JournalOptions<T> {
   merge: (local: T, remote: T) => T
 }
 
-// The journal lives in the plugin activation scope so progress survives route changes.
-// Keep a local copy first. Reconcile optimistic revisions on resume and reconnect.
+/**
+ * The journal lives in the plugin activation scope so progress survives route changes.
+ * Keep a local copy first. Reconcile optimistic revisions on resume and reconnect.
+ */
 export function useLearningRecord<T extends object>(api: LearningApi, options: JournalOptions<T>) {
   const data = ref(options.initial()) as Ref<T>
   const status = ref<'ready' | 'pending' | 'syncing' | 'error'>('ready')

@@ -48,8 +48,7 @@ export function resolveMediaUrl(url?: string | null): string | null {
   return `${BASE_API_URL.replace(/\/$/, '')}${cleanPath}`
 }
 
-// -- providers (внедряются через configureApi) --
-
+/** -- providers (внедряются через configureApi) -- */
 export interface ApiProviders {
   getToken?: () => string | null
   onUnauthorized?: () => void
@@ -155,13 +154,12 @@ async function authorizedFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   return retriedResponse
 }
 
-// -- ofetch client --
-
+/** -- ofetch client -- */
 export const request = ofetch.create({
   baseURL: BASE_API_URL,
   async onResponseError({ request: req, response, options }) {
     const msg = response._data?.error || response._data?.message || `HTTP ${response.status}`
-    const opts = options as unknown as Record<string, unknown>
+    const opts = options as { silentErrors?: boolean }
     const pathname = typeof req === 'string' ? getRequestPathname(req) : ''
     const isAuthRoute = isAuthCredentialEndpoint(pathname)
 
@@ -180,8 +178,7 @@ export const request = ofetch.create({
   fetch: authorizedFetch as typeof globalThis.fetch,
 })
 
-// -- raw API (используется ТОЛЬКО репозиториями) --
-
+/** -- raw API (используется ТОЛЬКО репозиториями) -- */
 export const api = {
   auth: {
     login: (login: string, password: string) =>

@@ -30,6 +30,40 @@ const MAX_ARCHIVE_ENTRIES = 2000
 const MAX_ARCHIVE_ENTRY_BYTES = 30 * 1024 * 1024 // 30 MB
 const MAX_ARCHIVE_TOTAL_BYTES = 500 * 1024 * 1024 // 500 MB
 
+async function extractRar(filePath: string) {
+  const arrayBuffer = await Bun.file(filePath).arrayBuffer()
+  const extractor = await createExtractorFromData({ data: arrayBuffer })
+  const extracted = extractor.extract()
+  const entries: ArchiveEntry[] = []
+  let totalBytes = 0
+
+  for (const file of extracted.files) {
+    if (!file.fileHeader.flags.directory && file.extraction) {
+      if (entries.length >= MAX_ARCHIVE_ENTRIES) {
+        throw unreadableBook(`Archive exceeds maximum entry count (${MAX_ARCHIVE_ENTRIES})`)
+      }
+
+      if (file.extraction.byteLength > MAX_ARCHIVE_ENTRY_BYTES) {
+        throw unreadableBook('Archive contains an excessively large file')
+      }
+
+      totalBytes += file.extraction.byteLength
+
+      if (totalBytes > MAX_ARCHIVE_TOTAL_BYTES) {
+        throw unreadableBook('Archive uncompressed size exceeds maximum limit')
+      }
+
+      const fileData = Buffer.from(file.extraction)
+      entries.push({
+        name: file.fileHeader.name,
+        getData: () => fileData,
+      })
+    }
+  }
+
+  return entries
+}
+
 export async function extractArchiveEntries(filePath: string, filename: string): Promise<ArchiveEntry[]> {
   const bytes = await Bun.file(filePath).slice(0, 4).bytes()
   const isRarMagic = bytes.length >= 4
@@ -40,37 +74,7 @@ export async function extractArchiveEntries(filePath: string, filename: string):
   const isRarExt = /\.(?:cbr|rar)$/i.test(filename) || /\.(?:cbr|rar)$/i.test(filePath)
 
   if (isRarMagic || isRarExt) {
-    const arrayBuffer = await Bun.file(filePath).arrayBuffer()
-    const extractor = await createExtractorFromData({ data: arrayBuffer })
-    const extracted = extractor.extract()
-    const entries: ArchiveEntry[] = []
-    let totalBytes = 0
-
-    for (const file of extracted.files) {
-      if (!file.fileHeader.flags.directory && file.extraction) {
-        if (entries.length >= MAX_ARCHIVE_ENTRIES) {
-          throw unreadableBook(`Archive exceeds maximum entry count (${MAX_ARCHIVE_ENTRIES})`)
-        }
-
-        if (file.extraction.byteLength > MAX_ARCHIVE_ENTRY_BYTES) {
-          throw unreadableBook('Archive contains an excessively large file')
-        }
-
-        totalBytes += file.extraction.byteLength
-
-        if (totalBytes > MAX_ARCHIVE_TOTAL_BYTES) {
-          throw unreadableBook('Archive uncompressed size exceeds maximum limit')
-        }
-
-        const fileData = Buffer.from(file.extraction)
-        entries.push({
-          name: file.fileHeader.name,
-          getData: () => fileData,
-        })
-      }
-    }
-
-    return entries
+    return await extractRar(filePath)
   }
 
   const zip = new AdmZip(filePath)

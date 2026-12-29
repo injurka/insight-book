@@ -167,8 +167,7 @@ export const PageDictionaryResponseSchema = z.object({
   pageDictionary: z.record(z.string(), PageDictEntrySchema).default({}),
 })
 
-// ── Book Request DTOs (Server Standard Schema + Client) ─────────────────────
-
+/** ── Book Request DTOs (Server Standard Schema + Client) ───────────────────── */
 export const UpdateBookSchema = z.object({
   title: z.string().max(500).optional(),
   author: z.string().max(500).nullable().optional(),

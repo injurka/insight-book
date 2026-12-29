@@ -211,12 +211,12 @@ describe('word-popover-actions-menu', () => {
     await wrapper.get('button[aria-label="analysis.moreActions"]').trigger('click')
     expect(wrapper.find('.word-popover-menu').exists()).toBe(true)
 
-    const closed = (wrapper.vm as unknown as { closeOverlay: () => boolean }).closeOverlay()
+    const closed = wrapper.vm.closeOverlay()
     await flushPromises()
 
     expect(closed).toBe(true)
     expect(wrapper.find('.word-popover-menu').exists()).toBe(false)
-    expect((wrapper.vm as unknown as { closeOverlay: () => boolean }).closeOverlay()).toBe(false)
+    expect(wrapper.vm.closeOverlay()).toBe(false)
 
     wrapper.unmount()
   })

@@ -13,7 +13,7 @@ export enum AppRouteNames {
   Copyright = 'copyright',
   Privacy = 'privacy',
   Offer = 'offer',
-  //
+  /**  */
   YandexCallback = 'yandex-callback',
 }
 

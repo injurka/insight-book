@@ -11,21 +11,13 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;')
 }
 
-function isBulletLine(line: string): boolean {
-  return /^\s*[-*]\s+/.test(line)
-}
+const bulletLine = /^\s*[-*]\s+/
 
-function isOrderedLine(line: string): boolean {
-  return /^\s*\d+\.\s+/.test(line)
-}
+const orderedLine = /^\s*\d+\.\s+/
 
-function isQuoteLine(line: string): boolean {
-  return /^\s*>\s?/.test(line)
-}
+const quoteLine = /^\s*>\s?/
 
-function isFenceLine(line: string): boolean {
-  return /^\s*```/.test(line)
-}
+const fenceLine = /^\s*```/
 
 function isTableRowLine(line: string): boolean {
   const trimmed = line.trim()
@@ -37,10 +29,10 @@ function isPlainLine(line: string): boolean {
   const trimmed = line.trim()
 
   return trimmed.length > 0
-    && !isBulletLine(line)
-    && !isOrderedLine(line)
-    && !isQuoteLine(line)
-    && !isFenceLine(line)
+    && !bulletLine.test(line)
+    && !orderedLine.test(line)
+    && !quoteLine.test(line)
+    && !fenceLine.test(line)
     && !/^\s/.test(line)
 }
 
@@ -83,7 +75,7 @@ function shouldInsertBlankLineAfter(line: string, next: string): boolean {
   if (!isPlainLine(next))
     return false
 
-  if (isBulletLine(line) || isOrderedLine(line) || isQuoteLine(line))
+  if (bulletLine.test(line) || orderedLine.test(line) || quoteLine.test(line))
     return true
 
   return isTableRowLine(line) && !isTableRowLine(next)
@@ -99,7 +91,7 @@ function normalizeTightBlocks(input: string): string {
     const line = inFence ? rawLine : capBlockquoteDepth(rawLine)
     output.push(line)
 
-    if (isFenceLine(line)) {
+    if (fenceLine.test(line)) {
       inFence = !inFence
       continue
     }

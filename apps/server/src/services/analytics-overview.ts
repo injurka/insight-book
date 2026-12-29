@@ -33,16 +33,7 @@ export function computeAnalyticsOverview(
     neverActivated: 0,
   }
 
-  for (const item of engagements) {
-    if (item.segment === 'active')
-      segments.active++
-    else if (item.segment === 'cooling')
-      segments.cooling++
-    else if (item.segment === 'inactive')
-      segments.inactive++
-    else
-      segments.neverActivated++
-
+  function recordActivity(item: typeof engagements[number]) {
     let isDau = false
     let isWau = false
     let isMau = false
@@ -66,6 +57,19 @@ export function computeAnalyticsOverview(
 
     if (isMau)
       mau++
+  }
+
+  for (const item of engagements) {
+    if (item.segment === 'active')
+      segments.active++
+    else if (item.segment === 'cooling')
+      segments.cooling++
+    else if (item.segment === 'inactive')
+      segments.inactive++
+    else
+      segments.neverActivated++
+
+    recordActivity(item)
   }
 
   // Aggregate milestones have no order timestamps. Each stage requires all previous milestones.
@@ -194,63 +198,75 @@ export function computeAnalyticsOverview(
     return entry
   }
 
-  for (const row of dataset.dailyActivity) {
-    const bucket = trendMap.get(row.date)
+  function aggregateDailyActivity() {
+    for (const row of dataset.dailyActivity) {
+      const bucket = trendMap.get(row.date)
 
-    if (!bucket)
-      continue
+      if (!bucket)
+        continue
 
-    const hasActivity = row.activeSeconds > 0 || row.pagesRead > 0 || row.wordsAdded > 0 || row.wordsReviewed > 0
+      const hasActivity = row.activeSeconds > 0 || row.pagesRead > 0 || row.wordsAdded > 0 || row.wordsReviewed > 0
 
-    if (hasActivity)
-      bucket.activeUserIds.add(row.userId)
+      if (hasActivity)
+        bucket.activeUserIds.add(row.userId)
 
-    bucket.activeSeconds += row.activeSeconds
-    bucket.readingSeconds += row.readingSeconds
-    bucket.srsSeconds += row.srsSeconds
-    bucket.pagesRead += row.pagesRead
-    bucket.wordsAdded += row.wordsAdded
-    bucket.wordsReviewed += row.wordsReviewed
+      bucket.activeSeconds += row.activeSeconds
+      bucket.readingSeconds += row.readingSeconds
+      bucket.srsSeconds += row.srsSeconds
+      bucket.pagesRead += row.pagesRead
+      bucket.wordsAdded += row.wordsAdded
+      bucket.wordsReviewed += row.wordsReviewed
 
-    totalActiveSecondsPeriod += row.activeSeconds
-    totalReadingSecondsPeriod += row.readingSeconds
-    totalPagesReadPeriod += row.pagesRead
-    totalWordsAddedPeriod += row.wordsAdded
-    totalWordsReviewedPeriod += row.wordsReviewed
+      totalActiveSecondsPeriod += row.activeSeconds
+      totalReadingSecondsPeriod += row.readingSeconds
+      totalPagesReadPeriod += row.pagesRead
+      totalWordsAddedPeriod += row.wordsAdded
+      totalWordsReviewedPeriod += row.wordsReviewed
 
-    const u = ensurePeriodUser(row.userId)
-    u.activeSeconds += row.activeSeconds
-    u.readingSeconds += row.readingSeconds
-    u.srsSeconds += row.srsSeconds
-    u.pagesRead += row.pagesRead
-    u.wordsAdded += row.wordsAdded
-    u.wordsReviewed += row.wordsReviewed
+      const u = ensurePeriodUser(row.userId)
+      u.activeSeconds += row.activeSeconds
+      u.readingSeconds += row.readingSeconds
+      u.srsSeconds += row.srsSeconds
+      u.pagesRead += row.pagesRead
+      u.wordsAdded += row.wordsAdded
+      u.wordsReviewed += row.wordsReviewed
+    }
   }
+
+  aggregateDailyActivity()
 
   let totalLlmCostPeriod = 0
 
-  for (const row of dataset.tokenUsage) {
-    const bucket = trendMap.get(row.date)
+  function aggregateTokenUsage() {
+    for (const row of dataset.tokenUsage) {
+      const bucket = trendMap.get(row.date)
 
-    if (!bucket)
-      continue
+      if (!bucket)
+        continue
 
-    if (row.inputTokens > 0 || row.outputTokens > 0)
-      bucket.activeUserIds.add(row.userId)
+      if (row.inputTokens > 0 || row.outputTokens > 0)
+        bucket.activeUserIds.add(row.userId)
 
-    const cost = calculateLlmCost([row], pricing)
-    totalLlmCostPeriod += cost
-    ensurePeriodUser(row.userId).llmCost += cost
+      const cost = calculateLlmCost([row], pricing)
+      totalLlmCostPeriod += cost
+      ensurePeriodUser(row.userId).llmCost += cost
+    }
   }
+
+  aggregateTokenUsage()
 
   // Also include users whose lastActiveAt falls into a trend day even if dailyActivity has 0 actions
-  for (const item of engagements) {
-    const lastDate = toUtcDateStr(item.user.lastActiveAt)
-    const bucket = lastDate ? trendMap.get(lastDate) : undefined
+  function includeLastActiveDates() {
+    for (const item of engagements) {
+      const lastDate = toUtcDateStr(item.user.lastActiveAt)
+      const bucket = lastDate ? trendMap.get(lastDate) : undefined
 
-    if (bucket)
-      bucket.activeUserIds.add(item.user.id)
+      if (bucket)
+        bucket.activeUserIds.add(item.user.id)
+    }
   }
+
+  includeLastActiveDates()
 
   const dailyTrend: AnalyticsDailyPoint[] = Array.from(trendMap.entries()).map(([date, b]) => ({
     date,

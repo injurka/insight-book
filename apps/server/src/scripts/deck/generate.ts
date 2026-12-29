@@ -126,15 +126,13 @@ function isOldFormatAnalysis(parsed: unknown): boolean {
 
   const obj = parsed as Record<string, unknown>
 
-  if (Array.isArray(obj.grammarRules)) {
-    if (obj.grammarRules.some((r: unknown) => typeof r !== 'object' || r === null))
-      return true
-  }
+  if (Array.isArray(obj.grammarRules) && (obj.grammarRules.some((r: unknown) => typeof r !== 'object' || r === null)))
 
-  if (Array.isArray(obj.vocabulary)) {
-    if (obj.vocabulary.some((v: unknown) => typeof v !== 'object' || v === null))
-      return true
-  }
+    return true
+
+  if (Array.isArray(obj.vocabulary) && (obj.vocabulary.some((v: unknown) => typeof v !== 'object' || v === null)))
+
+    return true
 
   return false
 }
@@ -210,34 +208,7 @@ async function main() {
 
   const decksDir = path.resolve(process.cwd(), 'assets', 'decks')
 
-  if (inputArg) {
-    const absolutePath = path.resolve(inputArg)
-
-    if (absolutePath.startsWith(decksDir)) {
-      const relativeToDecks = path.relative(decksDir, absolutePath)
-      const parts = relativeToDecks.split(path.sep)
-
-      if (parts.length >= 3 && parts[1] === 'raw') {
-        langPair = parts[0]
-        relativeRawPath = parts.slice(2).join(path.sep)
-        inputFile = absolutePath
-        outputFile = path.resolve(
-          decksDir,
-          langPair,
-          'result',
-          relativeRawPath,
-        )
-      }
-    }
-
-    if (!inputFile) {
-      logger.error(`❌ Ошибка: Указанный файл должен находиться внутри структуры assets/decks/<lang-pair>/raw/`)
-      logger.error(`Пример корректного пути: assets/decks/zh-ru/raw/hsk1.json`)
-      logger.error(`Или запустите скрипт без аргументов для интерактивного выбора.`)
-      process.exit(1)
-    }
-  }
-  else {
+  async function chooseDeck() {
     const pairs = await getLanguagePairs(decksDir)
 
     if (pairs.length === 0) {
@@ -294,6 +265,41 @@ async function main() {
     )
   }
 
+  function resolveInputPath(inputArg: string) {
+    const absolutePath = path.resolve(inputArg)
+
+    if (absolutePath.startsWith(decksDir)) {
+      const relativeToDecks = path.relative(decksDir, absolutePath)
+      const parts = relativeToDecks.split(path.sep)
+
+      if (parts.length >= 3 && parts[1] === 'raw') {
+        langPair = parts[0]
+        relativeRawPath = parts.slice(2).join(path.sep)
+        inputFile = absolutePath
+        outputFile = path.resolve(
+          decksDir,
+          langPair,
+          'result',
+          relativeRawPath,
+        )
+      }
+    }
+
+    if (!inputFile) {
+      logger.error(`❌ Ошибка: Указанный файл должен находиться внутри структуры assets/decks/<lang-pair>/raw/`)
+      logger.error(`Пример корректного пути: assets/decks/zh-ru/raw/hsk1.json`)
+      logger.error(`Или запустите скрипт без аргументов для интерактивного выбора.`)
+      process.exit(1)
+    }
+  }
+
+  if (inputArg) {
+    resolveInputPath(inputArg)
+  }
+  else {
+    await chooseDeck()
+  }
+
   await mkdir(path.dirname(outputFile), { recursive: true })
 
   logger.info(`📖 Чтение файла: ${inputFile}`)
@@ -342,7 +348,7 @@ async function main() {
   let totalPromptTokens = 0
   let totalCompletionTokens = 0
 
-  for (let i = 0; i < words.length; i++) {
+  async function processWord(i: number) {
     const item = words[i]
 
     const wordObj = typeof item === 'string' ? null : (item as Record<string, unknown>)
@@ -350,13 +356,14 @@ async function main() {
 
     if (!word || typeof word !== 'string') {
       logger.warn(item, `⚠️ [${i + 1}/${words.length}] Пропуск: не удалось извлечь слово из`)
-      continue
+
+      return
     }
 
     const alreadyProcessed = enrichedWords.find(w => w.word === word)
 
     if (alreadyProcessed) {
-      continue
+      return
     }
 
     try {
@@ -367,22 +374,26 @@ async function main() {
         config,
       )
 
-      if (res.cached) {
-        cachedCount++
-        logger.info(`✅ [${i + 1}/${words.length}] [${word}] Взято из кэша.`)
-      }
-      else {
-        generatedCount++
-
-        if (res.usage) {
-          totalPromptTokens += res.usage.promptTokens
-          totalCompletionTokens += res.usage.completionTokens
-          logger.info(`✅ [${i + 1}/${words.length}] [${word}] Сгенерировано (Токены: ${res.usage.promptTokens} in / ${res.usage.completionTokens} out).`)
+      function recordUsage() {
+        if (res.cached) {
+          cachedCount++
+          logger.info(`✅ [${i + 1}/${words.length}] [${word}] Взято из кэша.`)
         }
         else {
-          logger.info(`✅ [${i + 1}/${words.length}] [${word}] Сгенерировано.`)
+          generatedCount++
+
+          if (res.usage) {
+            totalPromptTokens += res.usage.promptTokens
+            totalCompletionTokens += res.usage.completionTokens
+            logger.info(`✅ [${i + 1}/${words.length}] [${word}] Сгенерировано (Токены: ${res.usage.promptTokens} in / ${res.usage.completionTokens} out).`)
+          }
+          else {
+            logger.info(`✅ [${i + 1}/${words.length}] [${word}] Сгенерировано.`)
+          }
         }
       }
+
+      recordUsage()
 
       enrichedWords.push({
         word,
@@ -410,6 +421,10 @@ async function main() {
     catch (e: unknown) {
       logger.error(e as Error, `❌ Ошибка при обработке слова "${word}":`)
     }
+  }
+
+  for (let i = 0; i < words.length; i++) {
+    await processWord(i)
   }
 
   logger.info(`✅ Готово! Результат сохранен в ${outputFile}`)

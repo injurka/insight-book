@@ -1,7 +1,9 @@
 import type { Plugin } from 'vite'
 
-// Vite and Module Federation can rename entry points. Derive the minimum
-// boot graph from the actual output rather than guessing hashed file names.
+/**
+ * Vite and Module Federation can rename entry points. Derive the minimum
+ * boot graph from the actual output rather than guessing hashed file names.
+ */
 export function collectOfflineShell(files: Set<string>): Plugin {
   return {
     name: 'insight-offline-shell',

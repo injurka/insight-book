@@ -199,52 +199,60 @@ export async function sendDailyMotivations(customMessage?: string) {
           const transStr = randomWord.translation?.split(/<br>|,|;/)[0].replace(/<[^>]+>/g, '').trim() || ''
           const transcriptionStr = randomWord.transcription ? ` [${randomWord.transcription}]` : ''
 
-          try {
-            await checkTokenLimit(userId) // Критично: проверяем лимиты перед LLM
-            const prompt = getWordPushPrompt(wordStr, transStr, uiLanguage)
+          async function generateWordMessage() {
+            try {
+              await checkTokenLimit(userId) // Критично: проверяем лимиты перед LLM
+              const prompt = getWordPushPrompt(wordStr, transStr, uiLanguage)
 
-            const { parsed } = await callLlmJsonWithRetry<{ message: string }>(
-              config.model,
-              [{ role: 'user', content: prompt }],
-              0.8,
-              AbortSignal.timeout(15000),
-              config,
-              raw => parseLlmJson<{ message: string }>(raw),
-              { userId, action: 'push_word' },
-            )
+              const { parsed } = await callLlmJsonWithRetry<{ message: string }>(
+                config.model,
+                [{ role: 'user', content: prompt }],
+                0.8,
+                AbortSignal.timeout(15000),
+                config,
+                raw => parseLlmJson<{ message: string }>(raw),
+                { userId, action: 'push_word' },
+              )
 
-            if (parsed && parsed.message) {
-              messageBody = `${parsed.message}\n\n${wordStr}${transcriptionStr} — ${transStr}`
+              if (parsed && parsed.message) {
+                messageBody = `${parsed.message}\n\n${wordStr}${transcriptionStr} — ${transStr}`
+              }
+            }
+            catch {
+              logger.warn(`[Push] LLM failed/limit reached for user ${userId}, using fallback.`)
+              messageBody = uiLanguage === 'ru'
+                ? `Пора повторить слово:\n\n${wordStr}${transcriptionStr} — ${transStr}`
+                : `Time to review this word:\n\n${wordStr}${transcriptionStr} — ${transStr}`
             }
           }
-          catch {
-            logger.warn(`[Push] LLM failed/limit reached for user ${userId}, using fallback.`)
-            messageBody = uiLanguage === 'ru'
-              ? `Пора повторить слово:\n\n${wordStr}${transcriptionStr} — ${transStr}`
-              : `Time to review this word:\n\n${wordStr}${transcriptionStr} — ${transStr}`
-          }
+
+          await generateWordMessage()
         }
         else {
-          try {
-            await checkTokenLimit(userId)
-            const prompt = getGeneralPushPrompt(uiLanguage)
-            const { parsed } = await callLlmJsonWithRetry<{ message: string }>(
-              config.model,
-              [{ role: 'user', content: prompt }],
-              0.8,
-              AbortSignal.timeout(10000),
-              config,
-              raw => parseLlmJson<{ message: string }>(raw),
-              { userId, action: 'push_general' },
-            )
+          async function generateGeneralMessage() {
+            try {
+              await checkTokenLimit(userId)
+              const prompt = getGeneralPushPrompt(uiLanguage)
+              const { parsed } = await callLlmJsonWithRetry<{ message: string }>(
+                config.model,
+                [{ role: 'user', content: prompt }],
+                0.8,
+                AbortSignal.timeout(10000),
+                config,
+                raw => parseLlmJson<{ message: string }>(raw),
+                { userId, action: 'push_general' },
+              )
 
-            if (parsed && parsed.message) {
-              messageBody = parsed.message
+              if (parsed && parsed.message) {
+                messageBody = parsed.message
+              }
+            }
+            catch {
+              messageBody = uiLanguage === 'ru' ? 'Самое время немного позаниматься!' : 'It is a good time to study!'
             }
           }
-          catch {
-            messageBody = uiLanguage === 'ru' ? 'Самое время немного позаниматься!' : 'It is a good time to study!'
-          }
+
+          await generateGeneralMessage()
         }
       }
 
@@ -258,36 +266,40 @@ export async function sendDailyMotivations(customMessage?: string) {
 
       let sentCount = 0
 
-      for (const sub of data.web) {
-        let pinnedAgent: ReturnType<typeof createPinnedHttpsAgent> | undefined
+      async function sendSubscriptions() {
+        for (const sub of data.web) {
+          let pinnedAgent: ReturnType<typeof createPinnedHttpsAgent> | undefined
 
-        try {
-          const target = await resolveSafeOutboundUrl(sub.endpoint, { label: 'Web Push endpoint' })
+          try {
+            const target = await resolveSafeOutboundUrl(sub.endpoint, { label: 'Web Push endpoint' })
 
-          if (target.pinned && target.url.protocol === 'https:') {
-            pinnedAgent = createPinnedHttpsAgent(target)
-          }
+            if (target.pinned && target.url.protocol === 'https:') {
+              pinnedAgent = createPinnedHttpsAgent(target)
+            }
 
-          const keys = JSON.parse(sub.keys)
-          await sendNotification({
-            endpoint: sub.endpoint,
-            keys,
-          }, payload, pinnedAgent ? { agent: pinnedAgent } : undefined)
-          sentCount++
-        }
-        catch (error: unknown) {
-          if ((error as { statusCode?: number }).statusCode === 410 || (error as { statusCode?: number }).statusCode === 404) {
-            logger.info(`[Push] Subscription expired for user ${userId}, deleting...`)
-            await pushRepository.deleteWebSubscriptionById(sub.id)
+            const keys = JSON.parse(sub.keys)
+            await sendNotification({
+              endpoint: sub.endpoint,
+              keys,
+            }, payload, pinnedAgent ? { agent: pinnedAgent } : undefined)
+            sentCount++
           }
-          else {
-            logger.error(error as Error, `[Push] Error sending to user ${userId}:`)
+          catch (error: unknown) {
+            if ((error as { statusCode?: number }).statusCode === 410 || (error as { statusCode?: number }).statusCode === 404) {
+              logger.info(`[Push] Subscription expired for user ${userId}, deleting...`)
+              await pushRepository.deleteWebSubscriptionById(sub.id)
+            }
+            else {
+              logger.error(error as Error, `[Push] Error sending to user ${userId}:`)
+            }
           }
-        }
-        finally {
-          pinnedAgent?.destroy()
+          finally {
+            pinnedAgent?.destroy()
+          }
         }
       }
+
+      await sendSubscriptions()
 
       if (sentCount > 0) {
         await pushRepository.updateLastPushSentAt(userId, now.toISOString())

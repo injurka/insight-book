@@ -86,10 +86,9 @@ export function checkImport(file: string, dependency: Dependency) {
   if (!request)
     return 'Use literal module specifiers so dependency checks can resolve every import.'
 
-  if (request.startsWith('@injurka/insight-book-plugin-') && !isPluginApi(request)) {
-    if (file !== '03.domain/plugin/built-in-plugins.ts' || !/^@injurka\/insight-book-plugin-[\w-]+$/.test(request))
-      return 'Load built-in plugins via the registry and share contracts via the plugin API.'
-  }
+  if (request.startsWith('@injurka/insight-book-plugin-') && !isPluginApi(request) && (file !== '03.domain/plugin/built-in-plugins.ts' || !/^@injurka\/insight-book-plugin-[\w-]+$/.test(request)))
+
+    return 'Load built-in plugins via the registry and share contracts via the plugin API.'
 
   const target = localTarget(file, request)
 

@@ -40,6 +40,21 @@ function oauthRedirect(location: string | URL) {
   return new Response(null, { status: 302, headers: { ...oauthHeaders, Location: String(location) } })
 }
 
+function oauthFailure(error: unknown, attempt: OAuthAttempt): OAuthStatus {
+  const conflict = error instanceof AppError && (
+    error.code === ERROR_CODES.AUTH.OAUTH_ALREADY_LINKED || error.code === ERROR_CODES.AUTH.EMAIL_ALREADY_EXISTS
+  )
+
+  if (!conflict) {
+    logger.warn({
+      reason: error instanceof AppError ? error.code : error instanceof Error ? error.name : 'unknown',
+      action: attempt.linkUserId ? 'link' : 'login',
+    }, 'Yandex OAuth callback failed')
+  }
+
+  return { status: 'error', error: conflict ? 'account_conflict' : 'failed' }
+}
+
 async function resolveOAuthResult(attempt: OAuthAttempt, code?: string, providerError?: string): Promise<OAuthStatus> {
   if (providerError || !code)
     return { status: 'error', error: providerError === 'access_denied' ? 'cancelled' : 'failed' }
@@ -64,18 +79,7 @@ async function resolveOAuthResult(attempt: OAuthAttempt, code?: string, provider
     return { status: 'success', ...await authSessionService.create(decoded.userId) }
   }
   catch (error) {
-    const conflict = error instanceof AppError && (
-      error.code === ERROR_CODES.AUTH.OAUTH_ALREADY_LINKED || error.code === ERROR_CODES.AUTH.EMAIL_ALREADY_EXISTS
-    )
-
-    if (!conflict) {
-      logger.warn({
-        reason: error instanceof AppError ? error.code : error instanceof Error ? error.name : 'unknown',
-        action: attempt.linkUserId ? 'link' : 'login',
-      }, 'Yandex OAuth callback failed')
-    }
-
-    return { status: 'error', error: conflict ? 'account_conflict' : 'failed' }
+    return oauthFailure(error, attempt)
   }
 }
 
@@ -240,7 +244,7 @@ export const authRouter = new Elysia({ prefix: '/api/auth' })
     const result = await resolveOAuthResult(attempt, code, query.has('error') ? query.get('error') || 'failed' : undefined)
     completeOAuthAttempt(attempt, result)
 
-    if (attempt.mode !== 'web') {
+    const nativeResult = () => {
       const page = result.status === 'error'
         ? result.error === 'cancelled' ? 'cancelled' : 'failed'
         : attempt.linkUserId ? 'linked' : 'success'
@@ -251,6 +255,10 @@ export const authRouter = new Elysia({ prefix: '/api/auth' })
         new URL('insightbook://auth/yandex/return'),
         true,
       )
+    }
+
+    if (attempt.mode !== 'web') {
+      return nativeResult()
     }
 
     if (attempt.linkUserId) {

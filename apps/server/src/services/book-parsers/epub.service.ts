@@ -279,7 +279,7 @@ async function externalizeImages(
 
 function openEpub(filePath: string, EPub: typeof import('epub2').EPub): Promise<EpubInstance> {
   return new Promise((resolve, reject) => {
-    const epub = new EPub(filePath, IMAGE_ROOT) as unknown as EpubInstance
+    const epub = new EPub(filePath, IMAGE_ROOT) as EpubInstance
     epub.on('error', error => reject(unreadableBook(String(error))))
     epub.on('end', () => resolve(epub))
     epub.parse()
@@ -297,11 +297,11 @@ export async function processEpub(filePath: string, filename: string, userId: nu
     const builder = new HtmlPageBuilder()
     const targets = new Map<string, number>()
 
-    for (const item of epub.spine?.contents || []) {
+    async function appendChapter(item: NonNullable<EpubInstance['spine']>['contents'][number]) {
       const html = await readChapter(epub, item.id)
 
       if (!html)
-        continue
+        return
 
       const root = parseHtml(html)
       root.querySelectorAll('script, style').forEach(node => node.remove())
@@ -339,6 +339,10 @@ export async function processEpub(filePath: string, filename: string, userId: nu
 
       if (imageOnlyChapter)
         builder.forcePageBreak()
+    }
+
+    for (const item of epub.spine?.contents || []) {
+      await appendChapter(item)
     }
 
     const pages = builder.finalize()

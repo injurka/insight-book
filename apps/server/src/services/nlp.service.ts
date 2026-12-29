@@ -39,11 +39,11 @@ export async function tokenizePlainText(text: string, language: string, baseSent
   const sentences: PlainTextSentence[] = []
   let currentSentId = baseSentId
 
-  for (const raw of rawSentences) {
+  async function tokenizeSentence(raw: string) {
     const trimmed = raw.trim()
 
     if (!trimmed)
-      continue
+      return
 
     const tokens = await tokenizeText(raw, lang)
     const finalTokens: PlainTextToken[] = []
@@ -76,6 +76,10 @@ export async function tokenizePlainText(text: string, language: string, baseSent
       rawSent: trimmed,
       tokens: finalTokens,
     })
+  }
+
+  for (const raw of rawSentences) {
+    await tokenizeSentence(raw)
   }
 
   return { sentences }

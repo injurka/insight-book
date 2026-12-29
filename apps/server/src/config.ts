@@ -102,7 +102,7 @@ if (env.NODE_ENV === 'production' && env.AUTH_MODE === 'multi') {
   }
 }
 
-// --- Dynamic Derived Paths ---
+/** --- Dynamic Derived Paths --- */
 export const DB_PATH = env.DB_PATH || path.resolve(process.cwd(), 'db', 'insight-book.sqlite')
 export const CATALOG_DB_PATH = env.CATALOG_DB_PATH || path.resolve(process.cwd(), 'db', 'catalog.sqlite')
 export const UPLOADS_PATH = env.UPLOADS_PATH || path.resolve(process.cwd(), 'uploads')
@@ -114,7 +114,7 @@ export const DATABASE_URL = env.DATABASE_URL || `file:${DB_PATH}`
 export const CATALOG_DATABASE_URL = env.CATALOG_DATABASE_URL || env.BUNNY_DATABASE_URL || `file:${CATALOG_DB_PATH}`
 export const CATALOG_DATABASE_AUTH_TOKEN = env.CATALOG_DATABASE_AUTH_TOKEN || env.BUNNY_DATABASE_AUTH_TOKEN
 
-// --- Export validated env constants ---
+/** --- Export validated env constants --- */
 export const {
   NODE_ENV,
   PORT,
@@ -232,7 +232,7 @@ export const CORS_HEADERS = {
   'Access-Control-Max-Age': '86400',
 }
 
-// CORS headers with Allow-Origin resolved against the request origin.
+/** CORS headers with Allow-Origin resolved against the request origin. */
 export function corsHeadersFor(origin: string | null, requestHeaders?: string | null): Record<string, string> {
   const originAllowed = Boolean(origin && isAllowedOrigin(origin))
   const allowOrigin = originAllowed && origin ? origin : FRONTEND_URL

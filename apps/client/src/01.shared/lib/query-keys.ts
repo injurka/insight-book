@@ -27,7 +27,7 @@ export function scopedQueryKey(key: EntryKey): EntryKey {
   return [...key, authQueryScope.value]
 }
 
-// A family may include a language, a page or filters before the account revision.
+/** A family may include a language, a page or filters before the account revision. */
 export function scopedQueryFilter(key: EntryKey): UseQueryEntryFilter {
   const scope = authQueryScope.value
 

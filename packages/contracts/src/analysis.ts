@@ -112,8 +112,7 @@ export const BatchAnalysisResultItemSchema = z.object({
 
 export const BatchAnalysisResponseSchema = z.array(BatchAnalysisResultItemSchema)
 
-// ── Analysis Request DTOs ───────────────────────────────────────────────────
-
+/** ── Analysis Request DTOs ─────────────────────────────────────────────────── */
 export const AnalyzeSentenceRequestSchema = z.object({
   sentence: z.string()
     .min(1, 'Предложение не может быть пустым')

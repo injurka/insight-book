@@ -100,8 +100,7 @@ export const DictionaryPageSchema = z.object({
   deckCounts: z.array(z.object({ deckId: z.number(), count: z.number() })),
 })
 
-// ── Dictionary Request DTOs ─────────────────────────────────────────────────
-
+/** ── Dictionary Request DTOs ───────────────────────────────────────────────── */
 export const UpsertUserDictRequestSchema = z.object({
   word: z.string().min(1, 'Слово обязательно'),
   transcription: z.string().nullable().optional(),

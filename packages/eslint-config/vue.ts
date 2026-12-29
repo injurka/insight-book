@@ -7,6 +7,7 @@ export interface InsightBookVueConfigOptions {
 
 export function insightBookVueConfig({ ignores = [] }: InsightBookVueConfigOptions = {}) {
   return antfu({
+    antislop: true,
     typescript: true,
     vue: true,
     formatters: true,
@@ -91,5 +92,7 @@ export function insightBookVueConfig({ ignores = [] }: InsightBookVueConfigOptio
         ],
       }],
     },
+  }).override('antfu/antislop/rules/universal', {
+    rules: { 'slop/no-em-dash': 'off' },
   })
 }

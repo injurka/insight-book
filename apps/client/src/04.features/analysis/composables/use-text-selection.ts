@@ -27,7 +27,7 @@ function clearSelectionRanges() {
     if (sel.removeAllRanges)
       sel.removeAllRanges()
     else if ('empty' in sel)
-      (sel as unknown as { empty: () => void }).empty()
+      sel.empty()
   }
 }
 

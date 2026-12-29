@@ -78,25 +78,29 @@ async function pageTerms(
   const words: Occurrence[] = []
   const tokenizer = getTokenizer(language)
 
+  async function collectSentence(sentence: string) {
+    const tokens: ProfileToken[] = language === 'en'
+      ? tokenizeEnglishProfile(sentence, lemmas)
+      : await tokenizer.tokenize(sentence)
+
+    for (const token of tokens) {
+      const form = normalizeTerm(token.word)
+
+      if (!/^\p{L}[\p{L}\p{M}\p{N}'・-]*$/u.test(form))
+        continue
+
+      words.push({
+        word: token.lemma ? normalizeTerm(token.lemma) : form,
+        form,
+        functional: token.pos === 'u',
+        name: Boolean(token.entity || /^n[rst]/u.test(token.pos)),
+      })
+    }
+  }
+
   for (const text of blocks) {
     for (const sentence of splitIntoSentences(text, language)) {
-      const tokens: ProfileToken[] = language === 'en'
-        ? tokenizeEnglishProfile(sentence, lemmas)
-        : await tokenizer.tokenize(sentence)
-
-      for (const token of tokens) {
-        const form = normalizeTerm(token.word)
-
-        if (!/^\p{L}[\p{L}\p{M}\p{N}'・-]*$/u.test(form))
-          continue
-
-        words.push({
-          word: token.lemma ? normalizeTerm(token.lemma) : form,
-          form,
-          functional: token.pos === 'u',
-          name: Boolean(token.entity || /^n[rst]/u.test(token.pos)),
-        })
-      }
+      await collectSentence(sentence)
     }
   }
 
@@ -137,32 +141,36 @@ export async function collectReadingVocabulary(pages: VocabularyPage[], manga: b
 
     covered.push(page.pageNum)
 
-    for (const { word, name, form, functional } of terms) {
-      let entry = entries.get(word)
+    const addTerms = (terms: Occurrence[]) => {
+      for (const { word, name, form, functional } of terms) {
+        let entry = entries.get(word)
 
-      if (!entry) {
-        entry = {
-          word,
-          name,
-          functional,
-          forms: [],
-          pages: [],
+        if (!entry) {
+          entry = {
+            word,
+            name,
+            functional,
+            forms: [],
+            pages: [],
+          }
+          entries.set(word, entry)
         }
-        entries.set(word, entry)
+
+        if (form !== word && entry.forms.length < 8 && !entry.forms.includes(form))
+          entry.forms.push(form)
+
+        entry.name &&= name
+        entry.functional &&= functional
+        const last = entry.pages.at(-1)
+
+        if (last?.[0] === page.pageNum)
+          last[1]++
+        else
+          entry.pages.push([page.pageNum, 1])
       }
-
-      if (form !== word && entry.forms.length < 8 && !entry.forms.includes(form))
-        entry.forms.push(form)
-
-      entry.name &&= name
-      entry.functional &&= functional
-      const last = entry.pages.at(-1)
-
-      if (last?.[0] === page.pageNum)
-        last[1]++
-      else
-        entry.pages.push([page.pageNum, 1])
     }
+
+    addTerms(terms)
   }
 
   return { covered, words: [...entries.values()] }

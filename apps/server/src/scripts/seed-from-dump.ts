@@ -74,12 +74,12 @@ async function selectDump(
 ): Promise<DumpContents> {
   const candidates = specificDump ? [specificDump] : (await source.listDumpFolders('dumps')).sort().reverse()
 
-  for (const candidate of candidates) {
+  async function readCandidate(candidate: string) {
     const prefix = candidate.endsWith('/') ? candidate : `${candidate}/`
     const manifest = await readDumpManifest(source, prefix)
 
     if (!manifest && (!specificDump || isVersionedDumpPrefix(prefix)))
-      continue
+      return null
 
     const listed = new Set((await source.listFilesInFolder(prefix, { strict: true }))
       .filter(key => key.startsWith(prefix))
@@ -91,7 +91,7 @@ async function selectDump(
       if (specificDump)
         throw new Error(`Dump is incomplete: missing ${missing.join(', ')}`)
 
-      continue
+      return null
     }
 
     if (manifest && manifest.every(file => listed.has(file)))
@@ -102,13 +102,22 @@ async function selectDump(
       const files = [...listed].filter(isDumpFile)
 
       if (files.length === 0)
-        continue
+        return null
 
       if (!silent)
         logger.warn('Restoring an explicitly selected legacy dump without a completion manifest.')
 
       return { prefix, files }
     }
+
+    return null
+  }
+
+  for (const candidate of candidates) {
+    const dump = await readCandidate(candidate)
+
+    if (dump)
+      return dump
   }
 
   throw new Error(specificDump

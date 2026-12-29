@@ -10,8 +10,10 @@ interface Sized {
   sizeBytes: number
 }
 
-// The first access after upgrading also repairs a missing counter. All writers
-// share the cacheUsage object store, so IndexedDB serializes changes across tabs.
+/**
+ * The first access after upgrading also repairs a missing counter. All writers
+ * share the cacheUsage object store, so IndexedDB serializes changes across tabs.
+ */
 export async function getTrackedScopeBytes(scope: string, repair = false) {
   const saved = await db.cacheUsage.get(scope)
 
@@ -38,7 +40,7 @@ export async function getTrackedScopeBytes(scope: string, repair = false) {
   })
 }
 
-// Called in the same transaction as the corresponding mutation.
+/** Called in the same transaction as the corresponding mutation. */
 export async function adjustUsage(scope: string, delta: number) {
   if (!delta)
     return

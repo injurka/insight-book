@@ -61,6 +61,10 @@ export function trackConfiguredUsage(
   )
 }
 
+function normalizeTokenCount(value: number) {
+  return Number.isSafeInteger(value) && value > 0 ? value : 0
+}
+
 export async function trackTokenUsage(
   userId: number,
   action: string,
@@ -73,8 +77,8 @@ export async function trackTokenUsage(
   provider?: string,
   reservation?: TokenReservation,
 ) {
-  inputTokens = Number.isSafeInteger(inputTokens) && inputTokens > 0 ? inputTokens : 0
-  outputTokens = Number.isSafeInteger(outputTokens) && outputTokens > 0 ? outputTokens : 0
+  inputTokens = normalizeTokenCount(inputTokens)
+  outputTokens = normalizeTokenCount(outputTokens)
 
   if (!userId || (!inputTokens && !outputTokens && !audioDuration?.inputAudioSeconds && !audioDuration?.outputAudioSeconds))
     return

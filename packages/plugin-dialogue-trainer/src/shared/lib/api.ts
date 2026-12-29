@@ -20,7 +20,7 @@ function extractLlmResult<T>(res: { success: boolean, data?: unknown, text?: str
   }
 
   if (isJson === false && typeof res.text === 'string') {
-    return res.text as unknown as T
+    return res.text as T
   }
 
   return (res.data ?? null) as T | null
@@ -92,7 +92,7 @@ export async function requestTtsAudio(text: string, voice?: string): Promise<str
       const res = await api.request<{ audioBase64: string }>('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: payload as unknown as Record<string, unknown>,
+        body: { ...payload },
       })
 
       return res?.audioBase64 || null
@@ -140,7 +140,7 @@ export async function requestNlpTokenize(text: string, language: string, baseSen
       return await api.request<ServerTokenizeResult>('/api/nlp/tokenize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: payload as unknown as Record<string, unknown>,
+        body: { ...payload },
       })
     }
 

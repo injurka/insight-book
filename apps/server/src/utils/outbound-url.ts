@@ -259,7 +259,7 @@ export function createPinnedLookup(target: ResolvedOutboundTarget) {
 export function createPinnedHttpsAgent(target: ResolvedOutboundTarget): https.Agent {
   return new https.Agent({
     keepAlive: false,
-    lookup: createPinnedLookup(target) as unknown as https.AgentOptions['lookup'],
+    lookup: createPinnedLookup(target) as https.AgentOptions['lookup'],
     servername: net.isIP(target.hostname) ? undefined : target.hostname,
   })
 }
@@ -267,7 +267,7 @@ export function createPinnedHttpsAgent(target: ResolvedOutboundTarget): https.Ag
 export function createPinnedHttpAgent(target: ResolvedOutboundTarget): http.Agent {
   return new http.Agent({
     keepAlive: false,
-    lookup: createPinnedLookup(target) as unknown as http.AgentOptions['lookup'],
+    lookup: createPinnedLookup(target) as http.AgentOptions['lookup'],
   })
 }
 

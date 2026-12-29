@@ -22,7 +22,7 @@ export class Flashcard implements UserDictItem {
   grammarNote!: string | null
   vocabularyNote!: string | null
 
-  // FSRS Fields
+  /** FSRS Fields */
   state!: number
   due!: string
   stability!: number

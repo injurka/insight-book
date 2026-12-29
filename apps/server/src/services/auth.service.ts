@@ -289,36 +289,38 @@ export class AuthService {
 
       const existing = email && await this.userRepo.findByEmail(email)
 
-      if (existing) {
-        if (existing.yandexId === yandexId)
-          return jwt.sign({ userId: existing.id }, JWT_SECRET, { expiresIn: '30d' })
-
-        // A matching email does not authorize linking to an existing InsightBook account.
+      if (existing && existing.yandexId !== yandexId)
         throw new AppError(409, ERROR_CODES.AUTH.EMAIL_ALREADY_EXISTS, 'Sign in to the existing account and link Yandex in settings')
+
+      if (existing)
+        return jwt.sign({ userId: existing.id }, JWT_SECRET, { expiresIn: '30d' })
+
+      const createYandexUser = async () => {
+        let username = userData.login || `yandex_${yandexId}`
+
+        if (await this.userRepo.findByUsername(username))
+          username = `yandex_${yandexId}_${crypto.randomUUID().slice(0, 8)}`
+
+        try {
+          user = await this.userRepo.createUser({
+            email,
+            yandexId,
+            username,
+            passwordHash: '',
+            avatarUrl: (userData.default_avatar_id && !userData.is_avatar_empty)
+              ? `https://avatars.yandex.net/get-yapic/${userData.default_avatar_id}/islands-200`
+              : null,
+          })
+        }
+        catch (error) {
+          user = await this.userRepo.findByYandexId(yandexId)
+
+          if (!user)
+            throw error
+        }
       }
 
-      let username = userData.login || `yandex_${yandexId}`
-
-      if (await this.userRepo.findByUsername(username))
-        username = `yandex_${yandexId}_${crypto.randomUUID().slice(0, 8)}`
-
-      try {
-        user = await this.userRepo.createUser({
-          email,
-          yandexId,
-          username,
-          passwordHash: '',
-          avatarUrl: (userData.default_avatar_id && !userData.is_avatar_empty)
-            ? `https://avatars.yandex.net/get-yapic/${userData.default_avatar_id}/islands-200`
-            : null,
-        })
-      }
-      catch (error) {
-        user = await this.userRepo.findByYandexId(yandexId)
-
-        if (!user)
-          throw error
-      }
+      await createYandexUser()
     }
 
     if (!user)

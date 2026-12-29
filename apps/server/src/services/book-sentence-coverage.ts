@@ -100,7 +100,7 @@ async function countBookSentences({ bookId, type, language, targetLanguage }: Co
   for (let i = 0; i < ids.length; i += 100) {
     const batch = await bookRepository.getCoverageContent(bookId, manga, ids.slice(i, i + 100))
 
-    for (const page of batch) {
+    function countPage(page: typeof batch[number]) {
       const counts = new Map<string, number>()
 
       for (const text of getTexts(page.content)) {
@@ -115,6 +115,10 @@ async function countBookSentences({ bookId, type, language, targetLanguage }: Co
 
       rememberPage(missing.get(page.id)!, counts)
       include(counts)
+    }
+
+    for (const page of batch) {
+      countPage(page)
     }
   }
 

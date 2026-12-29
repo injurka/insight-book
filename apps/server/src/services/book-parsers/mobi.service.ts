@@ -35,6 +35,28 @@ export function decompressPalmDocLz77(data: Uint8Array, maxOutputBytes = MAX_MOB
   const out: number[] = []
   let i = 0
 
+  function copyBackReference(b: number) {
+    const next = data[++i]
+    const dist = (((b & 0x3F) << 8) | next) >> 3
+    const len = (next & 0x07) + 3
+    const start = out.length - dist
+
+    for (let k = 0; k < len; k++) {
+      const idx = start + k
+      out.push(idx >= 0 && idx < out.length ? out[idx] : 0x20)
+    }
+
+    i++
+  }
+
+  function copyLiterals(count: number) {
+    i++
+
+    for (let k = 0; k < count && i < data.length; k++, i++) {
+      out.push(data[i])
+    }
+  }
+
   while (i < data.length) {
     if (out.length > maxOutputBytes) {
       throw new Error('MOBI record exceeds maximum decompressed size')
@@ -47,12 +69,7 @@ export function decompressPalmDocLz77(data: Uint8Array, maxOutputBytes = MAX_MOB
       i++
     }
     else if (b >= 0x01 && b <= 0x08) {
-      const count = b
-      i++
-
-      for (let k = 0; k < count && i < data.length; k++, i++) {
-        out.push(data[i])
-      }
+      copyLiterals(b)
     }
     else if (b >= 0x09 && b <= 0x7F) {
       out.push(b)
@@ -62,17 +79,7 @@ export function decompressPalmDocLz77(data: Uint8Array, maxOutputBytes = MAX_MOB
       if (i + 1 >= data.length)
         break
 
-      const next = data[++i]
-      const dist = (((b & 0x3F) << 8) | next) >> 3
-      const len = (next & 0x07) + 3
-      const start = out.length - dist
-
-      for (let k = 0; k < len; k++) {
-        const idx = start + k
-        out.push(idx >= 0 && idx < out.length ? out[idx] : 0x20)
-      }
-
-      i++
+      copyBackReference(b)
     }
     else {
       // 0xC0..0xFF: space (0x20) followed by (b ^ 0x80)
@@ -91,10 +98,7 @@ function trimTrailingRecordData(record: Uint8Array, extraDataFlags: number): Uin
   let end = record.length
 
   // Bits 1..15 represent trailing variable-length entries
-  for (let flags = extraDataFlags >> 1; flags > 0; flags >>= 1) {
-    if ((flags & 1) === 0)
-      continue
-
+  function readTrailingSize() {
     let size = 0
     let shift = 0
     let pos = end - 1
@@ -108,6 +112,15 @@ function trimTrailingRecordData(record: Uint8Array, extraDataFlags: number): Uin
       if ((byte & 0x80) !== 0)
         break
     }
+
+    return size
+  }
+
+  for (let flags = extraDataFlags >> 1; flags > 0; flags >>= 1) {
+    if ((flags & 1) === 0)
+      continue
+
+    const size = readTrailingSize()
 
     if (size > 0 && size <= end) {
       end -= size
@@ -194,7 +207,7 @@ export function parseMobiBuffer(bytes: Uint8Array, filename: string): ParsedMobi
     && rec0[18] === 0x42 // 'B'
     && rec0[19] === 0x49 // 'I'
 
-  if (hasMobiMagic) {
+  function readMobiHeader() {
     if (rec0View.getUint16(12, false) !== 0)
       throw new Error('DRM-protected MOBI files are not supported')
 
@@ -224,70 +237,88 @@ export function parseMobiBuffer(bytes: Uint8Array, filename: string): ParsedMobi
         && rec0[exthOffset + 3] === 0x48 // 'H'
 
       if (isExthMagic) {
-        const exthCount = rec0View.getUint32(exthOffset + 8, false)
-        let pos = exthOffset + 12
-
-        for (let i = 0; i < exthCount && pos + 8 <= rec0.byteLength; i++) {
-          const recordType = rec0View.getUint32(pos, false)
-          const recordLen = rec0View.getUint32(pos + 4, false)
-
-          if (recordLen < 8 || pos + recordLen > rec0.byteLength)
-            break
-
-          const valueBytes = rec0.subarray(pos + 8, pos + recordLen)
-          const valueStr = decodeCleanString(valueBytes, charset)
-
-          if (valueStr) {
-            if (recordType === 100) {
-              exthAuthors.push(valueStr)
-            }
-            else if (recordType === 503 && !exthTitle) {
-              exthTitle = valueStr
-            }
-            else if (recordType === 524 && !exthLanguage) {
-              exthLanguage = valueStr
-            }
-          }
-
-          pos += recordLen
-        }
+        readExthRecords(exthOffset)
       }
     }
   }
 
-  const maxTextRecord = Math.min(textRecordCount, numRecords - 1)
-  const decompressedChunks: Uint8Array[] = []
-  let totalDecompressedBytes = 0
+  function readExthRecords(exthOffset: number) {
+    const exthCount = rec0View.getUint32(exthOffset + 8, false)
+    let pos = exthOffset + 12
 
-  for (let recIdx = 1; recIdx <= maxTextRecord; recIdx++) {
-    let rawRecord = getRecord(recIdx)
+    for (let i = 0; i < exthCount && pos + 8 <= rec0.byteLength; i++) {
+      const recordType = rec0View.getUint32(pos, false)
+      const recordLen = rec0View.getUint32(pos + 4, false)
 
-    if (extraDataFlags > 0) {
-      rawRecord = trimTrailingRecordData(rawRecord, extraDataFlags)
+      if (recordLen < 8 || pos + recordLen > rec0.byteLength)
+        break
+
+      const valueBytes = rec0.subarray(pos + 8, pos + recordLen)
+      const valueStr = decodeCleanString(valueBytes, charset)
+
+      applyMetadata(recordType, valueStr)
+
+      pos += recordLen
     }
-
-    const decompressed = compression === 2
-      ? decompressPalmDocLz77(rawRecord)
-      : rawRecord
-
-    totalDecompressedBytes += decompressed.byteLength
-
-    if (totalDecompressedBytes > MAX_MOBI_TOTAL_TEXT_BYTES) {
-      throw new Error('MOBI book exceeds maximum decompressed text size')
-    }
-
-    decompressedChunks.push(decompressed)
   }
 
-  const combinedTextBytes = new Uint8Array(totalDecompressedBytes)
-  let writeOffset = 0
-
-  for (const chunk of decompressedChunks) {
-    combinedTextBytes.set(chunk, writeOffset)
-    writeOffset += chunk.byteLength
+  function applyMetadata(recordType: number, valueStr: string) {
+    if (valueStr) {
+      if (recordType === 100) {
+        exthAuthors.push(valueStr)
+      }
+      else if (recordType === 503 && !exthTitle) {
+        exthTitle = valueStr
+      }
+      else if (recordType === 524 && !exthLanguage) {
+        exthLanguage = valueStr
+      }
+    }
   }
 
-  const decodedText = decodeTextBuffer(combinedTextBytes, charset)
+  if (hasMobiMagic) {
+    readMobiHeader()
+  }
+
+  function readTextRecords() {
+    const maxTextRecord = Math.min(textRecordCount, numRecords - 1)
+    const decompressedChunks: Uint8Array[] = []
+    let totalDecompressedBytes = 0
+
+    for (let recIdx = 1; recIdx <= maxTextRecord; recIdx++) {
+      let rawRecord = getRecord(recIdx)
+
+      if (extraDataFlags > 0) {
+        rawRecord = trimTrailingRecordData(rawRecord, extraDataFlags)
+      }
+
+      const decompressed = compression === 2
+        ? decompressPalmDocLz77(rawRecord)
+        : rawRecord
+
+      totalDecompressedBytes += decompressed.byteLength
+
+      if (totalDecompressedBytes > MAX_MOBI_TOTAL_TEXT_BYTES) {
+        throw new Error('MOBI book exceeds maximum decompressed text size')
+      }
+
+      decompressedChunks.push(decompressed)
+    }
+
+    const combinedTextBytes = new Uint8Array(totalDecompressedBytes)
+    let writeOffset = 0
+
+    for (const chunk of decompressedChunks) {
+      combinedTextBytes.set(chunk, writeOffset)
+      writeOffset += chunk.byteLength
+    }
+
+    const decodedText = decodeTextBuffer(combinedTextBytes, charset)
+
+    return decodedText
+  }
+
+  const decodedText = readTextRecords()
 
   const normalizedHtml = decodedText
     .replace(/<mbp:pagebreak\s*\/?>/gi, '<hr/>')
@@ -306,15 +337,42 @@ export function parseMobiBuffer(bytes: Uint8Array, filename: string): ParsedMobi
     }
   }
 
+  function appendHeading(node: Element, tag: string) {
+    const text = $(node).text().replace(/\s+/g, ' ').trim()
+
+    if (text) {
+      appendSample(text)
+      const level = Number.parseInt(tag.slice(1), 10) || 1
+      const order = toc.length
+      const pageNum = pageBuilder.getPageNumForNextBlock(text.length)
+
+      toc.push({
+        id: `sec-${order}`,
+        href: '',
+        title: text,
+        order,
+        level,
+        pageNum,
+      })
+
+      pageBuilder.pushBlock(`<${tag}>${escapeHtml(text)}</${tag}>\n`, text.length)
+      pushedBlocksCount++
+    }
+  }
+
+  function appendText(data: string) {
+    const text = (data || '').replace(/\s+/g, ' ').trim()
+
+    if (text) {
+      appendSample(text)
+      pageBuilder.pushBlock(`<p>${escapeHtml(text)}</p>\n`, text.length)
+      pushedBlocksCount++
+    }
+  }
+
   const walkNode = (node: AnyNode): void => {
     if (node.type === 'text') {
-      const text = (node.data || '').replace(/\s+/g, ' ').trim()
-
-      if (text) {
-        appendSample(text)
-        pageBuilder.pushBlock(`<p>${escapeHtml(text)}</p>\n`, text.length)
-        pushedBlocksCount++
-      }
+      appendText(node.data)
 
       return
     }
@@ -334,26 +392,7 @@ export function parseMobiBuffer(bytes: Uint8Array, filename: string): ParsedMobi
     }
 
     if (HEADING_TAGS.has(tag)) {
-      const text = $(node).text().replace(/\s+/g, ' ').trim()
-
-      if (text) {
-        appendSample(text)
-        const level = Number.parseInt(tag.slice(1), 10) || 1
-        const order = toc.length
-        const pageNum = pageBuilder.getPageNumForNextBlock(text.length)
-
-        toc.push({
-          id: `sec-${order}`,
-          href: '',
-          title: text,
-          order,
-          level,
-          pageNum,
-        })
-
-        pageBuilder.pushBlock(`<${tag}>${escapeHtml(text)}</${tag}>\n`, text.length)
-        pushedBlocksCount++
-      }
+      appendHeading(node, tag)
 
       return
     }
@@ -361,14 +400,12 @@ export function parseMobiBuffer(bytes: Uint8Array, filename: string): ParsedMobi
     const children = $(node).contents().toArray()
     const hasBlockChild = children.some(child => isElementNode(child) && ALL_BLOCK_TAGS.has(child.tagName.toLowerCase()))
 
-    if (hasBlockChild || CONTAINER_TAGS.has(tag)) {
-      if (hasBlockChild) {
-        for (const child of children) {
-          walkNode(child)
-        }
-
-        return
+    if (hasBlockChild) {
+      for (const child of children) {
+        walkNode(child)
       }
+
+      return
     }
 
     if (LEAF_BLOCK_TAGS.has(tag) || CONTAINER_TAGS.has(tag)) {
@@ -383,26 +420,30 @@ export function parseMobiBuffer(bytes: Uint8Array, filename: string): ParsedMobi
     }
   }
 
-  const bodyEl = $('body').get(0)
+  function appendBody() {
+    const bodyEl = $('body').get(0)
 
-  if (bodyEl) {
-    for (const child of $(bodyEl).contents().toArray()) {
-      walkNode(child)
+    if (bodyEl) {
+      for (const child of $(bodyEl).contents().toArray()) {
+        walkNode(child)
+      }
+    }
+
+    if (pushedBlocksCount === 0 && decodedText.trim()) {
+      const paragraphs = decodedText
+        .replace(/<[^>]+>/g, '\n')
+        .split(/\r?\n\s*\n/)
+        .map(p => p.replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+
+      for (const para of paragraphs) {
+        appendSample(para)
+        pageBuilder.pushBlock(`<p>${escapeHtml(para)}</p>\n`, para.length)
+      }
     }
   }
 
-  if (pushedBlocksCount === 0 && decodedText.trim()) {
-    const paragraphs = decodedText
-      .replace(/<[^>]+>/g, '\n')
-      .split(/\r?\n\s*\n/)
-      .map(p => p.replace(/\s+/g, ' ').trim())
-      .filter(Boolean)
-
-    for (const para of paragraphs) {
-      appendSample(para)
-      pageBuilder.pushBlock(`<p>${escapeHtml(para)}</p>\n`, para.length)
-    }
-  }
+  appendBody()
 
   const pages = pageBuilder.finalize()
   const fallbackTitle = filename.replace(/\.(?:mobi|azw3?|prc)$/i, '')

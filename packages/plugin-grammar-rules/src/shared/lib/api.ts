@@ -52,7 +52,7 @@ function readLlmResponse<T>(res: { success: boolean, data?: T, text?: string }, 
   }
 
   if (json === false && typeof res.text === 'string') {
-    return res.text as unknown as T
+    return res.text as T
   }
 
   return res.data ?? null

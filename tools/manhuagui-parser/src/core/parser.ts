@@ -100,25 +100,7 @@ export async function downloadChapter(
   const DELAY_BETWEEN_PAGES = 1000
   let downloadedCount = 0
 
-  for (let p = 1; p <= chapter.pages; p++) {
-    await page.evaluate((pageNum) => {
-      const reader = (window as Window & { SMH?: { reader?: { goto: (p: number) => void } } }).SMH?.reader
-      if (reader) {
-        reader.goto(pageNum)
-      }
-      else {
-        const select = document.querySelector('#pageSelect') as HTMLSelectElement
-        if (select) {
-          select.value = pageNum.toString()
-          select.dispatchEvent(new Event('change'))
-        }
-        else {
-          window.location.hash = `#p=${pageNum}`
-          window.dispatchEvent(new Event('hashchange'))
-        }
-      }
-    }, p)
-
+  async function resolvePageImage(p: number) {
     let imgUrl = ''
     for (let retry = 0; retry < 3; retry++) {
       try {
@@ -153,6 +135,29 @@ export async function downloadChapter(
         await sleep(2000)
       }
     }
+    return imgUrl
+  }
+
+  for (let p = 1; p <= chapter.pages; p++) {
+    await page.evaluate((pageNum) => {
+      const reader = (window as Window & { SMH?: { reader?: { goto: (p: number) => void } } }).SMH?.reader
+      if (reader) {
+        reader.goto(pageNum)
+      }
+      else {
+        const select = document.querySelector('#pageSelect') as HTMLSelectElement
+        if (select) {
+          select.value = pageNum.toString()
+          select.dispatchEvent(new Event('change'))
+        }
+        else {
+          window.location.hash = `#p=${pageNum}`
+          window.dispatchEvent(new Event('hashchange'))
+        }
+      }
+    }, p)
+
+    let imgUrl = await resolvePageImage(p)
 
     if (!isNewPageImage(imgUrl, prevSrc) || seen.has(imgUrl)) {
       throw new Error(`Не удалось получить ссылку для страницы ${p}`)

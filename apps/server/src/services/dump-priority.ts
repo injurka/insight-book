@@ -2,8 +2,10 @@ import { and, gte, inArray } from 'drizzle-orm'
 import { db } from '../db'
 import { importDiagnostics } from '../db/schema'
 
-// Workers and CLI backups do not share memory with the API. Only recent
-// activity should hold up a backup after an abandoned upload or worker exit.
+/**
+ * Workers and CLI backups do not share memory with the API. Only recent
+ * activity should hold up a backup after an abandoned upload or worker exit.
+ */
 export async function hasActiveImport() {
   const row = await db.query.importDiagnostics.findFirst({
     columns: { id: true },
@@ -13,8 +15,10 @@ export async function hasActiveImport() {
   return !!row
 }
 
-// Bound the total pause per dump. Under sustained traffic continue with
-// a single transfer instead of starving the nightly backup indefinitely.
+/**
+ * Bound the total pause per dump. Under sustained traffic continue with
+ * a single transfer instead of starving the nightly backup indefinitely.
+ */
 export function dumpPriority(log: (msg: string) => void, busy = hasActiveImport, sleep = (ms: number) => Bun.sleep(ms)) {
   let remaining = 300_000
   let checkAfter = 0

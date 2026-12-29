@@ -79,38 +79,48 @@ export class BookAnalysisService {
       if (!pages.length)
         throw new AppError(400, ERROR_CODES.BOOK.NO_PAGES_TO_ANALYZE, 'No pages to analyze')
 
-      let excerpt = ''
+      function buildExcerpt() {
+        let excerpt = ''
 
-      for (const p of pages) {
-        if (excerpt.length >= 3000)
-          break
+        for (const p of pages) {
+          if (excerpt.length >= 3000)
+            break
 
-        const plainText = parseHtml(p.content).textContent
-        excerpt += `${plainText}\n`
+          const plainText = parseHtml(p.content).textContent
+          excerpt += `${plainText}\n`
+        }
+
+        excerpt = excerpt.substring(0, 3000)
+
+        return excerpt
       }
 
-      excerpt = excerpt.substring(0, 3000)
+      const excerpt = buildExcerpt()
 
       aiData = await analyzeBookExcerpt(userId, excerpt, config)
 
       const normLang = normalizeLanguageCode(book.language)
 
-      for (const p of pages) {
-        const plainText = parseHtml(p.content).textContent
+      function countPageTerms() {
+        for (const p of pages) {
+          const plainText = parseHtml(p.content).textContent
 
-        if (normLang === 'zh' || normLang === 'ja') {
-          const chars = plainText.match(/[\p{L}\p{N}]/gu) || []
-          totalItems += chars.length
+          if (normLang === 'zh' || normLang === 'ja') {
+            const chars = plainText.match(/[\p{L}\p{N}]/gu) || []
+            totalItems += chars.length
 
-          for (const c of chars) uniqueSet.add(c)
-        }
-        else {
-          const words = plainText.match(/[\p{L}\p{N}]+/gu) || []
-          totalItems += words.length
+            for (const c of chars) uniqueSet.add(c)
+          }
+          else {
+            const words = plainText.match(/[\p{L}\p{N}]+/gu) || []
+            totalItems += words.length
 
-          for (const w of words) uniqueSet.add(w.toLowerCase())
+            for (const w of words) uniqueSet.add(w.toLowerCase())
+          }
         }
       }
+
+      countPageTerms()
     }
 
     const tagsJson = JSON.stringify(aiData.tags || [])

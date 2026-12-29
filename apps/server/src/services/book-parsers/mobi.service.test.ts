@@ -4,10 +4,6 @@ import { decompressPalmDocLz77, parseMobiBuffer } from './mobi.service'
 
 describe('mobi.service', () => {
   it('decompresses PalmDOC LZ77 literals, space+char pairs, and backreferences', () => {
-    // Construct compressed stream for "the the!"
-    // 't' (0x74), 'h' (0x68), 'e' (0x65),
-    // 0x80 | dist=3, len=4 -> dist=3, len-3=1 -> (3 << 3) | 1 = 25 (0x19), preceded by ' ' (0x20)
-    // Wait: let's test space+char (0xC0..0xFF) + backreference (0x80..0xBF):
     // 'A', 'B', 'C', space+'D' (0x80 | 0x44 = 0xC4), backreference dist=5 len=3 ('ABC'):
     // dist = 5 -> (5 << 3) | (3 - 3) = 40 = 0x28 -> [0x80, 0x28]
     const compressed = new Uint8Array([

@@ -68,7 +68,7 @@ export type AnyRuleTest
     | SentenceScrambleTest
     | FindErrorTest
 
-// Legacy interface compatibility
+/** Legacy interface compatibility */
 export interface LegacyRuleTest {
   id: string
   ruleId: string
