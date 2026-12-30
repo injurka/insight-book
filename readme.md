@@ -166,6 +166,14 @@ docker exec -it docker-insight-book-server-1 bun ./src/cli.ts add <логин> <
 docker exec -it docker-insight-book-server-1 bun ./src/cli.ts passwd <логин> <новый_пароль>
 ```
 
+**Назначить тариф и его текущие лимиты**
+
+```bash
+docker exec -it docker-insight-book-server-1 bun ./src/cli.ts tier reader premium
+```
+
+Замените `reader` на логин, а `premium` на ID тарифа из админки. Команда заменяет персональные лимиты токенов и книг значениями тарифа. Если пользователь или тариф отсутствует, команда завершается с ошибкой и сохраняет прежние настройки.
+
 ### Бэкапы (S3 Dumps)
 При настроенном S3 вы можете вручную управлять дампами:
 ```bash

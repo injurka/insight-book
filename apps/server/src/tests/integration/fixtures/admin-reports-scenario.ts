@@ -1,19 +1,20 @@
 /* eslint-disable antfu/no-top-level-await */
 import assert from 'node:assert/strict'
-import { AuditReportSchema, ImportReportSchema, SystemReportSchema } from '@injurka/insight-book-contracts'
+import { AuditReportSchema, AuthLoginResponseSchema, AuthMeResponseSchema, BookReviewSchema, ImportReportSchema, PublicBooksResponseSchema, SystemReportSchema } from '@injurka/insight-book-contracts'
 import { migrate } from 'drizzle-orm/libsql/migrator'
 import jwt from 'jsonwebtoken'
 import { JWT_SECRET } from '../../../config'
-import { closeDatabases, db } from '../../../db'
-import { dumpLogs, importDiagnostics, users } from '../../../db/schema'
+import { client, closeDatabases, db } from '../../../db'
+import { books, dumpLogs, importDiagnostics, users } from '../../../db/schema'
 import { app } from '../../../index'
 import { hasActiveImport } from '../../../services/dump-priority'
 import { currentImport, observeImport, pruneImportDiagnostics, uploadImportAsset } from '../../../services/import-diagnostics'
 import { storageContext } from '../../../services/s3-diagnostics'
 import { S3Service } from '../../../services/s3.service'
 import { storageService } from '../../../services/storage.service'
+import { subscriptionTierService } from '../../../services/subscription-tier.service'
 
-function request(
+function apiRequest(
   userId: number,
   route: string,
   method = 'GET',
@@ -21,11 +22,25 @@ function request(
 ) {
   const token = jwt.sign({ userId }, JWT_SECRET, { expiresIn: '1m' })
 
-  return app.handle(new Request(`http://localhost/api/admin/${route}`, {
+  return app.handle(new Request(`http://localhost/api/${route}`, {
     method,
     headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }))
+}
+
+function request(
+  userId: number,
+  route: string,
+  method = 'GET',
+  body?: object,
+) {
+  return apiRequest(
+    userId,
+    `admin/${route}`,
+    method,
+    body,
+  )
 }
 
 async function admin(route: string, method = 'GET', body?: object) {
@@ -38,6 +53,126 @@ async function admin(route: string, method = 'GET', body?: object) {
   assert.ok(response.ok, `${method} ${route} returned ${response.status}`)
 
   return response.json()
+}
+
+async function bookModeration() {
+  const [book] = await db.insert(books).values({ userId: 2, title: 'Private', filePath: 'book' }).returning()
+  const path = `books/${book.id}`
+  const review = async () => BookReviewSchema.parse(await admin(`${path}/review`))
+  const decide = (body: object) => request(
+    1,
+    `${path}/public-status`,
+    'PATCH',
+    body,
+  )
+  const edit = (body: object) => apiRequest(
+    2,
+    path,
+    'PATCH',
+    body,
+  )
+  const catalog = async () => PublicBooksResponseSchema.parse(await (await apiRequest(1, 'books/public')).json())
+  const journal = async () => AuditReportSchema.parse(await admin(`reports/audit?entity=book&target=${book.id}`))
+
+  assert.equal((await edit({ publicStatus: 'pending' })).status, 200)
+  const first = await review()
+  const approval = { status: 'approved', revision: first.revision }
+  const forbidden = await request(
+    2,
+    `${path}/public-status`,
+    'PATCH',
+    approval,
+  )
+  assert.equal(forbidden.status, 403)
+  assert.equal((await edit({ publicStatus: 'private' })).status, 200)
+  const withdrawn = await decide(approval)
+  assert.equal(withdrawn.status, 409)
+  assert.equal((await withdrawn.json()).code, 'BOOK_REVIEW_CHANGED')
+  assert.equal((await edit({ title: 'Updated', publicStatus: 'pending', isFavorite: true })).status, 200)
+  assert.equal((await request(1, `${path}/review`)).status, 404)
+  assert.equal((await catalog()).total, 0)
+  assert.equal((await edit({ publicStatus: 'pending' })).status, 200)
+  assert.equal((await decide(approval)).status, 409)
+  assert.equal((await decide({ status: 'approved' })).status, 400)
+  const second = await review()
+  assert.equal((await edit({ title: 'New title' })).status, 200)
+  assert.equal((await decide({ status: 'approved', revision: second.revision })).status, 409)
+  const prior = await review()
+  const stats = await apiRequest(
+    2,
+    `${path}/stats`,
+    'PATCH',
+    { description: 'Revised' },
+  )
+  assert.equal(stats.status, 200)
+  assert.equal((await decide({ status: 'approved', revision: prior.revision })).status, 409)
+  assert.equal((await journal()).total, 0)
+  const current = await review()
+  assert.equal(current.title, 'New title')
+  assert.equal((await edit({ currentPage: 2 })).status, 200)
+  const fresh = { status: 'approved', revision: current.revision }
+  await client.execute('CREATE TRIGGER fail_audit BEFORE INSERT ON admin_audit BEGIN SELECT RAISE(ABORT, \'audit failed\'); END')
+  assert.equal((await decide(fresh)).status, 500)
+  await client.execute('DROP TRIGGER fail_audit')
+  assert.equal((await catalog()).total, 0)
+  assert.equal((await journal()).total, 0)
+  assert.equal((await decide(fresh)).status, 200)
+  assert.equal((await edit({ publicStatus: 'private' })).status, 403)
+  assert.equal((await decide(fresh)).status, 409)
+  assert.equal((await catalog()).total, 1)
+  assert.equal((await journal()).total, 1)
+  const published = await review()
+  assert.equal((await decide({ status: 'rejected', revision: published.revision, reason: 'Remove' })).status, 200)
+  assert.equal((await catalog()).total, 0)
+  assert.deepEqual((await journal()).data.map(row => row.action), ['rejected', 'approved'])
+}
+
+async function bookEdits() {
+  const [book] = await db.insert(books).values({ userId: 2, title: 'Original', filePath: 'test' }).returning()
+  const path = `books/${book.id}`
+  const patch = (body: object, suffix = '') => apiRequest(
+    2,
+    path + suffix,
+    'PATCH',
+    body,
+  )
+  const read = () => db.query.books.findFirst({ where: (b, { eq }) => eq(b.id, book.id) })
+  const stranger = await apiRequest(
+    1,
+    path,
+    'PATCH',
+    { title: 'Not mine', isFavorite: true },
+  )
+  assert.equal(stranger.status, 404)
+  await client.execute('CREATE TRIGGER fail_progress BEFORE INSERT ON reading_progress BEGIN SELECT RAISE(ABORT, \'progress failed\'); END')
+  assert.equal((await patch({ title: 'Partial', language: 'ja', isFavorite: true })).status, 500)
+  await client.execute('DROP TRIGGER fail_progress')
+  assert.equal((await read())?.title, 'Original')
+  assert.equal((await read())?.language, 'en')
+  assert.equal((await read())?.reviewRevision, book.reviewRevision)
+  assert.equal((await patch({ title: 'Saved', language: 'zh', isFavorite: true })).status, 200)
+  const stale = await patch({ title: 'Stale', isFavorite: false, expected: { title: 'Original' } })
+  assert.equal(stale.status, 409)
+  assert.equal((await read())?.title, 'Saved')
+  assert.equal((await patch({ title: 'Unrelated', status: 'have-read', expected: { status: 'to-read' } })).status, 409)
+  assert.equal((await read())?.title, 'Saved')
+  const rename = { title: 'New', expected: { title: 'Saved' } }
+  assert.equal((await patch(rename)).status, 200)
+  assert.equal((await patch(rename)).status, 200)
+  assert.equal((await read())?.title, 'New')
+  assert.equal((await db.query.readingProgress.findFirst({ where: (p, { eq }) => eq(p.bookId, book.id) }))?.isFavorite, true)
+  assert.equal((await patch({ description: 'Keep', difficulty: 'B1', tags: ['old'] }, '/stats')).status, 200)
+  assert.equal((await patch({}, '/stats')).status, 400)
+  const result = await patch({ tags: ['new'] }, '/stats')
+  const { stats } = await result.json()
+  assert.equal(stats.description, 'Keep')
+  assert.equal(stats.difficulty, 'B1')
+  assert.deepEqual(stats.tags, ['new'])
+  const clear = await patch({ description: '', tags: [] }, '/stats')
+  const cleared = await clear.json()
+  assert.equal(cleared.stats.description, '')
+  assert.equal(cleared.stats.difficulty, 'B1')
+  assert.deepEqual(cleared.stats.tags, [])
 }
 
 try {
@@ -59,6 +194,8 @@ try {
     assert.equal(response.status, 403, route)
   }
 
+  await bookModeration()
+  await bookEdits()
   await db.insert(dumpLogs).values({ prefix: 'test-dump', status: 'in-progress' })
   await db.insert(importDiagnostics).values({
     id: 'test-job',
@@ -218,9 +355,38 @@ try {
     { field: 'tokenLimit', before: '75', after: null },
   ])
 
+  await subscriptionTierService.seedIfEmpty()
   await admin('subscription-tiers', 'POST', { id: 'demo', price: 5 })
   await admin('subscription-tiers/demo', 'PATCH', { price: 10, dailyTokenLimit: 75 })
+  await admin('users/2', 'PATCH', { subscriptionTier: 'demo', bookLimit: 12 })
+  assert.equal((await request(1, 'subscription-tiers/demo', 'DELETE')).status, 400)
+  const login = await apiRequest(
+    2,
+    'auth/login',
+    'POST',
+    { login: 'reader', password },
+  )
+  assert.equal(login.status, 200)
+  assert.equal(AuthLoginResponseSchema.parse(await login.json()).user.subscriptionTier, 'demo')
+  const invalid = await request(
+    1,
+    'users/2',
+    'PATCH',
+    { subscriptionTier: 'missing', bookLimit: 1 },
+  )
+  assert.equal(invalid.status, 404)
+  const profile = AuthMeResponseSchema.parse(await (await apiRequest(2, 'auth/me')).json())
+  assert.equal(profile.user?.subscriptionTier, 'demo')
+  assert.equal(profile.user?.bookLimit, 12)
+  await admin('users/2', 'PATCH', { subscriptionTier: 'free' })
   await admin('subscription-tiers/demo', 'DELETE')
+  const removed = await request(
+    1,
+    'users',
+    'POST',
+    { username: 'other', password, subscriptionTier: 'demo' },
+  )
+  assert.equal(removed.status, 404)
   const tiers = AuditReportSchema.parse(await admin('reports/audit?entity=tier&target=demo'))
   assert.deepEqual(tiers.data.map(row => row.action), ['delete', 'update', 'create'])
   assert.deepEqual(tiers.data[1].changes, [

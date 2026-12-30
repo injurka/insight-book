@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BookEdit } from '../composables/use-edit-book-form'
 import type { Book } from '~/01.shared/types/models'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -6,6 +7,7 @@ import { useRouter } from 'vue-router'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { BOOK_TAGS } from '~/01.shared/constants/tags'
+import { captureQueryScope } from '~/01.shared/lib/query-keys'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
@@ -63,6 +65,7 @@ const isDeletePromptOpen = ref(false)
 const deleteTarget = ref<{ id: number, hide: boolean } | null>(null)
 const isMobileMenuOpen = ref(false)
 const isUploadModalOpen = ref(false)
+let uploadedCover: File | null = null
 
 const tagOptions = computed(() => {
   const opts = [{ label: t('library.allTags'), value: 'all' }]
@@ -118,6 +121,7 @@ function openEditModal(book: Book) {
     return
   }
 
+  uploadedCover = null
   selectedBookToEdit.value = book
   editModalOpen.value = true
 }
@@ -128,25 +132,52 @@ function openDeletePrompt(id: number, hide = false) {
   deleteTarget.value = { id, hide }
   isDeletePromptOpen.value = true
 }
-async function handleSaveEdit({ bookData, coverFile }: { bookData: Partial<Book>, coverFile: File | null }) {
+async function saveDraft({ id, bookData, coverFile }: BookEdit, isCurrent: () => boolean) {
+  if (coverFile && uploadedCover !== coverFile) {
+    await store.updateBookCover(id, coverFile)
+
+    if (!isCurrent())
+      return
+
+    uploadedCover = coverFile
+  }
+
+  if (Object.keys(bookData).length)
+    await store.updateBookInfo(id, bookData)
+}
+function reportSaveFailure(error: unknown) {
+  if (error instanceof Error && 'status' in error && error.status === 409)
+    void store.fetchBooks()
+
+  if (uploadedCover)
+    toast.error(t('library.coverSavedMetadataFailed'))
+  else if (!(error instanceof Error && 'status' in error && error.status))
+    toast.error(t('library.updateError'))
+}
+async function handleSaveEdit(edit: BookEdit) {
   if (saving.value || store.isDeletingBook)
     return
 
+  const scope = captureQueryScope()
+  const selection = selectedBookToEdit.value
+  const isCurrent = () => scope() && selection === selectedBookToEdit.value
   saving.value = true
 
   try {
-    if (coverFile) {
-      await store.updateBookCover(bookData.id!, coverFile)
-      delete bookData.coverUrl
-    }
+    await saveDraft(edit, isCurrent)
 
-    await store.updateBookInfo(bookData.id!, bookData)
+    if (!isCurrent())
+      return
+
     editModalOpen.value = false
-    toast.success(t('library.bookUpdated'))
+    uploadedCover = null
+
+    if (edit.coverFile || Object.keys(edit.bookData).length)
+      toast.success(t('library.bookUpdated'))
   }
-  catch (e) {
-    if (!(e instanceof Error && 'status' in e && e.status))
-      toast.error(t('library.updateError'))
+  catch (error) {
+    if (isCurrent())
+      reportSaveFailure(error)
   }
   finally {
     saving.value = false

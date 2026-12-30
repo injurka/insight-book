@@ -6,6 +6,7 @@ import type {
   AuthSendCodeDto,
   Book,
   BookStats,
+  BookUpdate,
   CatalogDeck,
   CatalogPluginRecord,
   CatalogWord,
@@ -174,7 +175,7 @@ export const api = {
       withLlm: true,
     }),
 
-    updateInfo: async (id: number, data: Partial<Book>) =>
+    updateInfo: async (id: number, data: BookUpdate) =>
       request<{ success: boolean }>(`/api/books/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },

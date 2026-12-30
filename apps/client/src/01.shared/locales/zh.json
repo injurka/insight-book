@@ -322,6 +322,7 @@
     "installConfirm": "确认并安装",
     "plugins": {
       "emptyUrl": "请输入插件清单 URL",
+      "changeFailed": "无法更新插件",
       "installFailed": "无法从指定 URL 加载插件",
       "installSuccess": "插件 \"{name}\" 安装成功！",
       "enabled": "插件已启用",
@@ -563,6 +564,7 @@
     "hidePromptDesc": "从您的书库中隐藏这本公共书籍？您的个人阅读进度将被删除。",
     "hideBtn": "隐藏",
     "cancelBtn": "取消",
+    "coverSavedMetadataFailed": "封面已保存，但图书信息未更新。请重新保存。",
     "bookUpdated": "书籍已更新",
     "updateError": "更新错误",
     "bookDeleted": "书籍已删除",
@@ -730,6 +732,7 @@
     "autoAnalyzeSettings": "后台分析设置"
   },
   "dictionary": {
+    "preview": "预览",
     "loadingMore": "正在加载单词…",
     "loadError": "无法加载单词",
     "retryLoad": "重试",
@@ -1315,6 +1318,10 @@
     }
   },
   "notebook": {
+    "quoteSaved": "引文已保存",
+    "quoteSaveError": "无法保存引文",
+    "edit": "编辑",
+    "preview": "预览",
     "quoteActions": "引用操作",
     "title": "摘录与笔记",
     "headerSubtitle": "来自书籍的收藏语句与上下文",
@@ -1368,6 +1375,7 @@
       "FORBIDDEN": "拒绝访问",
       "NOT_FOUND": "未找到资源",
       "USER_NOT_FOUND": "未找到用户",
+      "BOOK_EDIT_CONFLICT": "此字段已更改。请重新打开图书编辑器并检查新值。",
       "BOOK_NOT_FOUND": "未找到图书",
       "PAGE_NOT_FOUND": "未找到页面",
       "MANGA_NOT_FOUND": "未找到漫画页面",

@@ -1,5 +1,6 @@
 import type { ImportCsvRequest, WordSelection } from '@injurka/insight-book-contracts'
 import type { IDictionaryRepository } from '../contract'
+import type { WordChange } from '~/00.infrastructure/database/dictionary-changes'
 import type {
   DictDeck,
   DictionaryWordSave,
@@ -8,7 +9,9 @@ import type {
 import type { ApiRequestOptions } from '~/01.shared/types/requests'
 import type { DictionaryPage, DictionaryPageOptions } from '~/01.shared/types/schemas/dictionary.schema'
 import { z } from 'zod'
-import { getAppLanguage, offlineService } from '~/00.infrastructure/database/offline.service'
+import { dictionaryChangeKey, dictionaryWordKey, projectDictionaryPage, projectDictionaryWord, projectDictionaryWords } from '~/00.infrastructure/database/dictionary-changes'
+import { getAppLanguage, getCacheScope, offlineService } from '~/00.infrastructure/database/offline.service'
+import { guardRequest } from '~/00.infrastructure/database/request-context'
 import { api } from '~/00.infrastructure/http/api.service'
 import { generateIdempotencyKey, outboxService } from '~/00.infrastructure/outbox/outbox.service'
 import { applyAcl } from '~/01.shared/lib/acl'
@@ -16,13 +19,66 @@ import { getAuthContext } from '~/01.shared/lib/auth-context'
 import { filterDictionary } from '~/01.shared/lib/filter-dictionary'
 import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
 import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
+import { captureQueryScope } from '~/01.shared/lib/query-keys'
 import { BookDeckDraftSchema, BookDeckWordSchema } from '~/01.shared/types/schemas/book-deck.schema'
-import { CatalogDeckSchema, CatalogWordSchema, DictDeckSchema, DictionaryPageSchema, PromptItemSchema, UserDictItemSchema } from '~/01.shared/types/schemas/dictionary.schema'
+import { CachedDictionaryPageSchema, CatalogDeckSchema, CatalogWordSchema, DictDeckSchema, DictionaryPageSchema, PromptItemSchema, UserDictItemSchema } from '~/01.shared/types/schemas/dictionary.schema'
 
 function dictionaryCacheScope() {
   const auth = getAuthContext()
 
-  return JSON.stringify([auth.userId ?? undefined, auth.isSingleMode, getAppLanguage()])
+  return JSON.stringify([auth.userId, auth.isSingleMode, getAppLanguage(), getCacheScope()])
+}
+
+function dictionaryGuard(signal?: AbortSignal) {
+  const scope = dictionaryCacheScope()
+  const checkSession = guardRequest(signal)
+
+  return () => {
+    if (scope !== dictionaryCacheScope())
+      throw new DOMException('Dictionary session changed', 'AbortError')
+
+    checkSession()
+  }
+}
+
+async function pendingWords(guard: () => void) {
+  guard()
+  const changes = await outboxService.pendingDictionaryWords().catch(() => new Map<string, WordChange>())
+  guard()
+
+  return changes
+}
+
+async function readDictionary<T>(
+  guard: () => void,
+  load: () => Promise<T>,
+  cache: ((value: T) => Promise<void>) | null,
+  fallback: () => Promise<T | null>,
+): Promise<T> {
+  guard()
+
+  try {
+    const value = await load()
+    guard()
+    await cache?.(value).catch(() => {})
+    guard()
+
+    return value
+  }
+  catch (error) {
+    guard()
+
+    if (!canUseOfflineFallback(error))
+      throw error
+
+    const cached = await fallback()
+    guard()
+
+    if (cached === null)
+      throw error
+
+    return cached
+  }
 }
 
 function paginateOfflineDictionary(words: UserDictItem[], options: DictionaryPageOptions): DictionaryPage {
@@ -79,39 +135,36 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
     ))
   }
 
-  private async mutateDictionary<T>(mutation: () => Promise<T>): Promise<T> {
+  private async mutateDictionary<T>(mutation: () => Promise<T>, change?: WordChange): Promise<T> {
     const scope = dictionaryCacheScope()
+    const owner = getCacheScope()
+    const isCurrent = captureQueryScope()
     const result = await mutation()
 
-    if (scope === dictionaryCacheScope())
-      await offlineService.invalidateDictionaryCache().catch(() => {})
+    if (isCurrent() && scope === dictionaryCacheScope()) {
+      if (change && owner)
+        await offlineService.commitDictionaryChange(owner, change).catch(() => {})
+      else
+        await offlineService.invalidateDictionaryCache().catch(() => {})
+    }
 
     return result
   }
 
   async candidates(language: string, characters: string) {
-    const scope = dictionaryCacheScope()
+    const guard = dictionaryGuard()
+    const options = await readDictionary(
+      guard,
+      async () => applyAcl(z.array(z.object({ id: z.number(), word: z.string() })), await api.dictionary.candidates(language, characters), 'dictionary.candidates()'),
+      null,
+      () => offlineService.getCharacterCandidates(language, characters),
+    )
+    const changes = await pendingWords(guard)
 
-    try {
-      const result = await api.dictionary.candidates(language, characters)
-
-      if (scope !== dictionaryCacheScope())
-        return []
-
-      return applyAcl(z.array(z.object({ id: z.number(), word: z.string() })), result, 'dictionary.candidates()')
-    }
-    catch (error) {
-      if (scope !== dictionaryCacheScope() || !canUseOfflineFallback(error))
-        throw error
-
-      const result = await offlineService.getCharacterCandidates(language, characters)
-
-      return scope === dictionaryCacheScope() ? result : []
-    }
+    return options.filter(({ word }) => changes.get(dictionaryWordKey(word, language, getAppLanguage()))?.type !== 'dictionary.remove')
   }
 
   async page(options: DictionaryPageOptions, requestOptions?: ApiRequestOptions): Promise<DictionaryPage> {
-    const scope = dictionaryCacheScope()
     const auth = getAuthContext()
 
     if (auth.userId === null && !auth.isSingleMode) {
@@ -125,36 +178,30 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
       }
     }
 
-    try {
-      const raw = await api.dictionary.page(options, requestOptions)
-      const data = applyAcl(DictionaryPageSchema, raw, 'dictionary.page()')
+    const guard = dictionaryGuard(requestOptions?.signal)
+    const page = await readDictionary(
+      guard,
+      async () => applyAcl(DictionaryPageSchema, await api.dictionary.page(options, requestOptions), 'dictionary.page()'),
+      value => offlineService.saveDictionaryPage(options, value),
+      async () => {
+        const cached = await offlineService.getDictionaryPage(options)
+        guard()
 
-      if (scope !== dictionaryCacheScope())
-        throw new Error('Dictionary session changed')
+        if (cached)
+          return applyAcl(CachedDictionaryPageSchema, cached, 'dictionary.page() [offline]')
 
-      await offlineService.saveDictionaryPage(options, data).catch(() => {})
+        const dictionary = await offlineService.getDictionary()
 
-      return data
-    }
-    catch (error) {
-      if (scope !== dictionaryCacheScope() || !canUseOfflineFallback(error))
-        throw error
+        if (!dictionary)
+          return null
 
-      const cached = await offlineService.getDictionaryPage(options)
-
-      if (cached)
-        return applyAcl(DictionaryPageSchema, cached, 'dictionary.page() [offline]')
-
-      const dictionary = await offlineService.getDictionary()
-
-      if (dictionary) {
         const words = applyAcl(z.array(UserDictItemSchema), dictionary, 'dictionary.page() [legacy offline]')
 
         return paginateOfflineDictionary(words, options)
-      }
+      },
+    )
 
-      throw error
-    }
+    return projectDictionaryPage(page, options, await pendingWords(guard))
   }
 
   async list(): Promise<UserDictItem[]> {
@@ -163,50 +210,25 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
     if (auth.userId === null && !auth.isSingleMode)
       return []
 
-    try {
-      const raw = await api.dictionary.list()
-      const data = applyAcl(z.array(UserDictItemSchema), raw, 'dictionary.list()')
-      await offlineService.saveDictionary(data).catch(() => {})
+    const guard = dictionaryGuard()
+    const words = await readDictionary(
+      guard,
+      async () => applyAcl(z.array(UserDictItemSchema), await api.dictionary.list(), 'dictionary.list()'),
+      value => offlineService.saveDictionary(value),
+      async () => {
+        const cached = await offlineService.getDictionary()
 
-      return data
-    }
-    catch (error) {
-      if (!canUseOfflineFallback(error))
-        throw error
+        return cached ? applyAcl(z.array(UserDictItemSchema), cached, 'dictionary.list() [offline]') : null
+      },
+    )
 
-      const offlineData = await offlineService.getDictionary()
-
-      if (offlineData)
-        return applyAcl(z.array(UserDictItemSchema), offlineData, 'dictionary.list() [offline]')
-
-      throw error
-    }
+    return projectDictionaryWords(words, await pendingWords(guard))
   }
 
   async remove(word: string, language: string) {
-    const account = getAuthContext().userId
     const targetLang = getAppLanguage()
 
-    if (isEffectivelyOffline()) {
-      await outboxService.enqueueDictionaryRemove(word, language, targetLang)
-      await offlineService.invalidateDictionaryCache().catch(() => {})
-
-      return { success: true }
-    }
-
-    try {
-      return await this.mutateDictionary(() => api.dictionary.remove(word, language, targetLang))
-    }
-    catch (error) {
-      if (account === getAuthContext().userId && canUseOfflineFallback(error)) {
-        await outboxService.enqueueDictionaryRemove(word, language, targetLang)
-        await offlineService.invalidateDictionaryCache().catch(() => {})
-
-        return { success: true }
-      }
-
-      throw error
-    }
+    return this.writeWord({ type: 'dictionary.remove', payload: { word, language, targetLang } }, () => api.dictionary.remove(word, language, targetLang), () => outboxService.enqueueDictionaryRemove(word, language, targetLang))
   }
 
   async saveLocalDictionary(words: UserDictItem[]) {
@@ -219,29 +241,18 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
     if (auth.userId === null && !auth.isSingleMode)
       return []
 
-    const scope = dictionaryCacheScope()
     const targetLang = getAppLanguage()
 
-    try {
-      const raw = await api.dictionary.decks(targetLang)
-      const data = applyAcl(z.array(DictDeckSchema), raw, 'dictionary.getDecks()')
+    return readDictionary(
+      dictionaryGuard(),
+      async () => applyAcl(z.array(DictDeckSchema), await api.dictionary.decks(targetLang), 'dictionary.getDecks()'),
+      value => offlineService.saveDecks(value, targetLang),
+      async () => {
+        const cached = await offlineService.getDecks(targetLang)
 
-      if (scope === dictionaryCacheScope())
-        await offlineService.saveDecks(data, targetLang).catch(() => {})
-
-      return data
-    }
-    catch (error) {
-      if (!canUseOfflineFallback(error))
-        throw error
-
-      const offlineData = await offlineService.getDecks(targetLang)
-
-      if (offlineData)
-        return applyAcl(z.array(DictDeckSchema), offlineData, 'dictionary.getDecks() [offline]')
-
-      throw error
-    }
+        return cached ? applyAcl(z.array(DictDeckSchema), cached, 'dictionary.getDecks() [offline]') : null
+      },
+    )
   }
 
   async createDeck(data: { name: string, language: string }) {
@@ -269,79 +280,88 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   }
 
   async getReviewQueue(opts: { lang: string, mode: 'srs' | 'random' | 'deep_dive' | 'cram' | 'match', deckId?: (number | 'all' | 'none')[] | number | 'all' | 'none', difficulty?: string }) {
+    const guard = dictionaryGuard()
     const raw = await api.dictionary.getReviewQueue(opts)
+    const words = applyAcl(z.array(UserDictItemSchema), raw, 'dictionary.getReviewQueue()')
 
-    return applyAcl(z.array(UserDictItemSchema), raw, 'dictionary.getReviewQueue()')
+    return projectDictionaryWords(words, await pendingWords(guard))
   }
 
   async get(word: string, language?: string) {
-    const scope = dictionaryCacheScope()
+    const guard = dictionaryGuard()
+    const item = await readDictionary(
+      guard,
+      async () => applyAcl(UserDictItemSchema, await api.dictionary.get(word, language), `dictionary.get(${word})`),
+      value => offlineService.saveDictionaryWord(value),
+      async () => {
+        const cached = await offlineService.getDictionaryWord(word, language)
 
-    try {
-      const raw = await api.dictionary.get(word, language)
-      const item = applyAcl(UserDictItemSchema, raw, `dictionary.get(${word})`)
+        return cached ? applyAcl(UserDictItemSchema, cached, `dictionary.get(${word}) [offline]`) : null
+      },
+    )
+    const current = projectDictionaryWord(item, await pendingWords(guard))
 
-      if (scope !== dictionaryCacheScope())
-        throw new Error('Dictionary session changed')
+    if (!current)
+      throw Object.assign(new Error('Word not found in user dictionary'), { status: 404, code: 'WORD_NOT_FOUND' })
 
-      await offlineService.saveDictionaryWord(item).catch(() => {})
+    return current
+  }
 
-      return item
-    }
-    catch (error) {
-      if (scope !== dictionaryCacheScope() || !canUseOfflineFallback(error))
-        throw error
+  private async writeWord(change: WordChange, send: () => Promise<{ success: boolean }>, enqueue: () => Promise<void>) {
+    const guard = dictionaryGuard()
+    const key = dictionaryChangeKey(change)
 
-      const cached = await offlineService.getDictionaryWord(word, language)
+    return outboxService.serializeWordWrite(key, async () => {
+      guard()
+      const queue = isEffectivelyOffline() || await outboxService.hasQueuedWord(key).catch(() => false)
+      guard()
 
-      if (cached)
-        return applyAcl(UserDictItemSchema, cached, `dictionary.get(${word}) [offline]`)
+      if (!queue) {
+        try {
+          const result = await this.mutateDictionary(send, change)
+          guard()
 
-      throw error
-    }
+          return result
+        }
+        catch (error) {
+          guard()
+
+          if (!canUseOfflineFallback(error))
+            throw error
+        }
+      }
+
+      await enqueue()
+      guard()
+
+      if (!isEffectivelyOffline())
+        void outboxService.flush().catch(() => {})
+
+      return { success: true }
+    })
   }
 
   async upsert(item: DictionaryWordSave) {
-    const account = getAuthContext().userId
     const targetLang = getAppLanguage()
     const idempotencyKey = generateIdempotencyKey()
+    const send = () => api.dictionary.upsert(item, { idempotencyKey, targetLang })
 
     if (item.contextOnly)
-      return this.mutateDictionary(() => api.dictionary.upsert(item, { idempotencyKey, targetLang }))
+      return this.mutateDictionary(send)
 
-    if (isEffectivelyOffline()) {
-      await outboxService.enqueueDictionaryUpsert(item, targetLang, idempotencyKey)
-      await offlineService.invalidateDictionaryCache().catch(() => {})
-
-      return { success: true }
-    }
-
-    try {
-      return await this.mutateDictionary(() => api.dictionary.upsert(item, { idempotencyKey, targetLang }))
-    }
-    catch (error) {
-      if (account === getAuthContext().userId && canUseOfflineFallback(error)) {
-        await outboxService.enqueueDictionaryUpsert(item, targetLang, idempotencyKey)
-        await offlineService.invalidateDictionaryCache().catch(() => {})
-
-        return { success: true }
-      }
-
-      throw error
-    }
+    return this.writeWord({ type: 'dictionary.upsert', payload: { item, targetLang } }, send, () => outboxService.enqueueDictionaryUpsert(item, targetLang, idempotencyKey))
   }
 
   async autoFillWord(word: string, lang: string) { return api.dictionary.autoFillWord(word, lang) }
   async generateExamples(word: string, lang: string) { return api.dictionary.generateExamples(word, lang) }
   async generateDeepDive(word: string, lang: string, mode: 'collocations' | 'radicals') { return api.dictionary.generateDeepDive(word, lang, mode) }
   async submitReview(id: number, grade: number) {
-    const account = getAuthContext().userId
+    const guard = dictionaryGuard()
     const event = { idempotencyKey: generateIdempotencyKey(), reviewedAt: new Date().toISOString() }
 
     const queue = isEffectivelyOffline() || await outboxService.hasQueuedReview(id)
 
-    if (getAuthContext().userId !== account)
-      throw new Error('Dictionary session changed')
+    guard()
 
     if (queue) {
       await outboxService.enqueueDictionaryReview(id, grade, event)
@@ -353,7 +373,9 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
       return await this.mutateDictionary(() => api.dictionary.submitReview(id, grade, event))
     }
     catch (error) {
-      if (account === getAuthContext().userId && canUseOfflineFallback(error)) {
+      guard()
+
+      if (canUseOfflineFallback(error)) {
         await outboxService.enqueueDictionaryReview(id, grade, event)
 
         return { success: true }

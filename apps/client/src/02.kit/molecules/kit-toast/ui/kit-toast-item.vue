@@ -2,6 +2,7 @@
 import type { ToastMessage } from '~/01.shared/types/models/toast'
 import { Icon } from '@iconify/vue'
 import { useSwipe } from '@vueuse/core'
+import { computed, useTemplateRef } from 'vue'
 
 interface Props {
   message: ToastMessage

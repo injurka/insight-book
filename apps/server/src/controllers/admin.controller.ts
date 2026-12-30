@@ -1,7 +1,7 @@
 import type { CatalogPluginStatus } from '../constants/catalog-plugin'
 import type { ProductEventCategory } from '../constants/product-events'
 import type { AdminUserSortBy, SortDirection, UserLifecycleSegment } from '../types/admin-analytics'
-import { importKinds, WordAnalysisFeedbackFilterSchema, WordAnalysisFeedbackScopeSchema, WordAnalysisFeedbackSortSchema } from '@injurka/insight-book-contracts'
+import { BookReviewDecisionSchema, importKinds, WordAnalysisFeedbackFilterSchema, WordAnalysisFeedbackScopeSchema, WordAnalysisFeedbackSortSchema } from '@injurka/insight-book-contracts'
 import { Elysia, t } from 'elysia'
 import { db } from '../db'
 import { adminAnalyticsService } from '../services/admin-analytics.service'
@@ -78,8 +78,9 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
 
     return auditPage(query.page ?? 1, query.entity, query.target)
   }, { query: t.Object({ page: t.Optional(t.Numeric({ minimum: 1, multipleOf: 1, maximum: 1000000 })), entity: t.Optional(t.String()), target: t.Optional(t.String()) }) })
-  .get('/books/:id/review', async ({ userId, params }) => {
+  .get('/books/:id/review', async ({ userId, params, set }) => {
     await adminService.assertAdmin(userId)
+    set.headers['cache-control'] = 'no-store'
 
     return reviewBook(params.id)
   }, { params: t.Object({ id: t.Numeric() }) })
@@ -349,18 +350,10 @@ export const adminRouter = new Elysia({ prefix: '/api/admin' })
   })
 
   .patch('/books/:id/public-status', async ({ userId, params, body }) => {
-    return adminService.setBookPublicStatus(
-      userId,
-      Number(params.id),
-      body.status as 'approved' | 'rejected',
-      body.reason,
-    )
+    return adminService.setBookPublicStatus(userId, params.id, body)
   }, {
     params: t.Object({ id: t.Numeric() }),
-    body: t.Object({
-      reason: t.Optional(t.String({ maxLength: 500 })),
-      status: t.Union([t.Literal('approved'), t.Literal('rejected')]),
-    }),
+    body: BookReviewDecisionSchema,
   })
 
   // ─── Plugin Moderation & Catalog Management ──────

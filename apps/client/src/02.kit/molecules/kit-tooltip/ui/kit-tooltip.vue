@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { arrow, autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/vue'
 import { onClickOutside, useMediaQuery } from '@vueuse/core'
+import { computed, onMounted, onUnmounted, ref, useSlots } from 'vue'
 
 interface Props {
   text?: string

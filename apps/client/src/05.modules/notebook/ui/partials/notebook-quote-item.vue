@@ -133,6 +133,7 @@ const { t } = useI18n()
             <KitTooltip :text="t('notebook.editQuote')" placement="top">
               <KitBtn
                 icon="mdi:pencil"
+                :aria-label="t('notebook.editQuote')"
                 variant="text"
                 size="xs"
                 color="secondary"
@@ -142,6 +143,7 @@ const { t } = useI18n()
             <KitTooltip :text="t('notebook.deleteQuote')" placement="top-end">
               <KitBtn
                 icon="mdi:delete-outline"
+                :aria-label="t('notebook.deleteQuote')"
                 variant="text"
                 size="xs"
                 color="error"

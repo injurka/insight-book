@@ -5,7 +5,7 @@ import { userEventService } from '../services/user-event.service'
 import { authPlugin } from '../utils/auth'
 import { cachePlugin } from '../utils/cache'
 import { handleElysiaError } from '../utils/errors'
-import { withIdempotency } from '../utils/idempotency'
+import { extractIdempotencyKey } from '../utils/idempotency'
 
 export const highlightRouter = new Elysia({ prefix: '/api/highlights' })
   .use(authPlugin)
@@ -22,17 +22,12 @@ export const highlightRouter = new Elysia({ prefix: '/api/highlights' })
     })),
   })
   .post('/', async ({ body, userId, request }) => {
-    let created = false
-    const result = await withIdempotency({ userId, request, method: 'POST', path: '/api/highlights' }, async (database) => {
-      created = true
-
-      return highlightService.createHighlight(userId, body, database)
-    })
+    const { highlight, created } = await highlightService.createOnce(userId, body, extractIdempotencyKey(request))
 
     if (created)
       void userEventService.recordServerEvent(userId, 'highlight_created', { bookId: body.bookId })
 
-    return result
+    return highlight
   }, {
     body: CreateHighlightRequestSchema,
   })

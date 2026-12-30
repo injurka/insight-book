@@ -66,6 +66,15 @@ beforeEach(() => {
 afterEach(() => scope.stop())
 
 describe('paged dictionary', () => {
+  it('uses the original cursor when the last word of the cached page was deleted offline', async () => {
+    mocks.page.mockResolvedValueOnce({ ...page([1], 2), nextCursor: { id: 2, updatedAt: '2026-10-10' } })
+      .mockResolvedValueOnce(page([3], null))
+    const pagination = scope.run(() => usePagedDictionary())!
+    await pagination.reload(false)
+    await pagination.loadMore()
+    expect(mocks.page.mock.calls[1][0]).toMatchObject({ beforeId: 2, beforeUpdatedAt: '2026-10-10', offset: 2 })
+  })
+
   it('deduplicates initial refresh, appends pages and stops at the end', async () => {
     mocks.page.mockResolvedValueOnce(page([1, 2], 2)).mockResolvedValueOnce(page([3], null))
     const pagination = scope.run(() => usePagedDictionary())!

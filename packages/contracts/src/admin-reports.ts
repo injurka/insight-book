@@ -59,13 +59,23 @@ export const AuditRowSchema = z.object({
 })
 export const AuditReportSchema = z.object({ data: z.array(AuditRowSchema), total: n })
 export type AuditRow = z.infer<typeof AuditRowSchema>
+const reviewRevision = z.int().nonnegative()
 export const BookReviewSchema = z.object({
+  revision: reviewRevision,
+  title: s,
+  publicStatus: z.enum(['pending', 'public']),
   type: s,
   totalPages: n,
   bytes: n.nullable(),
   coverUrl: s.nullable(),
   pages: z.array(z.object({ number: n, text: s, image: s.nullable() })),
 })
+export const BookReviewDecisionSchema = z.object({
+  revision: reviewRevision,
+  status: z.enum(['approved', 'rejected']),
+  reason: z.string().max(500).optional(),
+})
+export type BookReviewDecision = z.infer<typeof BookReviewDecisionSchema>
 export const PluginReviewSchema = z.object({
   previous: s.nullable(),
   permissions: z.array(s),

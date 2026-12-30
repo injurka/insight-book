@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { SubscriptionTierIdSchema } from './subscription'
 
 export const UserLifecycleSegmentSchema = z.enum(['active', 'cooling', 'inactive', 'never_activated'])
 export const AdminUserSortBySchema = z.enum(['createdAt', 'lastActiveAt', 'activeSeconds', 'pagesRead', 'usedTokens'])
@@ -30,7 +31,7 @@ export const AdminUserRowSchema = z.object({
   username: z.string(),
   role: z.string(),
   email: z.string().nullable().default(null),
-  subscriptionTier: z.string().default('free'),
+  subscriptionTier: SubscriptionTierIdSchema.catch('free'),
   tokenLimit: z.number().nullable().default(null),
   bookLimit: z.number().nullable().default(null),
   usedTokens: z.number().default(0),
@@ -51,7 +52,7 @@ export const AdminUserDetailSchema = z.object({
   username: z.string(),
   role: z.string(),
   email: z.string().nullable().default(null),
-  subscriptionTier: z.string().default('free'),
+  subscriptionTier: SubscriptionTierIdSchema.catch('free'),
   tokenLimit: z.number().nullable().default(null),
   bookLimit: z.number().nullable().default(null),
   usedTokens: z.number().default(0),
@@ -109,7 +110,7 @@ export const TopEngagedUserSchema = z.object({
   id: z.number(),
   username: z.string(),
   avatarUrl: z.string().nullable().default(null),
-  subscriptionTier: z.string(),
+  subscriptionTier: SubscriptionTierIdSchema.catch('free'),
   segment: UserLifecycleSegmentSchema,
   lastActiveAt: z.string().nullable().default(null),
   activeSeconds: z.number(),
@@ -403,7 +404,7 @@ export const AdminCreateUserRequestSchema = z.object({
   password: z.string().min(6).max(256),
   role: z.enum(['user', 'admin']).optional(),
   email: z.string().email().nullable().optional(),
-  subscriptionTier: z.string().max(64).optional(),
+  subscriptionTier: SubscriptionTierIdSchema.max(64).optional(),
   tokenLimit: z.number().int().nullable().optional(),
   bookLimit: z.number().int().nullable().optional(),
 })

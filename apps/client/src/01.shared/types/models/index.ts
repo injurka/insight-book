@@ -1,3 +1,5 @@
+import type { SubscriptionTierId, UpdateBookDto } from '@injurka/insight-book-contracts'
+
 export interface AuthLoginDto {
   login?: string
   email?: string
@@ -58,6 +60,8 @@ export interface BookStats {
   topWords?: LexicalWordData[] | LexicalDataGroup | null
   lexicalDiversity?: number | null
 }
+
+export type BookUpdate = Partial<Book> & Pick<UpdateBookDto, 'expected'>
 
 export interface Book {
   id: number
@@ -331,7 +335,7 @@ export interface UserData {
   isYandexLinked?: boolean
   hasPassword?: boolean
   role?: string
-  subscriptionTier?: 'free' | 'base' | 'advanced' | 'premium'
+  subscriptionTier?: SubscriptionTierId
   usedTokens?: number
   tokenLimit?: number | null
   usedBooks?: number

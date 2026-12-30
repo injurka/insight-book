@@ -28,28 +28,42 @@ async function unsubscribePush(pinia: Pinia, push: Repositories['push']) {
   }
 }
 
-export function createSessionPlugins(router: Router, plugin: Pick<Repositories['plugin'], 'getMyPlugins'>) {
+export function createSessionPlugins(router: Router, plugin: Pick<Repositories['plugin'], 'getMyPlugins'>, app?: App) {
   let revision = 0
   let activating: Promise<void> | undefined
+  let pending: Map<string, string> | undefined
   let unloading = Promise.resolve()
 
   async function load(isCurrent: () => boolean) {
-    const records = await plugin.getMyPlugins()
-    await unloading
+    const records = await plugin.getMyPlugins().catch((error) => {
+      if (isCurrent())
+        console.warn('[Plugins] Failed to load installations:', error)
 
-    if (!isCurrent() || !records.length)
+      return []
+    })
+
+    if (!isCurrent())
       return
 
+    const enabled = new Map(records.filter(record => record.isEnabled && record.manifestUrl)
+      .map(record => [record.pluginId, record.manifestUrl]))
+    pending = enabled
+    await unloading
     const { pluginManager } = await import('../plugins/plugin-manager')
 
-    for (const record of records) {
+    if (!isCurrent())
+      return
+
+    await pluginManager.unloadRemotePlugins(router, enabled)
+
+    for (const [id, url] of enabled) {
       if (!isCurrent())
         return
 
-      if (!record.isEnabled || !record.manifestUrl || pluginManager.plugins.some(item => item.id === record.pluginId))
+      if (pluginManager.plugins.some(item => item.id === id))
         continue
 
-      await pluginManager.loadRemotePlugin(record.manifestUrl, router)
+      await pluginManager.loadRemotePlugin(url, router, { app, expectedId: id })
     }
   }
 
@@ -59,17 +73,28 @@ export function createSessionPlugins(router: Router, plugin: Pick<Repositories['
         const isCurrent = captureQueryScope()
         const current = revision
         const task = load(() => current === revision && isCurrent()).finally(() => {
-          if (activating === task)
+          if (activating === task) {
             activating = undefined
+            pending = undefined
+          }
         })
         activating = task
       }
 
       return activating
     },
+    async uninstall(id: string) {
+      const isCurrent = captureQueryScope()
+      pending?.delete(id)
+      const { pluginManager } = await import('../plugins/plugin-manager')
+
+      if (isCurrent())
+        await pluginManager.uninstallRemotePlugin(id, router)
+    },
     reset() {
       revision++
       activating = undefined
+      pending = undefined
       unloading = unloading.then(async () => {
         const { pluginManager } = await import('../plugins/plugin-manager')
         await pluginManager.unloadRemotePlugins(router)
@@ -84,18 +109,16 @@ export function provideSession(
   router: Router,
   repositories: Repositories,
 ) {
-  const plugins = createSessionPlugins(router, repositories.plugin)
+  const plugins = createSessionPlugins(router, repositories.plugin, app)
 
   app.provide(PLUGIN_HOST, {
-    async loadRemotePlugin(url) {
+    async loadRemotePlugin(url, expectedId) {
+      const isCurrent = captureQueryScope()
       const { pluginManager } = await import('../plugins/plugin-manager')
 
-      return pluginManager.loadRemotePlugin(url, router)
+      return isCurrent() ? pluginManager.loadRemotePlugin(url, router, { app, expectedId }) : null
     },
-    async uninstall(id) {
-      const { pluginManager } = await import('../plugins/plugin-manager')
-      await pluginManager.uninstall(id, router)
-    },
+    uninstall: plugins.uninstall,
   })
 
   app.provide(SESSION_EFFECTS, {

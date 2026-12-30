@@ -2,7 +2,7 @@ import type { SQL } from 'drizzle-orm'
 import type { DatabaseExecutor } from '../db'
 import type { IBookRepository } from './interfaces'
 import { normalizeBookSearch } from '@injurka/insight-book-language-utils'
-import { and, desc, eq, exists, getTableColumns, inArray, isNotNull, like, or, sql } from 'drizzle-orm'
+import { and, desc, eq, exists, getTableColumns, inArray, isNotNull, like, ne, or, sql } from 'drizzle-orm'
 import { getAiConfig } from '~/utils/ai-config'
 import { compressData, decompressData } from '~/utils/compression'
 import { isOldFormatAnalysis, normalizeLanguageCode } from '~/utils/helpers'
@@ -44,7 +44,13 @@ export class BookRepository implements IBookRepository {
 
   async getPublicBooksBaseQuery(page: number, limit: number, conditions: (SQL | undefined)[]) {
     // Не тащим тяжёлые toc, posDistribution и topWords в ответ каталога — они нужны только в /api/books/:id/info
-    const { toc: _toc, searchTitle: _searchTitle, searchAuthor: _searchAuthor, ...bookColumns } = getTableColumns(schema.books)
+    const {
+      toc: _toc,
+      searchTitle: _searchTitle,
+      searchAuthor: _searchAuthor,
+      reviewRevision: _reviewRevision,
+      ...bookColumns
+    } = getTableColumns(schema.books)
     const { posDistribution: _posDistribution, topWords: _topWords, ...statsColumns } = getTableColumns(schema.bookStats)
 
     return db.select({
@@ -121,7 +127,7 @@ export class BookRepository implements IBookRepository {
       where: or(eq(schema.books.userId, userId), and(eq(schema.books.isPublic, true), exists(db.select({ one: sql`1` })
         .from(schema.readingProgress)
         .where(and(eq(schema.readingProgress.bookId, schema.books.id), eq(schema.readingProgress.userId, userId)))))),
-      columns: { toc: false, searchTitle: false, searchAuthor: false },
+      columns: { toc: false, searchTitle: false, searchAuthor: false, reviewRevision: false },
       with: { progresses: { where: eq(schema.readingProgress.userId, userId), limit: 1 } },
       orderBy: [desc(schema.books.updatedAt)],
     })
@@ -139,7 +145,7 @@ export class BookRepository implements IBookRepository {
 
     return db.query.books.findFirst({
       where: condition,
-      columns: { searchTitle: false, searchAuthor: false },
+      columns: { searchTitle: false, searchAuthor: false, reviewRevision: false },
       with: {
         progresses: userId ? { where: eq(schema.readingProgress.userId, userId), limit: 1 } : undefined,
         stats: true,
@@ -217,6 +223,14 @@ export class BookRepository implements IBookRepository {
     return database.query.books.findFirst({ where: eq(schema.books.id, id) })
   }
 
+  async findReadingProgress(bookId: number, userId: number, database: DatabaseExecutor) {
+    const { readingProgress } = schema
+
+    return database.query.readingProgress.findFirst({
+      where: and(eq(readingProgress.bookId, bookId), eq(readingProgress.userId, userId)),
+    })
+  }
+
   async startReadingProgress(bookId: number, userId: number) {
     return db.insert(schema.readingProgress).values({
       bookId,
@@ -242,48 +256,64 @@ export class BookRepository implements IBookRepository {
     })
   }
 
-  async upsertBookStats(bookId: number, data: Partial<typeof schema.bookStats.$inferInsert>, database: DatabaseExecutor = db) {
-    return database.insert(schema.bookStats).values({
+  async upsertBookStats(bookId: number, data: Partial<typeof schema.bookStats.$inferInsert>, database?: DatabaseExecutor): Promise<void> {
+    if (!database)
+      return db.transaction(tx => this.upsertBookStats(bookId, data, tx))
+
+    await database.insert(schema.bookStats).values({
       bookId,
       ...data,
     }).onConflictDoUpdate({
       target: schema.bookStats.bookId,
       set: data,
     })
+
+    if (data.description !== undefined || data.difficulty !== undefined || data.tags !== undefined) {
+      await database.update(schema.books).set({ reviewRevision: sql`${schema.books.reviewRevision} + 1` }).where(eq(schema.books.id, bookId))
+    }
   }
 
-  async getBookStats(bookId: number) {
-    return db.query.bookStats.findFirst({ where: eq(schema.bookStats.bookId, bookId) })
+  async getBookStats(bookId: number, database: DatabaseExecutor = db) {
+    return database.query.bookStats.findFirst({ where: eq(schema.bookStats.bookId, bookId) })
   }
 
-  async updateBook(id: number, data: Partial<typeof schema.books.$inferInsert>) {
-    const values = { ...data, ...bookSearchFields(data) }
+  async updateBook(book: typeof schema.books.$inferSelect, data: Partial<typeof schema.books.$inferInsert>, tx: DatabaseExecutor) {
+    const [updated] = await tx.update(schema.books).set({
+      ...data,
+      ...bookSearchFields(data),
+      reviewRevision: book.reviewRevision + 1,
+      updatedAt: new Date().toISOString(),
+    }).where(and(
+      eq(schema.books.id, book.id),
+      eq(schema.books.userId, book.userId),
+      eq(schema.books.isPublic, false),
+      ne(schema.books.publicStatus, 'public'),
+      eq(schema.books.reviewRevision, book.reviewRevision),
+    )).returning({ id: schema.books.id })
 
-    if (!data.language)
-      return db.update(schema.books).set(values).where(eq(schema.books.id, id))
+    if (updated && data.language && data.language !== book.language) {
+      await tx.delete(schema.nlpCache).where(eq(schema.nlpCache.bookId, book.id))
+      // Explicitly edited descriptions, labels and tags belong to the user.
+      await tx.update(schema.bookStats).set({
+        totalChars: 0,
+        uniqueChars: 0,
+        totalSentences: 0,
+        totalWords: 0,
+        posDistribution: null,
+        topWords: null,
+        lexicalDiversity: null,
+      }).where(eq(schema.bookStats.bookId, book.id))
+    }
 
-    return db.transaction(async (tx) => {
-      const previous = await tx.select({ language: schema.books.language }).from(schema.books).where(eq(schema.books.id, id)).get()
-
-      if (previous && previous.language !== data.language) {
-        await tx.delete(schema.nlpCache).where(eq(schema.nlpCache.bookId, id))
-        // Explicitly edited descriptions, labels and tags belong to the user.
-        await tx.update(schema.bookStats).set({
-          totalChars: 0,
-          uniqueChars: 0,
-          totalSentences: 0,
-          totalWords: 0,
-          posDistribution: null,
-          topWords: null,
-          lexicalDiversity: null,
-        }).where(eq(schema.bookStats.bookId, id))
-      }
-
-      return tx.update(schema.books).set(values).where(eq(schema.books.id, id))
-    })
+    return updated
   }
 
-  async upsertReadingProgress(bookId: number, userId: number, payload: Partial<typeof schema.readingProgress.$inferInsert>) {
+  async upsertReadingProgress(
+    bookId: number,
+    userId: number,
+    payload: Partial<typeof schema.readingProgress.$inferInsert>,
+    database: DatabaseExecutor = db,
+  ) {
     // Database defaults apply only on insert. Drizzle skips undefined update
     // columns, while explicit false and null still clear a favorite or folder.
     const values = {
@@ -294,7 +324,7 @@ export class BookRepository implements IBookRepository {
       updatedAt: new Date().toISOString(),
     }
 
-    return db.insert(schema.readingProgress).values({
+    return database.insert(schema.readingProgress).values({
       bookId,
       userId,
       ...values,
@@ -355,13 +385,16 @@ export class BookRepository implements IBookRepository {
   }
 
   async getOldBookForCover(id: number) {
-    return db.query.books.findFirst({ where: eq(schema.books.id, id), columns: { coverUrl: true, userId: true } })
+    return db.query.books.findFirst({ where: eq(schema.books.id, id), columns: { coverUrl: true, userId: true, reviewRevision: true } })
   }
 
-  async updateCoverUrl(id: number, coverUrl: string) {
-    return db.transaction(async (tx) => {
-      await tx.update(schema.books).set({ coverUrl }).where(eq(schema.books.id, id))
-    })
+  async updateCoverUrl(id: number, coverUrl: string, previous: { userId: number, reviewRevision: number }) {
+    const [updated] = await db.update(schema.books)
+      .set({ coverUrl, reviewRevision: previous.reviewRevision + 1 })
+      .where(and(eq(schema.books.id, id), eq(schema.books.userId, previous.userId), eq(schema.books.reviewRevision, previous.reviewRevision)))
+      .returning({ id: schema.books.id })
+
+    return updated
   }
 
   async createCustomBookWithProgress(data: typeof schema.books.$inferInsert, userId: number, tx: DatabaseExecutor) {
@@ -384,6 +417,7 @@ export class BookRepository implements IBookRepository {
         userId: true,
         isPublic: true,
         publicStatus: true,
+        reviewRevision: true,
       },
     })
   }
@@ -395,10 +429,17 @@ export class BookRepository implements IBookRepository {
     })
   }
 
-  async deleteBook(id: number) {
-    return db.transaction(async (tx) => {
-      await tx.delete(schema.books).where(eq(schema.books.id, id))
-    })
+  async deleteBook(id: number, userId: number, revision: number) {
+    const { books } = schema
+    const [deleted] = await db.delete(books).where(and(
+      eq(books.id, id),
+      eq(books.userId, userId),
+      eq(books.reviewRevision, revision),
+      eq(books.isPublic, false),
+      ne(books.publicStatus, 'public'),
+    )).returning({ id: books.id })
+
+    return deleted
   }
 
   async getBookToc(id: number) {

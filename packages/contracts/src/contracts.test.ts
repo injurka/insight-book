@@ -3,6 +3,8 @@ import {
   AdminLoginResponseSchema,
   AdminUserRowSchema,
   applyAcl,
+  AuthLoginResponseSchema,
+  AuthMeResponseSchema,
   AuthSessionSchema,
   CreateHighlightRequestSchema,
   LlmAnalysisSchema,
@@ -174,4 +176,10 @@ describe('@injurka/insight-book-contracts', () => {
     expect(parsed.data[0].stats?.posDistribution).toEqual({ NOUN: 120, VERB: 80 })
     expect(parsed.data[1].stats?.posDistribution).toBeUndefined()
   })
+})
+
+it('preserves custom subscription tiers through login and profile refresh', () => {
+  const user = { id: 42, subscriptionTier: 'student', bookLimit: 12 }
+  expect(AuthLoginResponseSchema.parse({ user, token: 'test' }).user).toMatchObject(user)
+  expect(AuthMeResponseSchema.parse({ user }).user).toMatchObject(user)
 })

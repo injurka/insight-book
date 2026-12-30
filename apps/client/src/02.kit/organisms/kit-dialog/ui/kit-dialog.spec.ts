@@ -1,7 +1,8 @@
 /* eslint-disable no-restricted-globals */
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
+import { useBackHandler } from '~/01.shared/composables/use-back-handler'
 import KitDialog from './kit-dialog.vue'
 
 // Mock dependencies
@@ -53,6 +54,7 @@ describe('kit-dialog.vue', () => {
 
   const createWrapper = (props = {}, slots = {}, options: { provide?: Record<string, unknown> } = {}) => {
     return mount(KitDialog, {
+      attachTo: document.body,
       props: {
         visible: true,
         ...props,
@@ -69,6 +71,30 @@ describe('kit-dialog.vue', () => {
       },
     })
   }
+
+  it.each([true, false])('focuses, handles Back and restores focus with initial visibility %s', async (visible) => {
+    const opener = document.createElement('button')
+    document.body.append(opener)
+    opener.focus()
+    const { triggerBack } = useBackHandler()
+    const wrapper = createWrapper({ visible }, { default: '<input disabled><input id="target">' })
+
+    if (!visible)
+      await wrapper.setProps({ visible: true })
+
+    await nextTick()
+    expect(document.activeElement).toBe(wrapper.get('#target').element)
+    expect(triggerBack()).toBe(true)
+    expect(wrapper.emitted('update:visible')).toEqual([[false]])
+
+    if (!visible)
+      await wrapper.setProps({ visible: false })
+
+    wrapper.unmount()
+    expect(document.activeElement).toBe(opener)
+    expect(triggerBack()).toBe(false)
+    opener.remove()
+  })
 
   it('renders correctly when visible is true', () => {
     const wrapper = createWrapper({ title: 'Test Title' })

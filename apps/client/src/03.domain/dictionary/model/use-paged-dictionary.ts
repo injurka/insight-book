@@ -71,7 +71,13 @@ export function usePagedDictionary() {
       metadata.value = page
     }
     else {
-      metadata.value = { ...metadata.value, items: page.items, nextOffset: page.nextOffset, total: page.total }
+      metadata.value = {
+        ...metadata.value,
+        items: page.items,
+        nextOffset: page.nextOffset,
+        nextCursor: page.nextCursor,
+        total: page.total,
+      }
     }
 
     const words = dictionaryWords.value
@@ -95,12 +101,17 @@ export function usePagedDictionary() {
   }, { immediate: true, flush: 'sync' })
 
   async function loadMore() {
-    if (error.value || (!isLoading.value && metadata.value?.nextOffset == null))
+    if (error.value)
       return
 
-    if (!isLoading.value && metadata.value?.nextOffset != null) {
-      const last = metadata.value.items.at(-1)
-      position.value = { offset: metadata.value.nextOffset, beforeId: last?.id, beforeUpdatedAt: last?.updatedAt }
+    if (!isLoading.value) {
+      const page = metadata.value
+
+      if (page?.nextOffset == null)
+        return
+
+      const last = page.nextCursor ?? page.items.at(-1)
+      position.value = { offset: page.nextOffset, beforeId: last?.id, beforeUpdatedAt: last?.updatedAt }
     }
 
     await refresh()

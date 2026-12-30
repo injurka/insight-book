@@ -1,7 +1,18 @@
+import type { WordChange } from './dictionary-changes'
 import type { DictDeck, UserDictItem } from '~/01.shared/types/models'
 import type { DictionaryPage, DictionaryPageOptions } from '~/01.shared/types/schemas/dictionary.schema'
+import { z } from 'zod'
 import { getAppLanguage, getCacheScope, runWithQuotaRecovery, safeRead } from './cache-context'
+import { dictionaryChangeKey, dictionaryWordKey, projectDictionaryPage, projectDictionaryWord, projectDictionaryWords } from './dictionary-changes'
 import { cloneForStorage, estimateValueBytes, offlineDb } from './offline-db'
+
+const cachedFilters = z.object({
+  language: z.string().optional(),
+  decks: z.string().optional(),
+  difficulties: z.string().optional(),
+  statuses: z.string().optional(),
+  search: z.string().optional(),
+})
 
 function matchesDictionaryWord(
   item: UserDictItem | null | undefined,
@@ -26,18 +37,27 @@ async function findCachedDictionaryWord(word: string, language?: string): Promis
     : await offlineDb.dictionaryWords.where('[scope+targetLang+word]').equals([scope, targetLang, word]).toArray().catch(() => [])
 
   const snapshotRow = await safeRead(() => offlineDb.dictionarySnapshots.get([scope, targetLang]))
-  const snapshotItems = snapshotRow?.words || []
   const matches = new Map<string, UserDictItem>()
 
-  for (const item of [...snapshotItems, ...directRows.map(row => row?.item)]) {
-    if (matchesDictionaryWord(
-      item,
-      word,
-      language,
-      targetLang,
-    )) {
+  const isMatch = (item?: UserDictItem) => matchesDictionaryWord(
+    item,
+    word,
+    language,
+    targetLang,
+  )
+  const collect = (item?: UserDictItem) => {
+    if (item && isMatch(item))
       matches.set(item.language, item)
-    }
+  }
+  snapshotRow?.words.forEach(collect)
+  directRows.forEach(row => collect(row?.item))
+
+  // Opening the dictionary only caches pages. A deep link must still distinguish homographs.
+  if (!language || !matches.size) {
+    const pages = await offlineDb.dictionaryPages.where('[scope+targetLang]').equals([scope, targetLang]).filter(row => row.page.items.some(isMatch)).sortBy('updatedAt')
+
+    for (const { page } of pages)
+      page.items.forEach(collect)
   }
 
   if (scope !== getCacheScope() || targetLang !== getAppLanguage())
@@ -47,6 +67,45 @@ async function findCachedDictionaryWord(word: string, language?: string): Promis
 }
 
 export const dictionaryCache = {
+  /** A replay can finish before the next connection loss. Keep other pages available on disk. */
+  async commitDictionaryChange(scope: string, change: WordChange) {
+    const target = change.payload.targetLang
+
+    if (!target)
+      return
+
+    const key = dictionaryChangeKey(change)
+    const changes = new Map([[key, change]])
+    const matches = (word: UserDictItem) => dictionaryWordKey(word.word, word.language, word.targetLanguage) === key
+    const { dictionarySnapshots, dictionaryWords, dictionaryPages } = offlineDb
+    await offlineDb.transaction('rw', [dictionarySnapshots, dictionaryWords, dictionaryPages], async () => {
+      const snapshot = await dictionarySnapshots.get([scope, target])
+
+      if (snapshot?.words.some(matches)) {
+        const words = projectDictionaryWords(snapshot.words, changes)
+        await dictionarySnapshots.update([scope, target], { words, sizeBytes: estimateValueBytes(words) })
+      }
+
+      const word = change.type === 'dictionary.upsert' ? change.payload.item.word : change.payload.word
+      const rows = await dictionaryWords.where('[scope+targetLang+word]').equals([scope, target, word ?? '']).toArray()
+
+      for (const row of rows.filter(row => matches(row.item))) {
+        const item = projectDictionaryWord(row.item, changes)
+
+        if (item)
+          await dictionaryWords.put({ ...row, item, sizeBytes: estimateValueBytes(item) })
+        else
+          await dictionaryWords.delete([scope, target, row.language, row.word])
+      }
+
+      await dictionaryPages.where('[scope+targetLang]').equals([scope, target]).and(row => row.page.items.some(matches)).modify((row) => {
+        const filters = cachedFilters.parse(JSON.parse(row.optionsKey))
+        row.page = projectDictionaryPage(row.page, filters, changes)
+        row.sizeBytes = estimateValueBytes(row.page)
+      })
+    })
+  },
+
   async invalidateDictionaryCache(scope = getCacheScope()) {
     if (!scope)
       return

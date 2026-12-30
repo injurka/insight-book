@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     isDeletingBook: false,
     deleteBook: vi.fn(),
     updateBookInfo: vi.fn(),
+    updateBookCover: vi.fn(),
     fetchPublicBooks: vi.fn(),
   },
   success: vi.fn(),
@@ -115,11 +116,12 @@ it('blocks duplicate saves and permits retry after failure', async () => {
   mocks.store.updateBookInfo.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined)
   const wrapper = renderView()
   const editor = wrapper.findComponent({ name: 'EditBookModal' })
-  const save = () => editor.vm.$emit('save', { bookData: { id: 42 }, coverFile: null })
+  const save = () => editor.vm.$emit('save', { id: 42, bookData: { title: 'New' }, coverFile: null })
   save()
   save()
   await flushPromises()
   expect(mocks.store.updateBookInfo).toHaveBeenCalledTimes(1)
+  expect(mocks.store.updateBookInfo).toHaveBeenCalledWith(42, { title: 'New' })
   expect(mocks.error).toHaveBeenCalledWith('library.updateError')
   save()
   await flushPromises()
@@ -156,4 +158,44 @@ it('debounces catalog search and refreshes the active query when returning', asy
     wrapper.unmount()
     vi.useRealTimers()
   }
+})
+
+it('uploads a cover without sending an empty metadata patch', async () => {
+  const wrapper = renderView()
+  const file = new File(['cover'], 'cover.png')
+  wrapper.findComponent({ name: 'EditBookModal' }).vm.$emit('save', { id: 42, bookData: {}, coverFile: file })
+  await flushPromises()
+  expect(mocks.store.updateBookCover).toHaveBeenCalledWith(42, file)
+  expect(mocks.store.updateBookInfo).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
+it('retries failed metadata without uploading a successful cover twice', async () => {
+  const wrapper = renderView()
+  const editor = wrapper.findComponent({ name: 'EditBookModal' })
+  const file = new File(['cover'], 'cover.png')
+  const save = () => editor.vm.$emit('save', { id: 42, bookData: { title: 'New' }, coverFile: file })
+  mocks.store.updateBookInfo.mockRejectedValueOnce(new Error('offline'))
+  save()
+  await flushPromises()
+  expect(mocks.error).toHaveBeenCalledWith('library.coverSavedMetadataFailed')
+  save()
+  await flushPromises()
+  expect(mocks.store.updateBookCover).toHaveBeenCalledTimes(1)
+  expect(mocks.store.updateBookInfo).toHaveBeenCalledTimes(2)
+  expect(mocks.success).toHaveBeenCalledTimes(1)
+  wrapper.unmount()
+})
+
+it('leaves the draft open after a failed cover upload and skips metadata', async () => {
+  const wrapper = renderView()
+  wrapper.findComponent({ name: 'LibraryPersonalGroups' }).vm.$emit('editBook', mocks.store.books[0])
+  const editor = wrapper.findComponent({ name: 'EditBookModal' })
+  mocks.store.updateBookCover.mockRejectedValueOnce(new Error('offline'))
+  editor.vm.$emit('save', { id: 42, bookData: { title: 'New' }, coverFile: new File(['cover'], 'cover.png') })
+  await flushPromises()
+  expect(editor.props('visible')).toBe(true)
+  expect(mocks.store.updateBookInfo).not.toHaveBeenCalled()
+  expect(mocks.success).not.toHaveBeenCalled()
+  wrapper.unmount()
 })

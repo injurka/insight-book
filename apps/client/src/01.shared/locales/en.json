@@ -322,6 +322,7 @@
     "installConfirm": "Confirm and install",
     "plugins": {
       "emptyUrl": "Enter the plugin manifest URL",
+      "changeFailed": "Could not update the plugin",
       "installFailed": "Failed to load the plugin from the specified URL",
       "installSuccess": "Plugin \"{name}\" installed successfully!",
       "enabled": "Plugin enabled",
@@ -564,6 +565,7 @@
     "hidePromptDesc": "Hide this public book from your library? Your personal reading progress will be deleted.",
     "hideBtn": "Hide",
     "cancelBtn": "Cancel",
+    "coverSavedMetadataFailed": "Cover saved. Book details could not be updated. Try saving again.",
     "bookUpdated": "Book updated",
     "updateError": "Update error",
     "bookDeleted": "Book deleted",
@@ -731,6 +733,7 @@
     "autoAnalyzeSettings": "Background analysis settings"
   },
   "dictionary": {
+    "preview": "Preview",
     "loadingMore": "Loading words…",
     "loadError": "Could not load words",
     "retryLoad": "Retry",
@@ -1316,6 +1319,10 @@
     }
   },
   "notebook": {
+    "quoteSaved": "Quote saved",
+    "quoteSaveError": "Could not save the quote",
+    "edit": "Edit",
+    "preview": "Preview",
     "quoteActions": "Quote actions",
     "title": "Quotes & Notes",
     "headerSubtitle": "Saved phrases and context from your books",
@@ -1369,6 +1376,7 @@
       "FORBIDDEN": "Access forbidden",
       "NOT_FOUND": "Resource not found",
       "USER_NOT_FOUND": "User not found",
+      "BOOK_EDIT_CONFLICT": "This field has changed. Reopen the book editor and check the new value.",
       "BOOK_NOT_FOUND": "Book not found",
       "PAGE_NOT_FOUND": "Page not found",
       "MANGA_NOT_FOUND": "Manga page not found",

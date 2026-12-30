@@ -325,7 +325,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function activateSession() {
-    if (!user.value || !navigator.onLine)
+    if (!user.value)
       return
 
     await effects?.activate().catch(error => console.warn('[Session] Activation failed:', error))

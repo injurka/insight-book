@@ -454,6 +454,73 @@ describe('outboxService', () => {
     expect(cachedHighlights?.map(h => h.id)).toEqual([99])
   })
 
+  it('does not turn a lost create response into a stale overwrite', async () => {
+    const data = {
+      bookId: 5,
+      text: 'Quote',
+      color: 'yellow',
+      pageNum: 2,
+      note: 'before',
+    }
+    await outboxService.enqueueHighlightCreate(
+      -10,
+      data,
+      'retried-quote',
+      true,
+    )
+    apiMocks.highlights.create.mockResolvedValueOnce({
+      ...data,
+      id: 99,
+      userId: 1,
+      color: 'blue',
+      note: 'on another device',
+      createdAt: '2026-01-01',
+    })
+    expect((await outboxService.flush()).remaining).toBe(0)
+    expect(apiMocks.highlights.update).not.toHaveBeenCalled()
+  })
+
+  it('replays only the edits made after a lost response and preserves explicit null', async () => {
+    const data = {
+      bookId: 5,
+      text: 'Quote',
+      color: 'yellow',
+      pageNum: 2,
+      note: 'before',
+    }
+    await outboxService.enqueueHighlightCreate(
+      -10,
+      data,
+      'retried-quote',
+      true,
+    )
+    await outboxService.enqueueHighlightUpdate(-10, { note: null })
+    apiMocks.highlights.create.mockResolvedValueOnce({
+      ...data,
+      id: 99,
+      userId: 1,
+      color: 'blue',
+      createdAt: '2026-01-01',
+    })
+    await outboxService.flush()
+    await outboxService.flush()
+    expect(apiMocks.highlights.update).toHaveBeenCalledExactlyOnceWith(99, { note: null })
+  })
+
+  it('completes a cancelled create if a retry confirms it was already deleted', async () => {
+    await outboxService.enqueueHighlightCreate(
+      -10,
+      { bookId: 5, text: 'Quote', color: 'yellow', pageNum: 2 },
+      'retried-quote',
+      true,
+    )
+    await outboxService.enqueueHighlightDelete(-10)
+    apiMocks.highlights.create.mockRejectedValueOnce(Object.assign(new Error('Deleted'), { status: 409, code: 'HIGHLIGHT_DELETED' }))
+    const result = await outboxService.flush()
+    expect(result.failed).toBe(0)
+    expect(await offlineDb.outboxMutations.count()).toBe(0)
+  })
+
   it('sends an edit made during highlight creation with the server ID', async () => {
     await outboxService.enqueueHighlightCreate(-10, { bookId: 5, text: 'Quote', color: 'yellow', pageNum: 2 })
     apiMocks.highlights.create.mockImplementationOnce(async () => {

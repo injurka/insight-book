@@ -13,33 +13,20 @@ async function reconcileCreatedHighlightInCache(
   bookId: number,
   tempId: number,
   created: Highlight,
-  edits?: HighlightCreatePayload['data'],
+  edits?: HighlightCreatePayload['pendingEdits'],
 ): Promise<void> {
   const cached = await offlineService.getHighlights(bookId, scope)
 
   if (!cached)
     return
 
-  const highlight = edits
-    ? {
-        ...created,
-        color: edits.color,
-        note: edits.note === undefined ? created.note : edits.note,
-        translation: edits.translation === undefined ? created.translation : edits.translation,
-      }
-    : created
+  const highlight = { ...created, ...edits }
   const updated = cached.map(item => item.id === tempId ? highlight : item)
 
   if (!updated.some(item => item.id === created.id))
     updated.push(highlight)
 
   await offlineService.saveHighlights(bookId, updated, scope).catch(() => {})
-}
-
-function matchesHighlightEdits(created: Highlight, edits: HighlightCreatePayload['data']): boolean {
-  return edits.color === created.color
-    && (edits.note === undefined || edits.note === created.note)
-    && (edits.translation === undefined || edits.translation === created.translation)
 }
 
 async function completeHighlightCreation(record: OutboxMutationRecord, payload: HighlightCreatePayload, created: Highlight): Promise<void> {
@@ -64,10 +51,9 @@ async function completeHighlightCreation(record: OutboxMutationRecord, payload: 
       return
     }
 
-    const { data: edits } = current.payload
+    const edits = current.payload.pendingEdits
 
-    // A retry can return the original response even if the queued draft was edited.
-    if (matchesHighlightEdits(created, edits)) {
+    if (!edits || Object.keys(edits).length === 0) {
       await offlineDb.outboxMutations.delete(record.id!)
 
       return { edits: undefined }
@@ -78,7 +64,7 @@ async function completeHighlightCreation(record: OutboxMutationRecord, payload: 
       dedupeKey: `highlights.update:${created.id}`,
       payload: {
         id: created.id,
-        data: { color: edits.color, note: edits.note, translation: edits.translation },
+        data: edits,
       },
       status: 'pending',
       attempts: 0,
@@ -123,6 +109,33 @@ export async function replayHighlight(record: OutboxMutationRecord<'highlights.c
   }
 }
 
+function highlightEdits(data: Partial<Highlight>) {
+  const edits: HighlightCreatePayload['pendingEdits'] = {}
+
+  if (data.color !== undefined)
+    edits.color = data.color
+
+  if (data.note !== undefined)
+    edits.note = data.note
+
+  if (data.translation !== undefined)
+    edits.translation = data.translation
+
+  if (data.analysisData !== undefined)
+    edits.analysisData = data.analysisData
+
+  if (data.text !== undefined)
+    edits.text = data.text
+
+  if (data.pageNum !== undefined)
+    edits.pageNum = data.pageNum
+
+  if (data.chapter !== undefined)
+    edits.chapter = data.chapter
+
+  return edits
+}
+
 export const highlightQueue = {
   async enqueueHighlightCreate(
     tempId: number,
@@ -163,16 +176,12 @@ export const highlightQueue = {
           return
 
         const prev = existingCreate.payload
+        const edits = highlightEdits(data)
+        const payload = existingCreate.createStarted || existingCreate.attempts > 0
+          ? { ...prev, pendingEdits: { ...prev.pendingEdits, ...edits } }
+          : { ...prev, data: { ...prev.data, ...edits } }
         await offlineDb.outboxMutations.update(existingCreate.id, {
-          payload: cloneForStorage({
-            ...prev,
-            data: {
-              ...prev.data,
-              color: data.color ?? prev.data.color,
-              note: data.note !== undefined ? data.note : prev.data.note,
-              translation: data.translation !== undefined ? data.translation : prev.data.translation,
-            },
-          }),
+          payload: cloneForStorage(payload),
           updatedAt: Date.now(),
           revision: (existingCreate.revision ?? 0) + 1,
         })

@@ -18,6 +18,21 @@ export class HighlightRepository implements IHighlightRepository {
     })
   }
 
+  async findCreation(userId: number, key: string, database: DatabaseExecutor) {
+    const { highlightCreations: receipts, highlights } = schema
+    const [existing] = await database.select({ highlight: highlights })
+      .from(receipts)
+      .leftJoin(highlights, and(eq(highlights.id, receipts.highlightId), eq(highlights.userId, receipts.userId)))
+      .where(and(eq(receipts.userId, userId), eq(receipts.key, key)))
+      .limit(1)
+
+    return existing
+  }
+
+  async recordCreation(receipt: typeof schema.highlightCreations.$inferInsert, database: DatabaseExecutor) {
+    await database.insert(schema.highlightCreations).values(receipt)
+  }
+
   async create(data: typeof schema.highlights.$inferInsert, database: DatabaseExecutor = db) {
     const [newHighlight] = await database.insert(schema.highlights).values(data).returning()
 

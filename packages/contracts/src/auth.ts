@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { SubscriptionTierIdSchema } from './subscription'
 
 /** ── Shared User & Auth Entity Schemas ─────────────────────────────────────── */
 export const UserDataSchema = z.object({
@@ -9,7 +10,7 @@ export const UserDataSchema = z.object({
   isYandexLinked: z.boolean().optional(),
   hasPassword: z.boolean().optional(),
   role: z.string().optional(),
-  subscriptionTier: z.enum(['free', 'base', 'advanced', 'premium']).catch('free').optional(),
+  subscriptionTier: SubscriptionTierIdSchema.catch('free').optional(),
   usedTokens: z.number().optional(),
   tokenLimit: z.number().nullish(),
   usedBooks: z.number().optional(),

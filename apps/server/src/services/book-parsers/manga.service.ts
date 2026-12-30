@@ -347,7 +347,7 @@ async function cleanupMangaAssets(folder: string, coverKey?: string) {
 }
 
 export async function appendMangaChapter(
-  book: { id: number, filePath: string },
+  book: { id: number, filePath: string, publicStatus: string, isPublic: boolean },
   chapterTitle: string,
   files: File[],
   context: IdempotencyContext,
@@ -395,8 +395,11 @@ export async function appendMangaChapter(
     const committed = await commitOnce(context, async (tx) => {
       const currentBook = await tx.query.books.findFirst({ where: eq(schema.books.id, book.id) })
 
-      if (!currentBook)
+      if (!currentBook || currentBook.userId !== context.userId)
         throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
+
+      if (currentBook.publicStatus !== book.publicStatus || currentBook.isPublic !== book.isPublic)
+        throw new AppError(409, ERROR_CODES.BOOK.STALE_REVIEW, 'Publication status changed while adding chapter')
 
       const startPageNum = currentBook.totalPages + 1
       const coverUrl = currentBook.coverUrl || preUploadedCoverUrl
@@ -431,6 +434,7 @@ export async function appendMangaChapter(
         totalPages: currentBook.totalPages + pages.length,
         toc: JSON.stringify(toc),
         coverUrl,
+        reviewRevision: currentBook.reviewRevision + 1,
         updatedAt: new Date().toISOString(),
       }).where(eq(schema.books.id, book.id))
 

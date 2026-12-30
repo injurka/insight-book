@@ -165,7 +165,7 @@ describe('authStore - checkAuth', () => {
   })
 
   it('falls back to the cached user when the server request fails but an active session and cached user exist', async () => {
-    const cachedUser = makeUser({ id: 7, username: 'cached' })
+    const cachedUser = makeUser({ id: 7, username: 'cached', subscriptionTier: 'student', bookLimit: 12 })
     acceptAuthSession({ token: 'token-123' }, undefined, { broadcast: false })
     localStorage.setItem('insight_user_data', JSON.stringify(cachedUser))
     localStorage.setItem('insight_auth_mode', 'multi')

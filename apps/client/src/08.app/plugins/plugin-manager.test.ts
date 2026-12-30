@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { request } from '~/00.infrastructure/http/api.service'
+import { deferred } from '~/01.shared/composables/__tests__/helpers'
 import { setAuthQueryScope } from '~/01.shared/lib/query-keys'
 import { usePluginManager } from './plugin-manager'
 
@@ -42,6 +43,7 @@ vi.mock('~/00.infrastructure/http/api.service', () => ({
 }))
 
 vi.mock('~/03.domain/plugin/storage', () => ({
+  pluginStorageScope: () => 'test',
   saveCachedPlugin: vi.fn(),
   getCachedPlugin: vi.fn(),
   removeCachedPlugin: vi.fn(),
@@ -207,10 +209,26 @@ describe('usePluginManager - install', () => {
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('already installed'))
   })
 
+  it('publishes the route only after asynchronous activation succeeds', async () => {
+    const manager = usePluginManager()
+    const router = createTestRouter()
+    const loaded = deferred<void>()
+    const plugin = createTestPlugin({
+      pages: { index: createTestComponent('PluginIndex') },
+      activate: () => loaded.promise,
+    })
+    const task = manager.install(null, router, [plugin])
+    expect(router.hasRoute('plugin-test-plugin-index')).toBe(false)
+    loaded.resolve()
+    await task
+    expect(router.hasRoute('plugin-test-plugin-index')).toBe(true)
+  })
+
   it('rolls back routes and does not register plugin when activation fails', async () => {
     const manager = usePluginManager()
     const router = createTestRouter()
     const plugin = createTestPlugin({
+      deactivate: vi.fn(),
       pages: {
         index: createTestComponent('BrokenIndex'),
         extra: createTestComponent('BrokenExtra'),
@@ -223,6 +241,7 @@ describe('usePluginManager - install', () => {
     await manager.install(null, router, [plugin])
 
     expect(manager.plugins).toHaveLength(0)
+    expect(plugin.deactivate).toHaveBeenCalledOnce()
     expect(router.hasRoute('plugin-test-plugin-index')).toBe(false)
     expect(router.hasRoute('plugin-test-plugin-extra')).toBe(false)
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Failed to activate plugin'), expect.any(Error))
@@ -531,6 +550,54 @@ describe('usePluginManager - loadRemotePlugin', () => {
     expect(mockLoadRemote).toHaveBeenCalledOnce()
   })
 
+  it('unloads only remote registrations omitted from the latest enabled list', async () => {
+    const manager = usePluginManager()
+    const router = createTestRouter()
+    const builtIn = createTestPlugin({ id: 'built-in' })
+    const plugin = createTestPlugin({ pages: { extra: createTestComponent('Extra') }, deactivate: vi.fn() })
+    await manager.install(null, router, [builtIn])
+    vi.mocked(request).mockResolvedValueOnce({ ...plugin, entryUrl: './remote.js' })
+    mockLoadRemote.mockResolvedValueOnce({ default: plugin })
+    await manager.loadRemotePlugin('/demo.json', router)
+    await router.push('/plugin/test-plugin/extra')
+    await manager.unloadRemotePlugins(router, new Map([[plugin.id, '/demo.json']]))
+    expect(manager.plugins).toEqual([builtIn, plugin])
+    await manager.unloadRemotePlugins(router, new Map())
+    expect(manager.plugins).toEqual([builtIn])
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(plugin.deactivate).toHaveBeenCalledOnce()
+  })
+
+  it('cancels a pending session load when the user disables that plugin', async () => {
+    const manager = usePluginManager()
+    const router = createTestRouter()
+    const plugin = createTestPlugin({ activate: vi.fn() })
+    vi.mocked(request).mockResolvedValueOnce({ ...plugin, entryUrl: './remote.js' })
+    mockLoadRemote.mockImplementationOnce(async () => {
+      await manager.uninstallRemotePlugin(plugin.id, router)
+
+      return { default: plugin }
+    })
+    await expect(manager.loadRemotePlugin('/demo.json', router, { expectedId: plugin.id })).resolves.toBeNull()
+    expect(plugin.activate).not.toHaveBeenCalled()
+    expect(manager.plugins).toEqual([])
+  })
+
+  it('replaces the federation entry when a new session installs the same id from a different URL', async () => {
+    const manager = usePluginManager()
+    const router = createTestRouter()
+    const plugin = createTestPlugin({ id: 'versioned' })
+
+    for (const version of ['1', '2']) {
+      vi.mocked(request).mockResolvedValueOnce({ ...plugin, version, entryUrl: './remote.js' })
+      mockLoadRemote.mockResolvedValueOnce({ default: { ...plugin, version } })
+      await manager.loadRemotePlugin(`/${version}/demo.json`, router, { expectedId: plugin.id })
+      await manager.unloadRemotePlugins(router)
+    }
+
+    expect(mockRegisterRemotes).toHaveBeenLastCalledWith([expect.objectContaining({ entry: 'https://api.example.com/2/remote.js' })], { force: true })
+  })
+
   it('drops plugins delivered after logout or with a different manifest id', async () => {
     const router = createTestRouter()
     const manager = usePluginManager()
@@ -648,7 +715,7 @@ describe('usePluginManager - loadRemotePlugin', () => {
       updatedAt: Date.now(),
     })
 
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')))
+    vi.mocked(request).mockRejectedValueOnce(new TypeError('Failed to fetch'))
     mockLoadRemote.mockResolvedValue({ default: cachedPlugin })
 
     const manager = usePluginManager()
@@ -659,6 +726,27 @@ describe('usePluginManager - loadRemotePlugin', () => {
     expect(result).toBe(cachedPlugin)
     expect(manager.plugins).toHaveLength(1)
     expect(manager.plugins[0].id).toBe('cached-plugin')
+  })
+
+  it('does not use a cached manifest after a server denial or invalid response', async () => {
+    const { getCachedPlugin } = await import('~/03.domain/plugin/storage')
+    const manager = usePluginManager()
+    const router = createTestRouter()
+    vi.mocked(request).mockRejectedValueOnce({ status: 403 }).mockResolvedValueOnce({ id: 'broken' })
+
+    for (const url of ['/denied.json', '/invalid.json'])
+      expect(await manager.loadRemotePlugin(url, router)).toBeNull()
+
+    expect(getCachedPlugin).not.toHaveBeenCalled()
+    expect(mockLoadRemote).not.toHaveBeenCalled()
+  })
+
+  it('checks the installed id before importing a remote module', async () => {
+    const manager = usePluginManager()
+    const manifest = { ...createTestPlugin(), entryUrl: './remote.js' }
+    vi.mocked(request).mockResolvedValueOnce(manifest)
+    expect(await manager.loadRemotePlugin('/test.json', createTestRouter(), { expectedId: 'other-id' })).toBeNull()
+    expect(mockLoadRemote).not.toHaveBeenCalled()
   })
 })
 

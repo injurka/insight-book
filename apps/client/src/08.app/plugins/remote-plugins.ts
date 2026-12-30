@@ -1,13 +1,47 @@
 import type { InsightBookPlugin, InsightBookPluginManifest } from '@injurka/insight-book-plugin-api'
 import type { Router } from 'vue-router'
-import type { PluginManager } from './plugin-manager.types'
+import type { PluginManager, RemotePluginOptions } from './plugin-manager.types'
 import { init, loadRemote, registerRemotes } from '@module-federation/enhanced/runtime'
 import { z } from 'zod'
 import { BASE_API_URL, request } from '~/00.infrastructure/http/api.service'
+import { isEffectivelyOffline } from '~/01.shared/lib/network-state'
+import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
 import { captureQueryScope } from '~/01.shared/lib/query-keys'
 import { getCachedPlugin, saveCachedPlugin } from '~/03.domain/plugin/storage'
 
+const manifestSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  version: z.string().min(1),
+  description: z.string().optional(),
+  icon: z.string().optional(),
+  source: z.string().optional(),
+  styleUrl: z.string().optional(),
+  entryUrl: z.string().min(1),
+})
+
+async function fetchRemoteManifest(manifestUrl: string) {
+  if (!isEffectivelyOffline()) {
+    try {
+      return manifestSchema.parse(await request<unknown>(manifestUrl, {
+        timeout: 20_000,
+        silentErrors: true,
+        headers: { 'Cache-Control': 'no-cache' },
+      }))
+    }
+    catch (error) {
+      if (!canUseOfflineFallback(error))
+        throw error
+    }
+  }
+
+  const cached = await getCachedPlugin(manifestUrl)
+
+  return manifestSchema.parse(cached?.manifest)
+}
+
 let mfRuntimeInitialized = false
+const remoteEntries = new Map<string, string>()
 
 function ensureMfRuntime() {
   if (mfRuntimeInitialized)
@@ -28,7 +62,16 @@ function toMfRemoteName(pluginId: string) {
 async function loadModule(id: string, remoteEntryUrl: string) {
   ensureMfRuntime()
   const remoteName = toMfRemoteName(id)
-  registerRemotes([{ name: remoteName, entry: remoteEntryUrl, type: 'module' }])
+  // Federation keeps registered modules across sign-outs and ignores repeated names by default.
+  const previous = remoteEntries.get(remoteName)
+  const remote = { name: remoteName, entry: remoteEntryUrl, type: 'module' as const }
+
+  if (previous && previous !== remoteEntryUrl)
+    registerRemotes([remote], { force: true })
+  else
+    registerRemotes([remote])
+
+  remoteEntries.set(remoteName, remoteEntryUrl)
   const module = await loadRemote<{ default: InsightBookPlugin }>(`${remoteName}/Plugin`)
 
   if (!module?.default)
@@ -37,7 +80,7 @@ async function loadModule(id: string, remoteEntryUrl: string) {
   return module.default
 }
 
-export function createRemoteLoader({ plugins, install, uninstall }: Pick<PluginManager, 'plugins' | 'install' | 'uninstall'>, remotePluginIds: Set<string>) {
+export function createRemoteLoader({ plugins, install, uninstall }: Pick<PluginManager, 'plugins' | 'install' | 'uninstall'>, remotePlugins: Map<string, string>) {
   const styleElementsByPlugin = new Map<string, Set<HTMLLinkElement>>()
   const removePluginStyles = (pluginId: string) => {
     const links = styleElementsByPlugin.get(pluginId)
@@ -60,53 +103,6 @@ export function createRemoteLoader({ plugins, install, uninstall }: Pick<PluginM
       : (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://localhost')
 
     return new URL(manifestUrl, apiBase).toString()
-  }
-
-  const fetchRemoteManifest = async (manifestUrl: string): Promise<{ manifest: InsightBookPluginManifest, remoteEntryUrl: string } | null> => {
-    try {
-      const manifestResult = z.object({
-        id: z.string().min(1),
-        name: z.string().min(1),
-        version: z.string().min(1),
-        description: z.string().optional(),
-        icon: z.string().optional(),
-        source: z.string().optional(),
-        styleUrl: z.string().optional(),
-        entryUrl: z.string().min(1),
-      }).safeParse(await request<unknown>(manifestUrl, {
-        timeout: 20_000,
-        silentErrors: true,
-        headers: { 'Cache-Control': 'no-cache' },
-      }))
-
-      if (!manifestResult.success)
-        throw new Error('Invalid manifest format: id, name, version and entryUrl are required.')
-
-      const manifest: InsightBookPluginManifest = manifestResult.data
-
-      const baseUrl = resolveManifestBaseUrl(manifestUrl)
-      const remoteEntryUrl = new URL(manifest.entryUrl, baseUrl).toString()
-      await saveCachedPlugin(
-        manifest.id,
-        manifestUrl,
-        manifest,
-        remoteEntryUrl,
-      )
-
-      return { manifest, remoteEntryUrl }
-    }
-    catch (netError) {
-      console.warn(`[Plugin Manager] Network fetch failed for ${manifestUrl}. Trying offline cache...`, netError)
-      const manifestId = manifestUrl.split('/').pop()?.replace('.json', '') || ''
-      const cached = await getCachedPlugin(manifestUrl) || await getCachedPlugin(manifestId)
-
-      if (cached)
-        return { manifest: cached.manifest, remoteEntryUrl: cached.remoteEntryUrl }
-
-      console.error(`[Plugin Manager] Plugin at ${manifestUrl} could not be loaded from network or offline cache.`)
-
-      return null
-    }
   }
 
   async function loadStyles(manifest: InsightBookPluginManifest, manifestUrl: string) {
@@ -137,54 +133,80 @@ export function createRemoteLoader({ plugins, install, uninstall }: Pick<PluginM
     }
   }
 
-  const pending = new Map<string, { task: Promise<InsightBookPlugin | null>, isCurrent: () => boolean }>()
+  const pending = new Map<string, { task: Promise<InsightBookPlugin | null>, isCurrent: () => boolean, expectedId?: string }>()
 
-  function loadRemotePlugin(manifestUrl: string, router: Router) {
+  function cancelPending(id: string) {
+    for (const [url, load] of pending) {
+      if (load.expectedId === id)
+        pending.delete(url)
+    }
+  }
+
+  function loadRemotePlugin(manifestUrl: string, router: Router, options: RemotePluginOptions = {}) {
     const previous = pending.get(manifestUrl)
 
     if (previous?.isCurrent())
-      return previous.task
+      return previous.task.then(plugin => options.expectedId && plugin?.id !== options.expectedId ? null : plugin)
 
-    const isCurrent = captureQueryScope()
-    const task = activate(manifestUrl, router, isCurrent).finally(() => {
+    const inSession = captureQueryScope()
+    const isCurrent = (): boolean => inSession() && pending.get(manifestUrl)?.isCurrent === isCurrent
+    const task = activate(
+      manifestUrl,
+      router,
+      options,
+      isCurrent,
+    ).finally(() => {
       if (pending.get(manifestUrl)?.task === task)
         pending.delete(manifestUrl)
     })
-    pending.set(manifestUrl, { task, isCurrent })
+    pending.set(manifestUrl, { task, isCurrent, expectedId: options.expectedId })
 
     return task
   }
 
-  async function installRemote(plugin: InsightBookPlugin, router: Router, isCurrent: () => boolean) {
-    await install(null, router, [plugin])
+  async function activate(
+    manifestUrl: string,
+    router: Router,
+    options: RemotePluginOptions,
+    isCurrent: () => boolean,
+  ): Promise<InsightBookPlugin | null> {
+    let manifest: InsightBookPluginManifest
 
-    if (!plugins.includes(plugin))
-      throw new Error('Plugin activation failed')
-
-    if (!isCurrent()) {
-      await uninstall(plugin.id, router)
+    try {
+      manifest = await fetchRemoteManifest(manifestUrl)
+    }
+    catch (error) {
+      console.warn('[Plugin Manager] Manifest unavailable', error)
 
       return null
     }
 
-    remotePluginIds.add(plugin.id)
-
-    return plugin
-  }
-
-  async function activate(manifestUrl: string, router: Router, isCurrent: () => boolean): Promise<InsightBookPlugin | null> {
-    const fetchedData = await fetchRemoteManifest(manifestUrl)
-
-    if (!fetchedData || !isCurrent())
+    if (!isCurrent() || (options.expectedId && manifest.id !== options.expectedId))
       return null
 
-    const { manifest, remoteEntryUrl } = fetchedData
     const installed = plugins.find(item => item.id === manifest.id)
 
     if (installed)
-      return remotePluginIds.has(manifest.id) ? installed : null
+      return remotePlugins.get(manifest.id) === manifestUrl ? installed : null
 
+    return installRemote(
+      manifest,
+      manifestUrl,
+      router,
+      options,
+      isCurrent,
+    )
+  }
+
+  async function installRemote(
+    manifest: InsightBookPluginManifest,
+    manifestUrl: string,
+    router: Router,
+    { app }: RemotePluginOptions,
+    isCurrent: () => boolean,
+  ) {
     try {
+      const remoteEntryUrl = new URL(manifest.entryUrl, resolveManifestBaseUrl(manifestUrl)).toString()
       await loadStyles(manifest, manifestUrl)
 
       if (!isCurrent())
@@ -195,15 +217,34 @@ export function createRemoteLoader({ plugins, install, uninstall }: Pick<PluginM
       if (!isCurrent() || plugin.id !== manifest.id)
         throw new Error('Plugin identity or active session changed')
 
-      return await installRemote(plugin, router, isCurrent)
+      await install(app ?? null, router, [plugin])
+
+      if (!plugins.includes(plugin))
+        throw new Error('Plugin activation failed')
+
+      if (!isCurrent()) {
+        await uninstall(plugin.id, router)
+
+        return null
+      }
+
+      remotePlugins.set(plugin.id, manifestUrl)
+      await saveCachedPlugin(
+        manifest.id,
+        manifestUrl,
+        manifest,
+        remoteEntryUrl,
+      )
+
+      return isCurrent() ? plugin : null
     }
     catch (err) {
       removePluginStyles(manifest.id)
-      console.error(`[Plugin Manager] Failed to load remote plugin via Module Federation from ${remoteEntryUrl}:`, err)
+      console.error('[Plugin Manager] Failed to load remote plugin', err)
 
       return null
     }
   }
 
-  return { loadRemotePlugin, removePluginStyles }
+  return { loadRemotePlugin, removePluginStyles, cancelPending }
 }

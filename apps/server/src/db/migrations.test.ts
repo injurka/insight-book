@@ -12,6 +12,60 @@ import * as schema from './schema'
 const MIGRATIONS_FOLDER = new URL('./migrations', import.meta.url).pathname
 
 describe('database migrations', () => {
+  it('keeps only owner-scoped creation IDs across highlight migration and deletion', async () => {
+    const client = createClient({ url: ':memory:' })
+
+    try {
+      await client.executeMultiple(`
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE users (id INTEGER PRIMARY KEY);
+        INSERT INTO users VALUES (1), (2);
+        CREATE TABLE highlights (id INTEGER PRIMARY KEY, userId INTEGER);
+        INSERT INTO highlights VALUES (4, 1);
+        CREATE TABLE idempotency_keys (user_id INTEGER, key TEXT, method TEXT, path TEXT, response_json TEXT);
+        INSERT INTO idempotency_keys VALUES
+          (1, 'same', 'POST', '/api/highlights', '{"id":4,"text":"private"}'),
+          (2, 'same', 'POST', '/api/highlights', '{"id":4}'),
+          (1, 'old', 'POST', '/api/highlights', '{"id":5}'),
+          (1, 'other', 'POST', '/api/dictionary', '{}');
+      `)
+      await client.executeMultiple(await Bun.file(new URL('./migrations/0060_highlight_creations.sql', import.meta.url)).text())
+      const rows = async () => (await client.execute('SELECT * FROM highlight_creations ORDER BY user_id, key')).rows
+      expect(await rows()).toMatchObject([
+        { user_id: 1, key: 'old', highlight_id: null },
+        { user_id: 1, key: 'same', highlight_id: 4 },
+        { user_id: 2, key: 'same', highlight_id: null },
+      ])
+      await client.executeMultiple('DELETE FROM highlights; DELETE FROM users WHERE id = 2;')
+      expect(await rows()).toMatchObject([{ highlight_id: null }, { highlight_id: null }])
+    }
+    finally {
+      client.close()
+    }
+  })
+
+  it('starts existing and new books at revision zero without changing visibility', async () => {
+    const client = createClient({ url: ':memory:' })
+
+    try {
+      await client.executeMultiple(`
+        CREATE TABLE books (id INTEGER PRIMARY KEY, publicStatus TEXT NOT NULL, isPublic INTEGER NOT NULL);
+        INSERT INTO books VALUES (1, 'pending', 0), (2, 'public', 1);
+      `)
+      await client.executeMultiple(await Bun.file(new URL('./migrations/0059_book_review_revision.sql', import.meta.url)).text())
+      await client.execute({ sql: 'INSERT INTO books (id, publicStatus, isPublic) VALUES (?, ?, ?)', args: [3, 'private', 0] })
+      const { rows } = await client.execute('SELECT * FROM books ORDER BY id')
+      expect(rows).toMatchObject([
+        { publicStatus: 'pending', isPublic: 0, reviewRevision: 0 },
+        { publicStatus: 'public', isPublic: 1, reviewRevision: 0 },
+        { publicStatus: 'private', isPublic: 0, reviewRevision: 0 },
+      ])
+    }
+    finally {
+      client.close()
+    }
+  })
+
   it('preserves manga timing history in the shared import report', async () => {
     const client = createClient({ url: ':memory:' })
 
@@ -150,6 +204,7 @@ describe('database migrations', () => {
       expect(tables.has('book_pages')).toBe(true)
       expect(tables.has('tts_cache')).toBe(true)
       expect(tables.has('highlights')).toBe(true)
+      expect(tables.has('highlight_creations')).toBe(true)
       expect(tables.has('user_dictionary')).toBe(true)
       expect(tables.has('idempotency_keys')).toBe(true)
 

@@ -2,10 +2,10 @@ import { z } from 'zod'
 
 export const UserPluginRecordSchema = z.object({
   userId: z.number(),
-  pluginId: z.string(),
-  manifestUrl: z.string(),
+  pluginId: z.string().trim().min(1),
+  manifestUrl: z.string().trim().min(1),
   settings: z.string().nullable().default(null),
-  isEnabled: z.boolean().catch(true),
+  isEnabled: z.boolean().catch(false),
   createdAt: z.string().optional(),
 })
 

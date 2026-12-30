@@ -1,29 +1,84 @@
+import type { UpdateBookDto } from '@injurka/insight-book-contracts'
 import type { Ref } from 'vue'
 import type { Book } from '~/01.shared/types/models'
 import { ref, watch } from 'vue'
 import { formatToDateTimeLocal, parseFromDateTimeLocal } from '../lib/formatters'
 
-export function useEditBookForm(bookProp: Ref<Book | null>, emit: (event: 'save' | 'delete', data?: { bookData: Partial<Book>, coverFile: File | null } | number) => void) {
+type MetadataPatch = Omit<UpdateBookDto, 'currentPage' | 'publicStatus'>
+
+export interface BookEdit {
+  id: number
+  bookData: MetadataPatch
+  coverFile: File | null
+}
+
+interface EditEvents {
+  (event: 'save', data: BookEdit): void
+  (event: 'delete', id: number): void
+}
+
+type Editable = NonNullable<MetadataPatch['expected']>
+
+function changedFields(original: Partial<Book>, draft: Partial<Book>, source: Book): MetadataPatch {
+  const patch: Editable = {}
+
+  function copy<K extends keyof Editable>(key: K, value: Editable[K]) {
+    if (value !== original[key])
+      patch[key] = value
+  }
+
+  copy('title', draft.title)
+  copy('author', draft.author)
+  copy('language', draft.language)
+  copy('series', draft.series)
+  copy('seriesNumber', draft.seriesNumber)
+  copy('collection', draft.collection)
+  copy('isFavorite', draft.isFavorite)
+
+  if (draft.status === 'reading' || draft.status === 'to-read' || draft.status === 'have-read')
+    copy('status', draft.status)
+
+  if (draft.createdAt && draft.createdAt !== original.createdAt)
+    patch.createdAt = parseFromDateTimeLocal(draft.createdAt)
+
+  if (draft.textDirection !== original.textDirection)
+    patch.textDirection = draft.textDirection === 'auto' ? null : draft.textDirection
+
+  const changed = Object.keys(patch) as (keyof Editable)[]
+
+  if (!changed.length)
+    return {}
+
+  // Compare exact persisted values, including timestamp seconds hidden by datetime-local.
+  const expected = Object.fromEntries(changed.map(key => [key, source[key] ?? null]))
+
+  return { ...patch, expected }
+}
+
+export function useEditBookForm(bookProp: Ref<Book | null>, visible: Ref<boolean>, emit: EditEvents) {
   const editCoverInput = ref<HTMLInputElement | null>(null)
   const editingBook = ref<Partial<Book>>({})
   const editingCoverFile = ref<File | null>(null)
+  let original: Partial<Book> = {}
+  let source: Book | undefined
 
-  watch(bookProp, (newBook) => {
-    if (newBook) {
-      editingCoverFile.value = null
-      editingBook.value = {
-        ...newBook,
-        language: newBook.language === 'jp' ? 'ja' : newBook.language,
-        createdAt: formatToDateTimeLocal(newBook.createdAt),
-        status: newBook.status || 'reading',
-        isFavorite: newBook.isFavorite || false,
-        isPublic: newBook.isPublic || false,
-        textDirection: newBook.textDirection || 'auto',
-      }
+  watch([visible, () => bookProp.value?.id], ([open]) => {
+    const book = bookProp.value
+
+    if (!open || !book)
+      return
+
+    editingCoverFile.value = null
+    original = {
+      ...book,
+      language: book.language === 'jp' ? 'ja' : book.language,
+      createdAt: formatToDateTimeLocal(book.createdAt),
+      status: book.status || 'reading',
+      isFavorite: book.isFavorite ?? false,
+      textDirection: book.textDirection || 'auto',
     }
-    else {
-      editingBook.value = {}
-    }
+    source = { ...book, status: original.status, isFavorite: original.isFavorite }
+    editingBook.value = { ...original }
   }, { immediate: true })
 
   function onEditCoverChange(e: Event) {
@@ -36,29 +91,18 @@ export function useEditBookForm(bookProp: Ref<Book | null>, emit: (event: 'save'
     editingCoverFile.value = file
     const reader = new FileReader()
     reader.onload = (event) => {
-      editingBook.value.coverUrl = event.target?.result as string
+      if (editingCoverFile.value === file && typeof event.target?.result === 'string')
+        editingBook.value.coverUrl = event.target.result
     }
 
     reader.readAsDataURL(file)
   }
 
   function handleSave() {
-    if (editingBook.value.id === undefined || editingBook.value.id === null)
-      return
+    const draft = editingBook.value
 
-    const payload = { ...editingBook.value }
-
-    if (payload.createdAt)
-      payload.createdAt = parseFromDateTimeLocal(payload.createdAt)
-
-    // Если направление стоит Авто, передаем null, чтобы сработал дефолтный обработчик LLM
-    if (payload.textDirection === 'auto')
-      payload.textDirection = null
-
-    // Reading position is managed by the reader, never by a metadata draft.
-    delete payload.currentPage
-    delete payload.progressUpdatedAt
-    emit('save', { bookData: payload, coverFile: editingCoverFile.value })
+    if (source && draft.id === source.id)
+      emit('save', { id: draft.id, bookData: changedFields(original, draft, source), coverFile: editingCoverFile.value })
   }
 
   function handleDelete() {

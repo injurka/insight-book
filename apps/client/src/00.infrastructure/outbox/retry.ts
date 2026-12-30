@@ -19,6 +19,9 @@ function getHttpStatus(error: unknown): number | null {
 export function isIgnorableMissingResourceError(record: OutboxMutationRecord, error: unknown): boolean {
   const status = getHttpStatus(error)
 
+  if (status === 409 && record.type === 'highlights.create' && record.createCancelled)
+    return error instanceof Error && 'code' in error && error.code === 'HIGHLIGHT_DELETED'
+
   return status === 404 && (record.type === 'highlights.delete' || record.type === 'dictionary.remove')
 }
 

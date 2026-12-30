@@ -1,6 +1,7 @@
 import type { LearningApi, LearningProgress, LearningProvider } from '@injurka/insight-book-plugin-api'
 import type { Router } from 'vue-router'
 import type { PagePayload } from '~/01.shared/types/models'
+import { getActivePinia } from 'pinia'
 import { defineAsyncComponent, shallowReactive } from 'vue'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { learningScope } from '~/03.domain/learning'
@@ -35,11 +36,12 @@ export function createLearningHub() {
   const listeners = new Map<string, Set<(event: LearningProgress) => void>>()
 
   function forPlugin(id: string, router: Router): LearningApi {
-    const repo = useRepos().learning
+    const pinia = getActivePinia()
+    const { learning: repo, analysis, book: books, dictionary } = useRepos()
 
     return {
       scope: learningScope,
-      offline: () => useNetworkStore().effectiveOffline,
+      offline: () => useNetworkStore(pinia).effectiveOffline,
       registerProvider: provider => providers.set(id, provider),
       providers: () => providers,
       onProgress(listener) {
@@ -80,8 +82,7 @@ export function createLearningHub() {
       reviewDialog,
       quoteDialog,
       async translateWord(book, word, signal) {
-        const { analysis } = useRepos()
-        const result = useNetworkStore().effectiveOffline
+        const result = useNetworkStore(pinia).effectiveOffline
           ? await analysis.getLocalAnalysis(word, book.language)
           : await analysis.analyze(
               book.id,
@@ -100,10 +101,10 @@ export function createLearningHub() {
         forms,
         signal,
       ) {
-        const payload = await useRepos().book.getPage(
+        const payload = await books.getPage(
           book.id,
           page,
-          !useNetworkStore().effectiveOffline,
+          !useNetworkStore(pinia).effectiveOffline,
           { signal },
         )
 
@@ -115,11 +116,10 @@ export function createLearningHub() {
         translation,
         context,
       ) {
-        const { dictionary } = useRepos()
         const language = book.language.split('-')[0].toLowerCase()
         const scope = learningScope()
 
-        if (!scope || !translation.trim() || language === useGlobalSettingsStore().appLanguage)
+        if (!scope || !translation.trim() || language === useGlobalSettingsStore(pinia).appLanguage)
           throw new Error('Invalid study card')
 
         try {
@@ -146,7 +146,7 @@ export function createLearningHub() {
       },
       async lookup(word, element) {
         const { useAnalysisStore } = await import('~/03.domain/analysis')
-        await useAnalysisStore().lookupStandaloneWord(word, 'x', element)
+        await useAnalysisStore(pinia).lookupStandaloneWord(word, 'x', element)
       },
     }
   }

@@ -1,12 +1,13 @@
 import type { SQL } from 'drizzle-orm'
+import type { DatabaseExecutor } from '../db'
 import type { IUserRepository } from './interfaces'
 import { and, desc, eq, isNull, like, or, sql } from 'drizzle-orm'
 import { db } from '../db'
 import * as schema from '../db/schema'
 
 export class UserRepository implements IUserRepository {
-  async findById(id: number) {
-    return db.query.users.findFirst({ where: eq(schema.users.id, id) })
+  async findById(id: number, database: DatabaseExecutor = db) {
+    return database.query.users.findFirst({ where: eq(schema.users.id, id) })
   }
 
   async findByLogin(login: string) {

@@ -26,7 +26,7 @@ async function thumbnail(key: string) {
 export async function reviewBook(id: number) {
   const book = await db.query.books.findFirst({ where: eq(books.id, id) })
 
-  if (!book || book.publicStatus === 'private')
+  if (!book || (!book.isPublic && book.publicStatus !== 'pending'))
     throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
 
   const prefix = `books/${getBookAssetFolder(book)}/`
@@ -54,6 +54,9 @@ export async function reviewBook(id: number) {
   const coverUrl = book.coverUrl?.startsWith('/api/uploads/covers/') ? book.coverUrl : null
 
   return {
+    revision: book.reviewRevision,
+    title: book.title,
+    publicStatus: book.isPublic ? 'public' : 'pending',
     type: book.type,
     totalPages: book.totalPages,
     bytes: assets === null ? null : assets + size.bytes,

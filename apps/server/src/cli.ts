@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm'
 import { ROLES } from './constants/roles'
 import { client, db } from './db'
 import * as schema from './db/schema'
+import { subscriptionTierService } from './services/subscription-tier.service'
 import { logger } from './utils/logger'
 
 const [, , command, username, arg3, arg4] = process.argv
@@ -154,46 +155,31 @@ async function addUser() {
 }
 
 async function updateTier() {
-  const tier = arg3 as 'free' | 'base' | 'advanced' | 'premium'
+  const tierId = arg3?.trim()
 
-  if (!username || !tier) {
-    logger.error('❌ Использование: bun cli.ts tier <username> <free|base|advanced|premium>')
+  if (!username || !tierId)
+    throw new Error('Использование: bun src/cli.ts tier <username> <tier_id>')
 
-    return
-  }
+  const tier = await db.transaction(async (tx) => {
+    const selected = await subscriptionTierService.findById(tierId, tx)
 
-  const validTiers = ['free', 'base', 'advanced', 'premium']
+    if (!selected)
+      throw new Error(`Тариф «${tierId}» не найден`)
 
-  if (!validTiers.includes(tier)) {
-    logger.error(`❌ Варианты тарифа: ${validTiers.join(', ')}`)
+    const [user] = await tx.update(schema.users).set({
+      subscriptionTier: selected.id,
+      tokenLimit: selected.dailyTokenLimit,
+      bookLimit: selected.dailyBookLimit,
+    }).where(eq(schema.users.username, username)).returning({ id: schema.users.id })
 
-    return
-  }
+    if (!user)
+      throw new Error(`Пользователь ${username} не найден`)
 
-  const existing = await db.query.users.findFirst({ where: eq(schema.users.username, username) })
+    return selected
+  })
 
-  if (!existing) {
-    logger.error(`❌ Пользователь ${username} не найден!`)
-
-    return
-  }
-
-  const tierLimits: Record<string, { tokenLimit: number | null, bookLimit: number | null }> = {
-    free: { tokenLimit: 100_000, bookLimit: 3 },
-    base: { tokenLimit: 250_000, bookLimit: 5 },
-    advanced: { tokenLimit: 700_000, bookLimit: 10 },
-    premium: { tokenLimit: 2_000_000, bookLimit: 20 },
-  }
-
-  const limits = tierLimits[tier]
-  await db.update(schema.users).set({
-    subscriptionTier: tier,
-    tokenLimit: limits.tokenLimit,
-    bookLimit: limits.bookLimit,
-  }).where(eq(schema.users.id, existing.id))
-
-  logger.info(`✅ Подписка для пользователя ${username} изменена на "${tier}"!`)
-  logger.info(`   Обновлены лимиты: токены = ${limits.tokenLimit?.toLocaleString()}, книги = ${limits.bookLimit}`)
+  logger.info(`✅ Подписка для пользователя ${username} изменена на "${tier.id}"!`)
+  logger.info(`   Обновлены лимиты: токены = ${tier.dailyTokenLimit?.toLocaleString() ?? '∞'}, книги = ${tier.dailyBookLimit ?? '∞'}`)
 }
 
 async function main() {
@@ -235,6 +221,7 @@ async function main() {
   bun cli.ts add <username> <password>         - Добавить нового пользователя
   bun cli.ts passwd <username> <new_password>  - Изменить пароль пользователя
   bun cli.ts limit <username> <tokens> [books] - Изменить лимиты токенов и книг (null/none для отключения)
+  bun cli.ts tier <username> <tier_id>         - Назначить тариф и его текущие лимиты
   bun cli.ts role <username> <role>            - Изменить роль пользователя
   bun cli.ts delete <username>                 - Удалить пользователя
   `)

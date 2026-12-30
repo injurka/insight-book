@@ -1,1 +1,1 @@
-export { getCachedPlugin, removeCachedPlugin, saveCachedPlugin } from './api/plugin-storage'
+export { getCachedPlugin, pluginStorageScope, removeCachedPlugin, saveCachedPlugin } from './api/plugin-storage'

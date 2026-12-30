@@ -1,4 +1,6 @@
 import type { UpdateBookDto, UpdateStatsDto } from '@injurka/insight-book-contracts'
+import type { DatabaseExecutor } from '../db'
+import type { books } from '../db/schema'
 import type { IBookRepository } from '../repositories/interfaces'
 import type { LlmConfig, PagePayload } from '../types'
 import path from 'node:path'
@@ -7,6 +9,7 @@ import { getAiConfig } from '~/utils/ai-config'
 import { decompressData } from '~/utils/compression'
 import { extractUniqueWordsFromHtml, normalizeLanguageCode, safeDecodeUriComponent } from '~/utils/helpers'
 import { ERROR_CODES } from '../constants/error-codes'
+import { db } from '../db'
 import { bookRepository } from '../repositories/book.repository'
 import { AppError } from '../utils/errors'
 import { isSafePublicImageFilename, sanitizeImageUpload } from '../utils/image-upload'
@@ -55,6 +58,25 @@ function parseJsonField<T>(value: unknown, fallback: T): T {
   }
   catch {
     return fallback
+  }
+}
+
+function metadataPatch(body: UpdateBookDto) {
+  // Older forms sent a complete snapshot, including a potentially withdrawn request.
+  const publicStatus = Object.keys(body).length === 1 ? body.publicStatus : undefined
+
+  if (publicStatus !== undefined && publicStatus !== 'private' && publicStatus !== 'pending')
+    throw new AppError(403, ERROR_CODES.AUTH.FORBIDDEN, 'Only administrators can publish books')
+
+  return {
+    title: body.title,
+    author: body.author,
+    language: body.language ? normalizeLanguageCode(body.language) : undefined,
+    series: body.series,
+    seriesNumber: body.seriesNumber,
+    createdAt: body.createdAt,
+    publicStatus,
+    textDirection: body.textDirection,
   }
 }
 
@@ -226,67 +248,73 @@ export class BookService {
     return { success: true }
   }
 
+  private async checkDraft(
+    book: typeof books.$inferSelect,
+    userId: number,
+    body: UpdateBookDto,
+    tx: DatabaseExecutor,
+  ) {
+    const { expected } = body
+
+    if (!expected)
+      return
+
+    const progress = expected.isFavorite !== undefined || expected.collection !== undefined || expected.status !== undefined
+      ? await this.bookRepo.findReadingProgress(book.id, userId, tx)
+      : undefined
+    const saved = {
+      ...book,
+      status: progress?.status ?? 'reading',
+      isFavorite: progress?.isFavorite ?? false,
+      collection: progress?.collection ?? null,
+    }
+
+    // A retried save is safe if the requested value is already in place.
+    for (const field of Object.keys(expected) as (keyof typeof expected)[]) {
+      if (body[field] !== undefined && saved[field] !== expected[field] && saved[field] !== body[field])
+        throw new AppError(409, ERROR_CODES.BOOK.EDIT_CONFLICT, 'The same book field has changed')
+    }
+  }
+
   async updateBook(id: number, userId: number, body: UpdateBookDto) {
-    const book = await this.bookRepo.findFirstBook(id)
+    return db.transaction(async (tx) => {
+      const book = await this.bookRepo.findFirstBook(id, tx)
 
-    if (!book)
-      throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
+      if (!book || (book.userId !== userId && !book.isPublic))
+        throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
 
-    if (book.userId !== userId && !book.isPublic)
-      throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
+      await this.checkDraft(
+        book,
+        userId,
+        body,
+        tx,
+      )
+      const metadata = metadataPatch(body)
+      const keys = Object.keys(metadata) as (keyof typeof metadata)[]
 
-    const metadataKeys = ['title', 'author', 'language', 'series', 'seriesNumber', 'createdAt', 'publicStatus', 'textDirection'] as const
-    const hasMetadataChanges = metadataKeys.some((key) => {
-      if (body[key] === undefined)
-        return false
+      if (keys.some(key => metadata[key] !== undefined && metadata[key] !== book[key])) {
+        if (book.userId !== userId || book.isPublic || book.publicStatus === 'public')
+          throw new AppError(403, ERROR_CODES.BOOK.CANNOT_EDIT_PUBLIC, 'Cannot edit public book')
 
-      if (key === 'language' && body.language)
-        return normalizeLanguageCode(body.language) !== book.language
+        const updated = await this.bookRepo.updateBook(book, metadata, tx)
 
-      return body[key] !== (book as Record<string, unknown>)[key]
-    })
-    const isReadOnly = book.isPublic || book.publicStatus === 'public'
-
-    if (hasMetadataChanges && isReadOnly)
-      throw new AppError(403, ERROR_CODES.BOOK.CANNOT_EDIT_PUBLIC, 'Cannot edit public book')
-
-    if (hasMetadataChanges && book.userId === userId) {
-      const {
-        title,
-        author,
-        language,
-        series,
-        seriesNumber,
-        createdAt,
-        publicStatus,
-        textDirection,
-      } = body
-
-      if (publicStatus !== undefined && publicStatus !== 'private' && publicStatus !== 'pending') {
-        throw new AppError(403, ERROR_CODES.AUTH.FORBIDDEN, 'Only administrators can publish books')
+        if (!updated)
+          throw new AppError(409, ERROR_CODES.BOOK.STALE_REVIEW, 'Book changed while editing')
       }
 
-      await this.bookRepo.updateBook(id, {
-        title,
-        author,
-        language: language ? normalizeLanguageCode(language) : undefined,
-        series,
-        seriesNumber,
-        createdAt,
-        publicStatus,
-        textDirection,
-        updatedAt: new Date().toISOString(),
-      })
-    }
+      const progressKeys = ['currentPage', 'status', 'isFavorite', 'collection'] as const
 
-    const progressKeys = ['currentPage', 'status', 'isFavorite', 'collection'] as const
-    const hasProgressChanges = progressKeys.some(key => body[key] !== undefined)
+      if (progressKeys.some(key => body[key] !== undefined)) {
+        await this.bookRepo.upsertReadingProgress(
+          id,
+          userId,
+          body,
+          tx,
+        )
+      }
 
-    if (hasProgressChanges) {
-      await this.bookRepo.upsertReadingProgress(id, userId, body)
-    }
-
-    return { success: true }
+      return { success: true }
+    })
   }
 
   async updateCover(id: number, userId: number, file: File) {
@@ -301,7 +329,10 @@ export class BookService {
     await storageService.uploadFile(`covers/${filename}`, buffer, contentType)
     const coverUrl = `/api/uploads/covers/${filename}`
 
-    await this.bookRepo.updateCoverUrl(id, coverUrl)
+    if (!await this.bookRepo.updateCoverUrl(id, coverUrl, oldBook)) {
+      await storageService.deleteFile(`covers/${filename}`)
+      throw new AppError(409, ERROR_CODES.BOOK.STALE_REVIEW, 'Book changed while uploading cover')
+    }
 
     if (oldBook.coverUrl && oldBook.coverUrl.startsWith('/api/uploads/covers/')) {
       const oldFile = oldBook.coverUrl.slice('/api/uploads/covers/'.length)
@@ -314,17 +345,32 @@ export class BookService {
   }
 
   async updateStats(id: number, userId: number, body: UpdateStatsDto) {
-    const book = await this.bookRepo.findFirstBook(id)
+    return db.transaction(async (tx) => {
+      const book = await this.bookRepo.findFirstBook(id, tx)
 
-    if (!book || book.userId !== userId)
-      throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied')
+      if (!book || book.userId !== userId)
+        throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied')
 
-    const tagsJson = JSON.stringify(body.tags || [])
-    await this.bookRepo.upsertBookStats(id, { description: body.description || '', difficulty: body.difficulty || '', tags: tagsJson })
+      const { description, difficulty, tags } = body
 
-    const stats = await this.bookRepo.getBookStats(id)
+      if (description === undefined && difficulty === undefined && tags === undefined)
+        throw new AppError(400, ERROR_CODES.SYSTEM.NO_DATA_TO_UPDATE, 'No data to update')
 
-    return { success: true, stats: stats ? { ...stats, tags: stats.tags ? JSON.parse(stats.tags) : [], posDistribution: stats.posDistribution ? JSON.parse(stats.posDistribution) : null, topWords: stats.topWords ? JSON.parse(stats.topWords) : null } : null }
+      await this.bookRepo.upsertBookStats(id, { description, difficulty, tags: JSON.stringify(tags) }, tx)
+      const stats = await this.bookRepo.getBookStats(id, tx)
+
+      return {
+        success: true,
+        stats: stats
+          ? {
+              ...stats,
+              tags: parseJsonField(stats.tags, []),
+              posDistribution: parseJsonField(stats.posDistribution, null),
+              topWords: parseJsonField(stats.topWords, null),
+            }
+          : null,
+      }
+    })
   }
 
   async deleteBook(id: number, userId: number) {
@@ -343,7 +389,8 @@ export class BookService {
       throw new AppError(403, ERROR_CODES.BOOK.CANNOT_DELETE_PUBLIC, 'Cannot delete public book')
     }
 
-    await this.bookRepo.deleteBook(id)
+    if (!await this.bookRepo.deleteBook(id, userId, book.reviewRevision))
+      throw new AppError(409, ERROR_CODES.BOOK.STALE_REVIEW, 'Book changed before deletion')
 
     try {
       if (book.filePath) {

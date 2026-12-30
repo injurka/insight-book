@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BookEdit } from '../../composables/use-edit-book-form'
 import type { Book } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
@@ -27,7 +28,7 @@ interface Props {
 
 const props = defineProps<Props>()
 const emit = defineEmits<{
-  (e: 'save', payload: { bookData: Partial<Book>, coverFile: File | null }): void
+  (e: 'save', payload: BookEdit): void
   (e: 'delete', bookId: number): void
 }>()
 const visible = defineModel<boolean>('visible', { required: true })
@@ -43,14 +44,7 @@ const {
   onEditCoverChange,
   handleSave,
   handleDelete,
-} = useEditBookForm(toRef(props, 'book'), (event, data) => {
-  if (event === 'save') {
-    emit('save', data as { bookData: Partial<Book>, coverFile: File | null })
-  }
-  else if (event === 'delete') {
-    emit('delete', data as number)
-  }
-})
+} = useEditBookForm(toRef(props, 'book'), visible, emit)
 
 const {
   options,
@@ -108,14 +102,15 @@ async function updatePublishStatus(next: PublishStatus) {
     return
   }
 
-  editingBook.value.publicStatus = next
+  const draft = editingBook.value
+  draft.publicStatus = next
   isPublishLoading.value = true
 
   try {
     await store.updateBookInfo(bookId, { publicStatus: next })
   }
   catch {
-    editingBook.value.publicStatus = previous
+    draft.publicStatus = previous
     void store.fetchBooks()
   }
   finally {

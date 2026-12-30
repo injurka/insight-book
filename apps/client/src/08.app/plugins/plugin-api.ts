@@ -1,7 +1,8 @@
 import type { InsightBookPluginApiFacade, PluginHttpRequestOptions, PluginLlmGeneratePayload, PluginLlmGenerateResult } from '@injurka/insight-book-plugin-api'
 import { assertReviewGrade } from '@injurka/insight-book-plugin-api'
-import { api, BASE_API_URL, request } from '~/00.infrastructure/http/api.service'
-import { currentAccountId } from '~/01.shared/lib/query-keys'
+import { getActivePinia } from 'pinia'
+import { api, request } from '~/00.infrastructure/http/api.service'
+import { pluginStorageScope } from '~/03.domain/plugin/storage'
 import { useRepos } from '~/03.domain/repositories'
 
 function executePluginRequest<T = unknown>(endpoint: string, options?: PluginHttpRequestOptions): Promise<T> {
@@ -19,6 +20,9 @@ function executePluginRequest<T = unknown>(endpoint: string, options?: PluginHtt
 }
 
 export function createApiFacade(): InsightBookPluginApiFacade {
+  const { dictionary } = useRepos()
+  const pinia = getActivePinia()
+
   return {
     request: executePluginRequest,
     llm: {
@@ -27,17 +31,17 @@ export function createApiFacade(): InsightBookPluginApiFacade {
       },
     },
     dictionary: {
-      getCharacterCandidates: (language, characters) => useRepos().dictionary.candidates(language, characters),
+      getCharacterCandidates: (language, characters) => dictionary.candidates(language, characters),
       getWords: async () => {
         try {
-          return await useRepos().dictionary.list()
+          return await dictionary.list()
         }
         catch {
           return []
         }
       },
       getDueWords: async (language: string) => {
-        return useRepos().dictionary.getReviewQueue({
+        return dictionary.getReviewQueue({
           lang: language,
           mode: 'srs',
           deckId: 'all',
@@ -46,11 +50,11 @@ export function createApiFacade(): InsightBookPluginApiFacade {
       },
       updateWordStats: async (id: number, score: number) => {
         assertReviewGrade(score)
-        await useRepos().dictionary.submitReview(id, score)
+        await dictionary.submitReview(id, score)
       },
       submitGrade: async (wordId: number, grade: number) => {
         assertReviewGrade(grade)
-        await useRepos().dictionary.submitReview(wordId, grade)
+        await dictionary.submitReview(wordId, grade)
       },
     },
     reader: {
@@ -58,7 +62,7 @@ export function createApiFacade(): InsightBookPluginApiFacade {
         try {
           const { useBookStore } = await import('~/03.domain/book')
 
-          return useBookStore().currentBookInfo
+          return useBookStore(pinia).currentBookInfo
         }
         catch {
           return null
@@ -66,21 +70,12 @@ export function createApiFacade(): InsightBookPluginApiFacade {
       },
     },
     user: {
-      getStorageScope: () => {
-        const account = currentAccountId()
-
-        if (!account)
-          return null
-
-        const url = new URL(BASE_API_URL || '/', window.location.origin)
-
-        return JSON.stringify([url.origin, url.pathname.replace(/\/+$/, ''), account])
-      },
+      getStorageScope: pluginStorageScope,
       getProfile: async () => {
         try {
           const { useAuthStore } = await import('~/03.domain/session')
 
-          return useAuthStore().user
+          return useAuthStore(pinia).user
         }
         catch {
           return null

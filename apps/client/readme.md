@@ -10,6 +10,7 @@
 | --- | --- |
 | Запустить клиент | `bun run dev:client` |
 | Проверить граф зависимостей и границы | `bun .agents/skills/insight-book-architecture-review/scripts/inspect.ts` |
+| Проверить входы кэша Turbo | `bun tools/check-turbo-inputs.ts` |
 | Запустить тесты клиента | `bun run --cwd apps/client test` |
 | Проверить истории UI Kit в Chromium | `bun run --cwd apps/client test:story` |
 | Проверить все пакеты | `bun run lint`, `bun run typecheck`, `bun run test` |
@@ -25,7 +26,9 @@
 ```sh
 VITE_API_URL=/ bun run --cwd apps/client build
 E2E_PREVIEW=1 bun run test:e2e release-smoke.spec.ts manga-reader.spec.ts
-E2E_PREVIEW=1 bun run test:e2e learning-plugins.spec.ts
+bun run --cwd packages/plugin-reading-insights build
+E2E_PREVIEW=1 bun run test:e2e plugin-remote.spec.ts
+E2E_PREVIEW=1 bun run test:e2e learning-plugins.spec.ts dictionary-offline.spec.ts notebook-offline.spec.ts
 ```
 
 Сборка интерфейса Tauri создаёт `dist-tauri`. Проверка системных функций, обновления, нативной навигации и упаковки требует запуска соответствующего приложения из [apps/native](../native).

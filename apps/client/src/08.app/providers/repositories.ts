@@ -6,7 +6,7 @@ import { dictionaryRepository } from '~/03.domain/dictionary/api'
 import { highlightsRepository } from '~/03.domain/highlight/api'
 import { createLearningRepository } from '~/03.domain/learning/api'
 import { pushRepository } from '~/03.domain/notifications/api'
-import { catalogPluginRepository, pluginRepository } from '~/03.domain/plugin/api'
+import { catalogPluginRepository, DefaultPluginRepository } from '~/03.domain/plugin/api'
 import { quizRepository } from '~/03.domain/quiz/api'
 import { authRepository } from '~/03.domain/session/api'
 import { storageRepository } from '~/03.domain/storage/api'
@@ -24,7 +24,7 @@ export function createRepositories(): Repositories {
     dictionary: dictionaryRepository,
     learning: createLearningRepository(bookRepository),
     highlights: highlightsRepository,
-    plugin: pluginRepository,
+    plugin: new DefaultPluginRepository(),
     push: pushRepository,
     quiz: quizRepository,
     storage: storageRepository,

@@ -4,6 +4,7 @@ import type { Router } from 'vue-router'
 import type { PluginManager } from './plugin-manager.types'
 import type { PluginNavItem } from '~/03.domain/plugin'
 import { clearPluginContext } from '@injurka/insight-book-plugin-api'
+import { captureQueryScope } from '~/01.shared/lib/query-keys'
 import { i18n } from '~/01.shared/locales/i18n'
 import { createPluginRegistry, pluginRegistry } from '~/03.domain/plugin'
 import { removeCachedPlugin } from '~/03.domain/plugin/storage'
@@ -44,8 +45,13 @@ export function usePluginManager(registry = createPluginRegistry()): PluginManag
   const navItemsByPlugin = new Map<string, PluginNavItem[]>()
   const translationLocalesByPlugin = new Map<string, Map<string, Record<string, unknown> | undefined>>()
   const installingPluginIds = new Set<string>()
-  const remotePluginIds = new Set<string>()
-  const { loadRemotePlugin, removePluginStyles } = createRemoteLoader({ plugins, install, uninstall }, remotePluginIds)
+  const remotePlugins = new Map<string, string>()
+  const contexts = new WeakMap<InsightBookPlugin, InsightBookPluginContext>()
+  const { loadRemotePlugin, removePluginStyles, cancelPending } = createRemoteLoader({
+    plugins,
+    install,
+    uninstall: (id, router) => uninstall(id, router, false),
+  }, remotePlugins)
 
   const removePluginTranslations = (pluginId: string) => {
     const locales = translationLocalesByPlugin.get(pluginId)
@@ -96,7 +102,20 @@ export function usePluginManager(registry = createPluginRegistry()): PluginManag
     clearPluginContext(pluginId)
   }
 
-  async function install(_app: App | null, router: Router, pluginInstances: InsightBookPlugin[]) {
+  async function deactivate(plugin: InsightBookPlugin) {
+    const ctx = contexts.get(plugin)
+    contexts.delete(plugin)
+
+    try {
+      if (ctx)
+        await plugin.deactivate?.(ctx)
+    }
+    catch (err) {
+      console.error(`[Plugin Manager] Error during deactivation of plugin "${plugin.id}":`, err)
+    }
+  }
+
+  async function install(app: App | null, router: Router, pluginInstances: InsightBookPlugin[]) {
     for (const plugin of pluginInstances) {
       if (plugins.some(item => item.id === plugin.id) || installingPluginIds.has(plugin.id)) {
         console.warn(`[Plugin Manager] Plugin with ID "${plugin.id}" is already installed.`)
@@ -105,9 +124,10 @@ export function usePluginManager(registry = createPluginRegistry()): PluginManag
 
       logPluginInfo(`[Plugin Manager] Activating plugin "${plugin.id}" (v${plugin.version})...`)
 
+      const dependencies = () => ({ learning: learning.forPlugin(plugin.id, router), api: createApiFacade() })
       const ctx: InsightBookPluginContext = {
         pluginId: plugin.id,
-        learning: learning.forPlugin(plugin.id, router),
+        ...app ? app.runWithContext(dependencies) : dependencies(),
         textAnalysis,
         notify: logPluginNotification,
         addNavigationItem: (item: PluginNavItem) => {
@@ -156,30 +176,27 @@ export function usePluginManager(registry = createPluginRegistry()): PluginManag
 
           translationLocalesByPlugin.set(plugin.id, locales)
         },
-        api: createApiFacade(),
       }
 
       installingPluginIds.add(plugin.id)
+      contexts.set(plugin, ctx)
 
       // Activate plugin safely
       try {
-        addPluginRoutes(plugin, router)
-
         if (plugin.activate)
           await plugin.activate(ctx)
 
+        addPluginRoutes(plugin, router)
         plugins.push(plugin)
 
-        if (
-          router.currentRoute?.value
-          && router.currentRoute.value.matched.length === 0
-          && router.resolve(router.currentRoute.value.fullPath).matched.length > 0
-        ) {
-          void router.replace(router.currentRoute.value.fullPath).catch(() => {})
-        }
+        const { matched, fullPath } = router.currentRoute.value
+
+        if (!matched.length && router.resolve(fullPath).matched.length)
+          void router.replace(fullPath).catch(() => {})
       }
       catch (err) {
         console.error(`[Plugin Manager] Failed to activate plugin "${plugin.id}":`, err)
+        await deactivate(plugin)
         removePluginRoutes(plugin, router)
         removePluginRegistrations(plugin.id)
       }
@@ -189,9 +206,10 @@ export function usePluginManager(registry = createPluginRegistry()): PluginManag
     }
   }
 
-  async function uninstall(pluginId: string, router: Router) {
+  async function uninstall(pluginId: string, router: Router, clearCache = true) {
+    const isCurrent = captureQueryScope()
     const index = plugins.findIndex(item => item.id === pluginId)
-    remotePluginIds.delete(pluginId)
+    remotePlugins.delete(pluginId)
 
     if (index === -1) {
       console.warn(`[Plugin Manager] Plugin "${pluginId}" is not installed.`)
@@ -202,28 +220,10 @@ export function usePluginManager(registry = createPluginRegistry()): PluginManag
     const plugin = plugins[index]
     logPluginInfo(`[Plugin Manager] Deactivating plugin "${plugin.id}"...`)
 
-    try {
-      if (plugin.deactivate) {
-        const ctx: InsightBookPluginContext = {
-          pluginId: plugin.id,
-          notify: logPluginNotification,
-          addNavigationItem: () => { },
-          registerUIWidget: () => { },
-          unregisterUIWidget: () => { },
-          events: createScopedEventBus(plugin.id),
-          locale: i18n.global.locale.value,
-          registerTranslations: () => { },
-          api: createApiFacade(),
-        }
-        await plugin.deactivate(ctx)
-      }
-    }
-    catch (err) {
-      console.error(`[Plugin Manager] Error during deactivation of plugin "${pluginId}":`, err)
-    }
+    await deactivate(plugin)
 
-    if (router.currentRoute?.value.name === `plugin-${pluginId}-index`)
-      await router.replace('/')
+    if (Object.keys(plugin.pages ?? {}).some(page => router.currentRoute?.value.name === `plugin-${pluginId}-${page}`))
+      await router.replace('/').catch(error => console.warn('[Plugin Manager] Failed to leave plugin page', error))
 
     removePluginRegistrations(pluginId)
     removePluginRoutes(plugin, router)
@@ -233,17 +233,19 @@ export function usePluginManager(registry = createPluginRegistry()): PluginManag
     if (currentIndex !== -1)
       plugins.splice(currentIndex, 1)
 
-    await removeCachedPlugin(pluginId)
+    if (clearCache && isCurrent())
+      await removeCachedPlugin(pluginId)
+
     logPluginInfo(`[Plugin Manager] Plugin "${pluginId}" uninstalled.`)
   }
 
-  const unloadRemotePlugins = async (router: Router): Promise<void> => {
-    const ids = [...remotePluginIds]
-    remotePluginIds.clear()
+  const unloadRemotePlugins = async (router: Router, enabled?: ReadonlyMap<string, string>): Promise<void> => {
+    for (const [pluginId, url] of [...remotePlugins]) {
+      if (enabled?.get(pluginId) === url)
+        continue
 
-    for (const pluginId of ids) {
       try {
-        await uninstall(pluginId, router)
+        await uninstall(pluginId, router, false)
       }
       catch (err) {
         console.warn(`[Plugin Manager] Failed to unload remote plugin "${pluginId}" on session reset:`, err)
@@ -254,6 +256,12 @@ export function usePluginManager(registry = createPluginRegistry()): PluginManag
   return {
     install,
     uninstall,
+    async uninstallRemotePlugin(id, router) {
+      cancelPending(id)
+
+      if (remotePlugins.has(id))
+        await uninstall(id, router)
+    },
     unloadRemotePlugins,
     loadRemotePlugin,
     ...registry,

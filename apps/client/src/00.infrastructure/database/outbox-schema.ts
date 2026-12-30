@@ -30,6 +30,8 @@ export interface DictionaryRemovePayload {
 
 export interface HighlightCreatePayload {
   tempId: number
+  /** Only deliberate edits after starting the POST may overwrite its result. */
+  pendingEdits?: Partial<Omit<HighlightCreatePayload['data'], 'bookId' | 'mangaAnchor'>>
   data: {
     bookId: number
     text: string

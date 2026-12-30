@@ -6,6 +6,7 @@ import { Icon } from '@iconify/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
+import { captureQueryScope } from '~/01.shared/lib/query-keys'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
 import { KitImage } from '~/02.kit/atoms/kit-image/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
@@ -178,31 +179,60 @@ function openEditModal(h: Highlight) {
   }
   isEditModalOpen.value = true
 }
-async function saveEdit(data: { text: string, translation: string, note: string, color: string, analysisData?: LlmAnalysis | null }) {
-  const id = editForm.value.id
+function quoteChanges(draft: Omit<typeof editForm.value, 'id'>) {
+  const original = editForm.value
+  const changes: Partial<Pick<Highlight, 'translation' | 'note' | 'color' | 'analysisData'>> = {}
+
+  if (draft.translation !== original.translation)
+    changes.translation = draft.translation || null
+
+  if (draft.note !== original.note)
+    changes.note = draft.note || null
+
+  if (draft.color !== original.color)
+    changes.color = draft.color
+
+  if (draft.analysisData !== original.analysisData)
+    changes.analysisData = draft.analysisData ?? null
+
+  return changes
+}
+
+async function saveEdit(data: Omit<typeof editForm.value, 'id'>) {
+  const { id } = editForm.value
 
   if (!id)
     return
 
-  try {
-    const updated = await repos.highlights.update(id, {
-      translation: data.translation || null,
-      note: data.note || null,
-      color: data.color,
-      analysisData: data.analysisData || null,
-    })
+  const changes = quoteChanges(data)
 
-    // Update in local state
+  if (!Object.keys(changes).length) {
+    isEditModalOpen.value = false
+
+    return
+  }
+
+  const isCurrent = captureQueryScope()
+
+  try {
+    const updated = await repos.highlights.update(id, changes)
+
+    if (!isCurrent())
+      return
+
     const index = highlights.value.findIndex(h => h.id === id)
 
     if (index !== -1)
       highlights.value[index] = { ...highlights.value[index], ...updated }
 
-    isEditModalOpen.value = false
-    toast.success('Цитата сохранена')
+    if (editForm.value.id === id)
+      isEditModalOpen.value = false
+
+    toast.success(t('notebook.quoteSaved'))
   }
   catch (err) {
-    toast.error(err instanceof Error ? err.message : 'Не удалось сохранить цитату')
+    if (isCurrent())
+      toast.error(err instanceof Error ? err.message : t('notebook.quoteSaveError'))
   }
 }
 // Delete Actions

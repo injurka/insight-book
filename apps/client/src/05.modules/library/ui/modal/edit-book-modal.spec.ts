@@ -157,7 +157,7 @@ describe('edit-book-modal publish request', () => {
     expect(wrapper.find('.status-pill').text()).toContain('library.publicStatusPrivate')
   })
 
-  it('still keeps publicStatus in the save payload', async () => {
+  it('never submits the publication command twice', async () => {
     const wrapper = mountModal(makeBook())
 
     await publishButton(wrapper).trigger('click')
@@ -170,7 +170,23 @@ describe('edit-book-modal publish request', () => {
 
     expect(payload).toBeTruthy()
     expect(payload![0][0]).not.toHaveProperty('bookData.currentPage')
-    expect(payload![0][0]).toMatchObject({ bookData: { id: 42, publicStatus: 'pending' } })
+    expect(payload![0][0]).toEqual({ id: 42, bookData: {}, coverFile: null })
+  })
+
+  it.each(['private', 'pending', 'rejected'] as const)('sends only the changed title for a %s book', async (publicStatus) => {
+    const wrapper = mountModal(makeBook({ publicStatus, language: 'jp', createdAt: '2026-01-01 10:11:59' }))
+    wrapper.findAllComponents({ name: 'KitInput' })[0]!.vm.$emit('update:modelValue', 'Rename')
+    await saveButton(wrapper)!.trigger('click')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toEqual({ id: 42, bookData: { title: 'Rename', expected: { title: 'Test book' } }, coverFile: null })
+  })
+
+  it('discards unsaved changes on reopening the same book', async () => {
+    const wrapper = mountModal(makeBook())
+    wrapper.findAllComponents({ name: 'KitInput' })[0]!.vm.$emit('update:modelValue', 'Abandoned')
+    await wrapper.setProps({ visible: false })
+    await wrapper.setProps({ visible: true })
+    await saveButton(wrapper)!.trigger('click')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toEqual({ id: 42, bookData: {}, coverFile: null })
   })
 })
 
@@ -194,8 +210,10 @@ it('previews AI suggestions and only persists the draft on explicit save', async
   expect(wrapper.emitted('save')).toBeUndefined()
   expect(book.title).toBe('Test book')
   await saveButton(wrapper)!.trigger('click')
-  expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
-    bookData: { title: 'Test book', author: 'Manual author', textDirection: 'v_rtl' },
+  expect(wrapper.emitted('save')?.[0]?.[0]).toEqual({
+    id: 42,
+    bookData: { author: 'Manual author', textDirection: 'v_rtl', expected: { author: 'Author', textDirection: null } },
+    coverFile: null,
   })
 })
 

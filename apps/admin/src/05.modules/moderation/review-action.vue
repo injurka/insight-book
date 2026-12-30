@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { KitBtn, KitError, KitSkeleton, KitTable } from '@injurka/insight-book-ui-kit'
-import { ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useRepos } from '~/00.plugins/di'
 import { resolveMediaUrl } from '~/01.shared/lib/api'
 import { bytes } from '~/01.shared/lib/report-format'
@@ -23,6 +23,8 @@ const error = ref('')
 const entity = props.bookId ? 'book' : 'plugin'
 const target = props.bookId ? String(props.bookId) : `${props.pluginId}@${props.version}`
 const decisions: Record<string, string> = { approved: 'Одобрено', rejected: 'Отклонено', delete: 'Удалено' }
+const reviewTitle = computed(() => book.value?.title ?? props.title)
+const published = computed(() => book.value ? book.value.publicStatus === 'public' : props.status === 'approved')
 
 async function open() {
   dialog.value?.showModal()
@@ -46,6 +48,21 @@ async function open() {
   }
   finally { loading.value = false }
 }
+function submitDecision(status: 'approved' | 'rejected', note?: string) {
+  if (props.bookId && book.value)
+    return admin.setBookStatus(props.bookId, { status, revision: book.value.revision, reason: note })
+
+  if (props.pluginId && props.version) {
+    return admin.setPluginStatus(
+      props.pluginId,
+      props.version,
+      status,
+      note,
+    )
+  }
+
+  throw new Error('Откройте проверку заново.')
+}
 async function decide(status: 'approved' | 'rejected') {
   if (saving.value)
     return
@@ -61,21 +78,10 @@ async function decide(status: 'approved' | 'rejected') {
   saving.value = true
 
   try {
-    if (props.bookId) {
-      await admin.setBookStatus(props.bookId, status, note)
-    }
-    else if (props.pluginId && props.version) {
-      await admin.setPluginStatus(
-        props.pluginId,
-        props.version,
-        status,
-        note,
-      )
-    }
-
+    await submitDecision(status, note)
     dialog.value!.close()
     void queues.refresh()
-    emit('done', `${props.title} · ${decisions[status]}`)
+    emit('done', `${reviewTitle.value} · ${decisions[status]}`)
   }
   catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Не удалось сохранить решение'
@@ -97,11 +103,11 @@ async function decide(status: 'approved' | 'rejected') {
     <dialog
       ref="dialog"
       class="review"
-      :aria-label="title"
+      :aria-label="reviewTitle"
       @cancel="saving && $event.preventDefault()"
     >
       <header>
-        <h2>{{ title }} {{ version ? `v${version}` : '' }}</h2><KitBtn
+        <h2>{{ reviewTitle }} {{ version ? `v${version}` : '' }}</h2><KitBtn
           variant="ghost"
           icon
           :disabled="saving"
@@ -178,13 +184,13 @@ async function decide(status: 'approved' | 'rejected') {
           <KitBtn
             v-if="status !== 'rejected'"
             variant="ghost-danger"
-            :disabled="saving"
+            :disabled="saving || (!!bookId && !book)"
             @click="decide('rejected')"
           >
-            {{ status === 'approved' ? 'Снять с публикации' : 'Отклонить' }}
+            {{ published ? 'Снять с публикации' : 'Отклонить' }}
           </KitBtn>
           <KitBtn
-            v-if="status !== 'approved'"
+            v-if="!published"
             variant="success"
             :disabled="saving || (!book && !plugin)"
             @click="decide('approved')"

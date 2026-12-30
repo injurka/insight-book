@@ -194,6 +194,7 @@ export const books = sqliteTable('books', {
 
   isPublic: integer('isPublic', { mode: 'boolean' }).notNull().default(sql`0`),
   publicStatus: text('publicStatus').notNull().default('private'),
+  reviewRevision: integer('reviewRevision').notNull().default(0),
   textDirection: text('textDirection'),
 
   createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),
@@ -475,6 +476,16 @@ export const highlights = sqliteTable('highlights', {
   createdAt: text('createdAt').notNull().default(sql`(datetime('now'))`),
 }, t => [
   index('highlights_user_book_idx').on(t.userId, t.bookId),
+])
+
+/** Preserve creation identity after the response cache expires, even after deletion. */
+export const highlightCreations = sqliteTable('highlight_creations', {
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  highlightId: integer('highlight_id').references(() => highlights.id, { onDelete: 'set null' }),
+}, table => [
+  primaryKey({ columns: [table.userId, table.key] }),
+  index('highlight_creations_highlight_idx').on(table.highlightId),
 ])
 
 export const customPrompts = sqliteTable('custom_prompts', {

@@ -1,4 +1,4 @@
-import type { WordAnalysisFeedbackQuery, WordAnalysisFeedbackTarget } from '@injurka/insight-book-contracts'
+import type { BookReviewDecision, WordAnalysisFeedbackQuery, WordAnalysisFeedbackTarget } from '@injurka/insight-book-contracts'
 import type {
   AdminAnalyticsOverview,
   AdminCustomFunnelResponse,
@@ -319,10 +319,10 @@ export const api = {
     deleteBook: (id: number) =>
       request<{ success: boolean }>(`/api/admin/books/${id}`, { method: 'DELETE' }),
 
-    setBookStatus: (id: number, status: 'approved' | 'rejected', reason?: string) =>
+    setBookStatus: (id: number, decision: BookReviewDecision) =>
       request<{ success: boolean }>(`/api/admin/books/${id}/public-status`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, reason }),
+        body: JSON.stringify(decision),
         headers: { 'Content-Type': 'application/json' },
       }),
 

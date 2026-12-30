@@ -1,11 +1,28 @@
 import type { CatalogPluginRecord, UploadProgress, UserPluginRecord } from '~/01.shared/types/models'
 import { useMutation, useQuery } from '@pinia/colada'
+import { useScopedMutation } from '~/01.shared/composables/use-scoped-mutation'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
+import { canUseOfflineFallback } from '~/01.shared/lib/offline-fallback'
+import { captureQueryScope, queryKeys, scopedQueryKey } from '~/01.shared/lib/query-keys'
 import { i18n } from '~/01.shared/locales/i18n'
-import { usePluginHost } from '~/03.domain/plugin'
+import { pluginRegistry, usePluginHost } from '~/03.domain/plugin'
 import { useRepos } from '~/03.domain/repositories'
 import { useAuthStore } from '~/03.domain/session'
+
+type PluginChange
+  = | { kind: 'install', manifestUrl: string, pluginId?: string }
+    | { kind: 'enable', manifestUrl: string, pluginId: string }
+    | { kind: 'disable' | 'uninstall', pluginId: string }
+
+function matchesChange(change: PluginChange, record?: UserPluginRecord) {
+  if (change.kind === 'uninstall')
+    return !record
+
+  if ('manifestUrl' in change)
+    return record?.isEnabled && record.manifestUrl === change.manifestUrl
+
+  return record?.isEnabled === false
+}
 
 export const usePluginsStore = defineStore('settings-plugins', () => {
   const toast = useToast()
@@ -63,109 +80,135 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
     return remotePlugins.value.some(p => p.pluginId === record.id || p.manifestUrl === record.manifestUrl)
   }
 
-  // --- MUTATION: Установка динамического плагина по URL манифеста ---
-  const {
-    mutateAsync: installPluginByUrlMutation,
-    isLoading: isInstallingPlugin,
-  } = useMutation({
-    mutation: async ({ manifestUrl, fromApprovedCatalog = false }: { manifestUrl: string, fromApprovedCatalog?: boolean }) => {
-      if (!fromApprovedCatalog && !canInstallArbitraryPluginUrl.value) {
-        throw new Error(t('settings.plugins.arbitraryUrlRestricted', 'Установка сторонних плагинов по произвольному URL доступна только администраторам'))
-      }
+  async function save(change: PluginChange, pluginId: string) {
+    if (change.kind === 'uninstall')
+      return (await repos.plugin.uninstallPlugin(pluginId)).success
 
-      const loadedPlugin = await pluginManager.loadRemotePlugin(manifestUrl)
+    const record = change.kind === 'install'
+      ? await repos.plugin.installPlugin({ pluginId, manifestUrl: change.manifestUrl, isEnabled: true })
+      : await repos.plugin.updatePlugin(pluginId, { isEnabled: change.kind === 'enable' })
 
-      if (!loadedPlugin)
-        return null
+    return matchesChange(change, record)
+  }
 
-      await repos.plugin.installPlugin({
-        pluginId: loadedPlugin.id,
-        manifestUrl,
-        isEnabled: true,
-      })
+  async function confirmChange(change: PluginChange, pluginId: string, isCurrent: () => boolean) {
+    try {
+      if (!await save(change, pluginId))
+        throw new Error(t('settings.plugins.changeFailed'))
+    }
+    catch (error) {
+      // A lost response may follow a committed write. Only a fresh list can confirm it.
+      if (!isCurrent() || !canUseOfflineFallback(error))
+        throw error
 
-      return loadedPlugin
-    },
-    onSuccess(loadedPlugin) {
-      if (!loadedPlugin) {
-        toast.error(t('settings.plugins.installFailed', 'Не удалось загрузить плагин по указанному URL'))
+      const records = await repos.plugin.getMyPlugins({ networkOnly: true })
 
-        return
-      }
+      if (!matchesChange(change, records.find(row => row.pluginId === pluginId)))
+        throw error
+    }
+  }
 
-      toast.success(t('settings.plugins.installSuccess', { name: loadedPlugin.name }))
-      refetchRemotePlugins()
-    },
-    onError(err) {
-      console.error('Failed to install plugin:', err)
-      toast.error(err instanceof Error ? err.message : 'Ошибка при установке плагина')
-    },
+  async function applyChange(change: PluginChange) {
+    const isCurrent = captureQueryScope()
+
+    if (!('manifestUrl' in change)) {
+      await confirmChange(change, change.pluginId, isCurrent)
+
+      if (isCurrent())
+        await pluginManager.uninstall(change.pluginId)
+
+      return
+    }
+
+    const previous = new Set(pluginRegistry.plugins)
+    const loaded = await pluginManager.loadRemotePlugin(change.manifestUrl, change.pluginId)
+
+    if (!isCurrent() || !loaded)
+      throw new Error(t('settings.plugins.installFailed'))
+
+    try {
+      await confirmChange(change, loaded.id, isCurrent)
+    }
+    catch (error) {
+      if (isCurrent() && !previous.has(loaded))
+        await pluginManager.uninstall(loaded.id)
+
+      throw error
+    }
+
+    return loaded.name
+  }
+
+  const { mutateAsync, isLoading: isInstallingPlugin } = useScopedMutation(applyChange, (name, change) => {
+    if (change.kind === 'install')
+      toast.success(t('settings.plugins.installSuccess', { name }))
+    else if (change.kind === 'disable')
+      toast.info(t('settings.plugins.disabled'))
+    else
+      toast.success(t(change.kind === 'enable' ? 'settings.plugins.enabled' : 'settings.plugins.uninstalled'))
+
+    refetchRemotePlugins()
   })
 
-  async function installPluginByUrl(manifestUrl: string, options?: { fromApprovedCatalog?: boolean }): Promise<boolean> {
+  const pending = new Map<string, { kind: PluginChange['kind'], task: Promise<boolean> }>()
+
+  function changePlugin(change: PluginChange) {
+    const id = change.kind === 'install' ? change.pluginId ?? change.manifestUrl : change.pluginId
+    const key = JSON.stringify(scopedQueryKey([id]))
+    const previous = pending.get(key)
+
+    if (previous?.kind === change.kind)
+      return previous.task
+
+    const task = runChange(change, previous?.task).finally(() => {
+      if (pending.get(key)?.task === task)
+        pending.delete(key)
+    })
+    pending.set(key, { kind: change.kind, task })
+
+    return task
+  }
+
+  async function runChange(change: PluginChange, previous?: Promise<boolean>) {
+    const isCurrent = captureQueryScope()
+
+    if (previous)
+      await previous
+
+    if (!isCurrent())
+      return false
+
     try {
-      return !!(await installPluginByUrlMutation({
-        manifestUrl,
-        fromApprovedCatalog: options?.fromApprovedCatalog,
-      }))
+      await mutateAsync(change)
+
+      return isCurrent()
     }
-    catch {
+    catch (error) {
+      if (isCurrent()) {
+        toast.error(error instanceof Error ? error.message : t('settings.plugins.changeFailed'))
+        refetchRemotePlugins()
+      }
+
       return false
     }
   }
 
-  // --- MUTATION: Переключение состояния динамического плагина ---
-  const { mutateAsync: toggleRemotePluginMutation } = useMutation({
-    mutation: async ({ record, enabled }: { record: UserPluginRecord, enabled: boolean }) => {
-      await repos.plugin.updatePlugin(record.pluginId, { isEnabled: enabled })
+  async function installPluginByUrl(manifestUrl: string, options?: { fromApprovedCatalog?: boolean, pluginId?: string }): Promise<boolean> {
+    if (!options?.fromApprovedCatalog && !canInstallArbitraryPluginUrl.value) {
+      toast.error(t('settings.plugins.arbitraryUrlRestricted', 'Установка сторонних плагинов по произвольному URL доступна только администраторам'))
 
-      if (enabled)
-        await pluginManager.loadRemotePlugin(record.manifestUrl)
-      else
-        await pluginManager.uninstall(record.pluginId)
-    },
-    onSuccess(_, { enabled }) {
-      if (enabled)
-        toast.success(t('settings.plugins.enabled', 'Плагин включен'))
-      else
-        toast.info(t('settings.plugins.disabled', 'Плагин отключен'))
-
-      refetchRemotePlugins()
-    },
-    onError(err) {
-      console.error('Failed to toggle plugin state:', err)
-      toast.error('Не удалось изменить состояние плагина')
-    },
-  })
-
-  async function toggleRemotePlugin(record: UserPluginRecord, enabled: boolean) {
-    try {
-      await toggleRemotePluginMutation({ record, enabled })
+      return false
     }
-    catch { }
+
+    return changePlugin({ kind: 'install', manifestUrl, pluginId: options?.pluginId })
   }
 
-  // --- MUTATION: Удаление динамического плагина ---
-  const { mutateAsync: uninstallRemotePluginMutation } = useMutation({
-    mutation: async (pluginId: string) => {
-      await repos.plugin.uninstallPlugin(pluginId)
-      await pluginManager.uninstall(pluginId)
-    },
-    onSuccess() {
-      toast.success(t('settings.plugins.uninstalled', 'Плагин удален'))
-      refetchRemotePlugins()
-    },
-    onError(err) {
-      console.error('Failed to uninstall remote plugin:', err)
-      toast.error('Не удалось удалить плагин')
-    },
-  })
+  function toggleRemotePlugin({ pluginId, manifestUrl }: UserPluginRecord, enabled: boolean) {
+    return changePlugin(enabled ? { kind: 'enable', pluginId, manifestUrl } : { kind: 'disable', pluginId })
+  }
 
-  async function uninstallRemotePlugin(pluginId: string) {
-    try {
-      await uninstallRemotePluginMutation(pluginId)
-    }
-    catch { }
+  function uninstallRemotePlugin(pluginId: string) {
+    return changePlugin({ kind: 'uninstall', pluginId })
   }
 
   // --- MUTATION: Загрузка своего плагина в каталог ---

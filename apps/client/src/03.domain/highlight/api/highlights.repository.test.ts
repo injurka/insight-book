@@ -1,5 +1,6 @@
 import type { Highlight } from '~/01.shared/types/models'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { outboxService } from '~/00.infrastructure/outbox/outbox.service'
 import { DefaultHighlightsRepository } from './highlights.repository'
 
 const apiMocks = vi.hoisted(() => ({
@@ -117,4 +118,18 @@ describe('highlights repository', () => {
     await repo.saveLocalHighlights(10, [parsedHighlight])
     expect(offlineMocks.saveHighlights).toHaveBeenCalledWith(10, [parsedHighlight])
   })
+})
+
+it.each([1, -2])('keeps book, page and text intact on deferred edit of highlight %s', async (id) => {
+  const enqueue = vi.spyOn(outboxService, 'enqueueHighlightUpdate').mockResolvedValue(undefined)
+
+  if (id > 0)
+    apiMocks.update.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+  const original = { ...parsedHighlight, id, note: 'before', color: 'blue' }
+  const changes = { note: null, translation: 'new' }
+  const result = await new DefaultHighlightsRepository().update(id, changes)
+  expect(enqueue).toHaveBeenCalledWith(id, changes)
+  expect({ ...original, ...result }).toEqual({ ...original, ...changes })
+  enqueue.mockRestore()
 })

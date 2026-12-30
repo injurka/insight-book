@@ -1,7 +1,10 @@
 import { z } from 'zod'
 
+export const SubscriptionTierIdSchema = z.string().trim().min(1)
+export type SubscriptionTierId = z.infer<typeof SubscriptionTierIdSchema>
+
 export const SubscriptionTierSchema = z.object({
-  id: z.string(),
+  id: SubscriptionTierIdSchema,
   icon: z.string().default('mdi:star'),
   badge: z.string().default(''),
   name: z.string().default(''),
@@ -16,7 +19,7 @@ export const SubscriptionTierSchema = z.object({
 })
 
 export const AdminSubscriptionTierSchema = z.object({
-  id: z.string(),
+  id: SubscriptionTierIdSchema,
   sortOrder: z.number().default(0),
   icon: z.string().default('mdi:star'),
   price: z.number().default(0),

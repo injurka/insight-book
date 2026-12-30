@@ -1,4 +1,5 @@
 import type { OutboxMutationRecord } from '~/00.infrastructure/database/outbox-schema'
+import { dictionaryChangeKey } from '~/00.infrastructure/database/dictionary-changes'
 import { offlineDb } from '~/00.infrastructure/database/offline-db'
 import { getCacheScope } from '~/00.infrastructure/database/offline.service'
 import { matchingRevision } from '~/00.infrastructure/outbox/queue'
@@ -23,7 +24,10 @@ function mutationSubject(record: OutboxMutationRecord): string {
   if (record.type === 'dictionary.submitReview')
     return `review:${record.payload.wordId}`
 
-  return record.dedupeKey.replace(/^dictionary\.(?:upsert|remove):/, 'word:').replace(/^highlights\.(?:update|delete):/, 'highlight:')
+  if (record.type === 'dictionary.upsert' || record.type === 'dictionary.remove')
+    return `word:${dictionaryChangeKey(record)}`
+
+  return record.dedupeKey.replace(/^highlights\.(?:update|delete):/, 'highlight:')
 }
 
 async function executeOutboxRecord(record: OutboxMutationRecord): Promise<OutboxSyncedDomain> {

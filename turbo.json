@@ -7,6 +7,9 @@
       ],
       "outputs": [
         "dist/**"
+      ],
+      "env": [
+        "VITE_*"
       ]
     },
     "dev": {
@@ -19,6 +22,9 @@
       ],
       "outputs": [
         "dist-tauri/**"
+      ],
+      "env": [
+        "VITE_*"
       ]
     },
     "tauri:build": {
@@ -39,10 +45,49 @@
         "^build"
       ]
     },
-    "lint": {},
+    "lint": {
+      "dependsOn": [
+        "^lint"
+      ]
+    },
     "lint:fix": {
       "cache": false
     },
-    "typecheck": {}
+    "typecheck": {
+      "dependsOn": [
+        "^typecheck"
+      ]
+    },
+    "@injurkx/insight-book-client#kit": {
+      "inputs": [
+        "src/02.kit/**",
+        "src/01.shared/**",
+        "src/assets/**"
+      ]
+    },
+    "@injurka/insight-book-plugin-api#build": {
+      "dependsOn": [
+        "^build",
+        "@injurkx/insight-book-client#kit"
+      ]
+    },
+    "@injurkx/insight-book-client#lint": {
+      "dependsOn": [
+        "^lint"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/plugin-*/src/**"
+      ]
+    },
+    "@injurkx/insight-book-client#test": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/plugin-*/src/**"
+      ]
+    }
   }
 }

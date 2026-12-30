@@ -11,6 +11,9 @@ import { BOOKS_PATH, MAX_REQUEST_BODY_SIZE, UPLOADS_PATH } from '../../../config
 import { bookController, uploadsController } from '../../../controllers/book.controller'
 import { client, db } from '../../../db'
 import * as schema from '../../../db/schema'
+import { BookRepository } from '../../../repositories/book.repository'
+import { reviewBook } from '../../../services/admin-review'
+import { BookService } from '../../../services/book.service'
 import { beginImport, importStatus, recoverImports } from '../../../services/manga-import.service'
 import { storageService } from '../../../services/storage.service'
 import { compressData } from '../../../utils/compression'
@@ -301,14 +304,63 @@ async function verifyCustomManga() {
 
   const first = await successfulBook(await append('First chapter', png), 'first chapter')
   await checkCover(first.coverUrl)
+  const pending = await fetch(new URL(`/api/books/${book.id}`, server.url), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ publicStatus: 'pending' }),
+  })
+  assert.equal(pending.status, 200)
+  const initialReview = await reviewBook(book.id)
   assert.equal((await append('Broken chapter', Buffer.from('not an image'))).status, 422)
+  assert.equal((await reviewBook(book.id)).revision, initialReview.revision)
   const second = await successfulBook(await append('Second chapter', png), 'second chapter')
+  const chapterReview = await reviewBook(book.id)
+  assert.notEqual(chapterReview.revision, initialReview.revision)
   assert.equal(second.totalPages, 2)
   assert.equal(second.coverUrl, first.coverUrl)
   assert.deepEqual((JSON.parse(second.toc!) as TocItem[]).map(item => [item.title, item.pageNum]), [
     ['First chapter', 1],
     ['Second chapter', 2],
   ])
+  const cover = new FormData()
+  cover.append('file', new File([new Uint8Array(widePng)], 'cover.png', { type: 'image/png' }))
+  const replaced = await fetch(new URL(`/api/books/${book.id}/cover`, server.url), { method: 'PATCH', body: cover })
+  assert.equal(replaced.status, 200)
+  const coverReview = await reviewBook(book.id)
+  assert.notEqual(coverReview.coverUrl, chapterReview.coverUrl)
+  assert.notEqual(coverReview.revision, chapterReview.revision)
+  await verifyPublicationDuringOwnerWrite(book.id)
+}
+
+async function verifyPublicationDuringOwnerWrite(id: number) {
+  const repository = new BookRepository()
+  const service = new BookService(repository)
+  const cover = await repository.getOldBookForCover(id)
+  const deletion = await repository.getBookForDeletion(id)
+  const files = (await readdir(UPLOADS_PATH, { recursive: true })).sort()
+
+  // Both operations read the pending book before the moderator publishes it.
+  repository.getOldBookForCover = async () => cover
+  repository.getBookForDeletion = async () => deletion
+  await db.update(schema.books).set({
+    isPublic: true,
+    publicStatus: 'public',
+    reviewRevision: sql`${schema.books.reviewRevision} + 1`,
+  }).where(eq(schema.books.id, id))
+
+  const file = new File([new Uint8Array(widePng)], 'new-cover.png', { type: 'image/png' })
+  await assert.rejects(service.updateCover(id, 1, file), { statusCode: 409 })
+  await assert.rejects(service.deleteBook(id, 1), { statusCode: 409 })
+  const published = await reviewBook(id)
+  assert.equal(published.publicStatus, 'public')
+  assert.equal(published.coverUrl, cover?.coverUrl)
+  assert.deepEqual((await readdir(UPLOADS_PATH, { recursive: true })).sort(), files)
+
+  const remove = () => fetch(new URL(`/api/books/${id}`, server.url), { method: 'DELETE' })
+  assert.equal((await remove()).status, 403)
+  await db.update(schema.books).set({ isPublic: false, publicStatus: 'rejected' }).where(eq(schema.books.id, id))
+  assert.equal((await remove()).status, 200)
+  assert.equal(await db.query.books.findFirst({ where: eq(schema.books.id, id) }), undefined)
 }
 
 async function verifyImportRecovery() {

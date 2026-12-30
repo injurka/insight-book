@@ -261,7 +261,11 @@ describe('book cache consistency', () => {
     await flushPromises()
     mocks.list.mockRejectedValue(new Error('offline'))
     mocks.getInfo.mockRejectedValue(new Error('offline'))
-    await store.updateBookInfo(book.id, { title: 'Edited' })
+    const edit = { title: 'Edited', expected: { title: 'Book' } }
+    await store.updateBookInfo(book.id, edit)
+    expect(mocks.updateInfo).toHaveBeenCalledWith(book.id, edit)
+    expect(store.books[0]).not.toHaveProperty('expected')
+    expect(store.currentBookInfo).not.toHaveProperty('expected')
     await flushPromises()
     expect(original.title).toBe('Book')
     expect(store.books[0]?.title).toBe('Edited')

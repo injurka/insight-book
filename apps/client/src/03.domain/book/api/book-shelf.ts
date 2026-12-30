@@ -1,5 +1,5 @@
 import type { BookShelf } from '../contract'
-import type { Book, BookStats, UploadProgress } from '~/01.shared/types/models'
+import type { Book, BookStats, BookUpdate, UploadProgress } from '~/01.shared/types/models'
 import type { ApiRequestOptions } from '~/01.shared/types/requests'
 import { BookMetadataSuggestionSchema, BookSentenceCoverageSchema } from '@injurka/insight-book-contracts'
 import { z } from 'zod'
@@ -196,7 +196,7 @@ export class BookShelfRepository implements BookShelf {
     return applyAcl(BookMetadataSuggestionSchema, await api.books.suggestMetadata(id), 'book.suggestMetadata')
   }
 
-  async updateInfo(id: number, data: Partial<Book>) {
+  async updateInfo(id: number, data: BookUpdate) {
     const progressOnly = isProgressOnlyBookUpdate(data)
     const scope = getCacheScope()
     const isCurrent = captureQueryScope()

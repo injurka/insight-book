@@ -1,5 +1,7 @@
+import type { BookReviewDecision } from '@injurka/insight-book-contracts'
+import type { DatabaseExecutor } from '../db'
 import path from 'node:path'
-import { eq } from 'drizzle-orm'
+import { and, eq, or } from 'drizzle-orm'
 import { ERROR_CODES } from '../constants/error-codes'
 import { ROLES } from '../constants/roles'
 import { db } from '../db'
@@ -12,11 +14,12 @@ import { logger } from '../utils/logger'
 import { audit } from './admin-audit'
 import { authSessionService } from './auth-session.service'
 import { storageService } from './storage.service'
+import { subscriptionTierService } from './subscription-tier.service'
 
 export class AdminService {
   /** Проверка, что пользователь — админ */
-  async assertAdmin(userId: number) {
-    const user = await userRepository.findById(userId)
+  async assertAdmin(userId: number, database: DatabaseExecutor = db) {
+    const user = await userRepository.findById(userId, database)
 
     if (!user || user.role !== ROLES.ADMIN) {
       throw new AppError(403, ERROR_CODES.AUTH.FORBIDDEN, 'Forbidden')
@@ -97,6 +100,7 @@ export class AdminService {
     const passwordHash = await Bun.password.hash(data.password)
 
     const user = await db.transaction(async (tx) => {
+      await subscriptionTierService.assertAssignable(data.subscriptionTier, tx)
       const [created] = await tx.insert(users).values({
         username: data.username,
         passwordHash,
@@ -204,6 +208,7 @@ export class AdminService {
     }
 
     const updated = await db.transaction(async (tx) => {
+      await subscriptionTierService.assertAssignable(data.subscriptionTier, tx)
       const before = await tx.query.users.findFirst({ where: eq(users.id, targetUserId) })
       const [after] = await tx.update(users).set(updateData).where(eq(users.id, targetUserId)).returning()
 
@@ -332,30 +337,27 @@ export class AdminService {
     return { success: true }
   }
 
-  async setBookPublicStatus(
-    adminUserId: number,
-    bookId: number,
-    status: 'approved' | 'rejected',
-    reason?: string,
-  ) {
-    await this.assertAdmin(adminUserId)
-
-    const book = await bookRepository.findFirstBook(bookId)
-
-    if (!book) {
-      throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
-    }
-
+  async setBookPublicStatus(adminUserId: number, bookId: number, { status, revision, reason }: BookReviewDecision) {
     const newIsPublic = status === 'approved'
     const storedStatus = newIsPublic ? 'public' : 'rejected'
 
     await db.transaction(async (tx) => {
+      await this.assertAdmin(adminUserId, tx)
       const before = await tx.query.books.findFirst({ where: eq(books.id, bookId) })
 
       if (!before)
         throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
 
-      await tx.update(books).set({ publicStatus: storedStatus, isPublic: newIsPublic }).where(eq(books.id, bookId))
+      const pending = and(eq(books.publicStatus, 'pending'), eq(books.isPublic, false))
+      const eligible = newIsPublic ? pending : or(pending, eq(books.isPublic, true))
+      const [after] = await tx.update(books)
+        .set({ publicStatus: storedStatus, isPublic: newIsPublic, reviewRevision: revision + 1 })
+        .where(and(eq(books.id, bookId), eq(books.reviewRevision, revision), eligible))
+        .returning()
+
+      if (!after)
+        throw new AppError(409, ERROR_CODES.BOOK.STALE_REVIEW, 'Книга или заявка изменилась. Откройте проверку заново.')
+
       await audit(
         tx,
         adminUserId,
@@ -363,7 +365,7 @@ export class AdminService {
         bookId,
         status,
         before,
-        { ...before, publicStatus: storedStatus },
+        after,
         reason,
       )
     })

@@ -11,7 +11,7 @@ export interface ICatalogPluginRepository {
 
 export interface IPluginRepository {
   getCachedManifest: (id: string, url: string) => Promise<InsightBookPluginManifest | undefined>
-  getMyPlugins: () => Promise<UserPluginRecord[]>
+  getMyPlugins: (options?: { networkOnly?: boolean }) => Promise<UserPluginRecord[]>
   installPlugin: (data: { pluginId: string, manifestUrl: string, settings?: string | null, isEnabled?: boolean }) => Promise<UserPluginRecord>
   updatePlugin: (pluginId: string, data: { isEnabled?: boolean, settings?: string | null }) => Promise<UserPluginRecord>
   uninstallPlugin: (pluginId: string) => Promise<{ success: boolean }>

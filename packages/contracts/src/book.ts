@@ -168,19 +168,23 @@ export const PageDictionaryResponseSchema = z.object({
 })
 
 /** ── Book Request DTOs (Server Standard Schema + Client) ───────────────────── */
-export const UpdateBookSchema = z.object({
+const EditableBookFields = z.object({
   title: z.string().max(500).optional(),
   author: z.string().max(500).nullable().optional(),
   language: z.string().max(32).optional(),
   createdAt: z.string().max(64).optional(),
-  currentPage: z.number().int().min(1).optional(),
   series: z.string().max(255).nullable().optional(),
   seriesNumber: z.number().int().min(0).nullable().optional(),
   status: z.enum(['reading', 'to-read', 'have-read']).optional(),
   isFavorite: z.boolean().optional(),
   collection: z.string().max(255).nullable().optional(),
-  publicStatus: z.enum(['private', 'pending']).optional(),
   textDirection: z.string().max(32).nullable().optional(),
+})
+
+export const UpdateBookSchema = EditableBookFields.extend({
+  currentPage: z.number().int().min(1).optional(),
+  publicStatus: z.enum(['private', 'pending']).optional(),
+  expected: EditableBookFields.optional(),
 })
 
 export const UpdateStatsSchema = z.object({

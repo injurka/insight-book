@@ -63,9 +63,6 @@ const { x, y, style: dragStyle } = useDraggable(dialogContentRef, {
   },
 })
 
-let previouslyFocusedElement: HTMLElement | null = null
-let unregisterBack: (() => void) | null = null
-
 const effectiveZIndex = computed(() => {
   if (props.zIndex !== undefined && props.zIndex !== null && props.zIndex !== '') {
     return Number(props.zIndex)
@@ -122,42 +119,38 @@ watch([visible, isMinimized, () => props.floating], ([isOpen, isMin, isFloating]
   if (isOpen && !hasResized.value)
     resetResize()
 }, { immediate: true })
-watch(visible, (isOpen) => {
+watch(visible, (isOpen, _, onCleanup) => {
   if (!isOpen) {
     isMinimized.value = false
 
-    if (unregisterBack) {
-      unregisterBack()
-      unregisterBack = null
-    }
-
-    if (previouslyFocusedElement && typeof previouslyFocusedElement.focus === 'function') {
-      previouslyFocusedElement.focus()
-      previouslyFocusedElement = null
-    }
+    return
   }
-  else {
-    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
-      previouslyFocusedElement = document.activeElement
-    }
 
-    unregisterBack = registerBackHandler(() => {
-      if (!props.persistent && props.closable) {
-        visible.value = false
-      }
-    })
-    nextTick(() => {
-      if (dialogContentRef.value) {
-        const inputOrBtn = dialogContentRef.value.querySelector<HTMLElement>('input, textarea, select, button:not(.close-button):not(.minimize-button)')
+  const opener = typeof document === 'undefined' ? null : document.activeElement
+  const unregister = registerBackHandler(() => {
+    if (!props.persistent && props.closable)
+      visible.value = false
+  })
+  let active = true
+  let content: HTMLElement | null = null
+  onCleanup(() => {
+    active = false
+    unregister()
 
-        if (inputOrBtn)
-          inputOrBtn.focus()
-        else
-          dialogContentRef.value.focus()
-      }
-    })
-  }
-})
+    if (typeof HTMLElement !== 'undefined' && opener instanceof HTMLElement && opener.isConnected && (content?.contains(document.activeElement) || document.activeElement === document.body))
+      opener.focus()
+  })
+  nextTick(() => {
+    content = dialogContentRef.value
+
+    if (!active || !content || !isTopDialog())
+      return
+
+    const target = content.querySelector<HTMLElement>('input:not(:disabled):not([type="hidden"]), textarea:not(:disabled), select:not(:disabled), button:not(:disabled):not(.close-button):not(.minimize-button)')
+    const focusTarget = target ?? content
+    focusTarget.focus()
+  })
+}, { immediate: true })
 watch(() => props.keyTrigger, () => {
   if (isMinimized.value)
     isMinimized.value = false

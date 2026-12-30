@@ -1,4 +1,4 @@
-import type { IHighlightsRepository } from '../contract'
+import type { HighlightChanges, HighlightUpdate, IHighlightsRepository } from '../contract'
 import type { Highlight } from '~/01.shared/types/models'
 import { z } from 'zod'
 import { offlineService } from '~/00.infrastructure/database/offline.service'
@@ -87,26 +87,12 @@ export class DefaultHighlightsRepository implements IHighlightsRepository {
     }
   }
 
-  async update(id: number, data: Partial<Highlight>): Promise<Highlight> {
+  async update(id: number, data: HighlightChanges): Promise<HighlightUpdate> {
     const isCurrent = captureQueryScope()
-    const queueOfflineUpdate = async (): Promise<Highlight> => {
+    const queueOfflineUpdate = async (): Promise<HighlightUpdate> => {
       await outboxService.enqueueHighlightUpdate(id, data)
-      const fallback: Record<string, unknown> = {
-        id,
-        userId: getAuthContext().userId ?? 0,
-        bookId: 0,
-        text: '',
-        color: 'yellow',
-        pageNum: 1,
-        chapter: null,
-        translation: null,
-        note: null,
-        analysisData: null,
-        createdAt: new Date().toISOString(),
-        ...data,
-      }
 
-      return applyAcl(HighlightSchema, fallback, `highlights.update(${id}) [offline]`)
+      return { ...data, id }
     }
 
     if (id < 0 || isEffectivelyOffline())

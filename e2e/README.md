@@ -4,6 +4,13 @@ E2E-тесты живут в корневой директории `e2e/`, от�
 
 ## Запуск
 
+Перед полным прогоном или запуском [проверки Reading Insights](tests/plugin-remote.spec.ts) соберите плагин из корня проекта. Тест загружает файлы из `dist` в отдельный хост без автоматических импортов Vue и блокирует внешние запросы.
+
+```bash
+bun run --cwd packages/plugin-reading-insights build
+bun run test:e2e plugin-remote.spec.ts
+```
+
 ```bash
 bun run test:e2e         # headless-прогон
 bun run test:e2e:ui      # Playwright UI mode

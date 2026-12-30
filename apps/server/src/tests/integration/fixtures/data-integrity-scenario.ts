@@ -162,9 +162,39 @@ async function reading() {
   const bookId = book.id
   await db.insert(schema.bookPages).values({ bookId, pageNum: 1, content: '<p>你好。</p>' })
 
-  for (let i = 0; i < 2; i++)
-    await post('highlights/', { bookId, text: 'Quote', pageNum: 1 }, 'quote-retry-0001')
-
+  const key = 'quote-retry-0001'
+  const body = { bookId, text: 'Quote', pageNum: 1 }
+  const [first, second] = await Promise.all([post('highlights/', body, key), post('highlights/', body, key)])
+  assert.deepEqual(first, second)
+  const [quote] = await db.query.highlights.findMany()
+  await db.insert(schema.idempotencyKeys).values({
+    userId: 1,
+    method: 'POST',
+    path: '/api/highlights',
+    key,
+    responseJson: JSON.stringify(first),
+  })
+  await db.update(schema.highlights).set({ note: 'edited' }).where(eq(schema.highlights.id, quote.id))
+  assert.deepEqual(await post('highlights/', body, key), { ...quote, note: 'edited' })
+  const mismatch = await post(
+    'highlights/',
+    { ...body, bookId: bookId + 1 },
+    key,
+    409,
+  )
+  assert.equal((mismatch as { code: string }).code, 'HIGHLIGHT_CREATION_CONFLICT')
+  await db.delete(schema.idempotencyKeys).where(eq(schema.idempotencyKeys.key, key))
+  assert.deepEqual(await post('highlights/', body, key), { ...quote, note: 'edited' })
+  assert.equal((await db.query.highlights.findMany()).length, 1)
+  await db.delete(schema.highlights).where(eq(schema.highlights.id, quote.id))
+  const deleted = await post(
+    'highlights/',
+    body,
+    key,
+    409,
+  )
+  assert.equal((deleted as { code: string }).code, 'HIGHLIGHT_DELETED')
+  await post('highlights/', body, 'quote-retry-0002')
   assert.equal((await db.query.highlights.findMany()).length, 1)
   assert.equal(await bookRepository.upsertNlpCache(
     bookId,

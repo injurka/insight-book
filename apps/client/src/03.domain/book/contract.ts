@@ -1,5 +1,5 @@
 import type { BookMetadataSuggestion, BookSentenceCoverage } from '@injurka/insight-book-contracts'
-import type { Book, BookStats, PageDictEntry, PagePayload, TocItem, UploadProgress } from '~/01.shared/types/models'
+import type { Book, BookStats, BookUpdate, PageDictEntry, PagePayload, TocItem, UploadProgress } from '~/01.shared/types/models'
 import type { MangaCacheRequirements } from '~/01.shared/types/models/cache'
 import type { ApiRequestOptions } from '~/01.shared/types/requests'
 
@@ -12,7 +12,7 @@ export interface BookShelf {
   getSentenceCoverage: (id: number, signal?: AbortSignal) => Promise<BookSentenceCoverage>
   startReading: (id: number) => Promise<{ success: boolean }>
   suggestMetadata: (id: number) => Promise<BookMetadataSuggestion>
-  updateInfo: (id: number, data: Partial<Book>) => Promise<{ success: boolean }>
+  updateInfo: (id: number, data: BookUpdate) => Promise<{ success: boolean }>
   analyzeBook: (id: number) => Promise<{ success: boolean, stats: Book['stats'] }>
   analyzeVocabulary: (id: number) => Promise<{ success: boolean, lexicalStats: Pick<BookStats, 'posDistribution' | 'topWords' | 'lexicalDiversity' | 'totalWords' | 'totalSentences'> }>
   updateCover: (id: number, file: File) => Promise<{ success: boolean, coverUrl: string }>

@@ -1,4 +1,5 @@
 import type { SubscriptionLang } from '../constants/subscription-tiers-seed'
+import type { DatabaseExecutor } from '../db'
 import { eq, sql } from 'drizzle-orm'
 import { ERROR_CODES } from '../constants/error-codes'
 import {
@@ -154,10 +155,15 @@ export class SubscriptionTierService {
     }))
   }
 
-  async findById(id: string): Promise<SubscriptionTierRow | undefined> {
-    return db.query.subscriptionTiers.findFirst({
+  async findById(id: string, database: DatabaseExecutor = db): Promise<SubscriptionTierRow | undefined> {
+    return database.query.subscriptionTiers.findFirst({
       where: eq(schema.subscriptionTiers.id, id),
     })
+  }
+
+  async assertAssignable(id: string | undefined, database: DatabaseExecutor) {
+    if (id !== undefined && !await this.findById(id, database))
+      throw new AppError(404, ERROR_CODES.SUBSCRIPTION.TIER_NOT_FOUND, 'Subscription tier not found')
   }
 
   async create(data: SubscriptionTierInput, actorId: number): Promise<SubscriptionTierRow> {
@@ -299,16 +305,16 @@ export class SubscriptionTierService {
       throw new AppError(400, ERROR_CODES.SUBSCRIPTION.CANNOT_DELETE_FREE, 'The "free" tier cannot be deleted')
     }
 
-    const [{ count }] = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(schema.users)
-      .where(eq(schema.users.subscriptionTier, id))
-
-    if (Number(count) > 0) {
-      throw new AppError(400, ERROR_CODES.SUBSCRIPTION.TIER_IN_USE, `Cannot delete tier "${id}": ${count} user(s) have it assigned`)
-    }
-
     await db.transaction(async (tx) => {
+      const [{ count }] = await tx
+        .select({ count: sql<number>`count(*)` })
+        .from(schema.users)
+        .where(eq(schema.users.subscriptionTier, id))
+
+      if (Number(count) > 0) {
+        throw new AppError(400, ERROR_CODES.SUBSCRIPTION.TIER_IN_USE, `Cannot delete tier "${id}": ${count} user(s) have it assigned`)
+      }
+
       const [deleted] = await tx.delete(schema.subscriptionTiers).where(eq(schema.subscriptionTiers.id, id)).returning()
 
       if (deleted) {

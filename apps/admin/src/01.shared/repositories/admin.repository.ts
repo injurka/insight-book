@@ -1,4 +1,4 @@
-import type { LlmAnalysisDomain, WordAnalysisFeedbackQuery, WordAnalysisFeedbackQueue, WordAnalysisFeedbackTarget } from '@injurka/insight-book-contracts'
+import type { BookReviewDecision, LlmAnalysisDomain, WordAnalysisFeedbackQuery, WordAnalysisFeedbackQueue, WordAnalysisFeedbackTarget } from '@injurka/insight-book-contracts'
 import type {
   AdminAnalyticsOverview,
   AdminCustomFunnelResponse,
@@ -98,7 +98,7 @@ export interface IAdminRepository {
   pendingBooks: () => Promise<PendingBook[]>
   listPublicBooks: (opts?: { page?: number, limit?: number, search?: string }) => Promise<PaginatedResponse<PublicBook>>
   deleteBook: (id: number) => Promise<{ success: boolean }>
-  setBookStatus: (id: number, status: 'approved' | 'rejected', reason?: string) => Promise<{ success: boolean }>
+  setBookStatus: (id: number, decision: BookReviewDecision) => Promise<{ success: boolean }>
   pendingPlugins: () => Promise<PendingPlugin[]>
   listPlugins: (status?: string) => Promise<CatalogPlugin[]>
   setPluginStatus: (id: string, version: string, status: 'approved' | 'rejected', reason?: string) => Promise<Record<string, unknown>>
@@ -199,8 +199,8 @@ export class DefaultAdminRepository implements IAdminRepository {
     return applyAcl(AdminSuccessResponseSchema, await api.admin.deleteBook(id), 'admin.deleteBook')
   }
 
-  async setBookStatus(id: number, status: 'approved' | 'rejected', reason?: string) {
-    return applyAcl(AdminSuccessResponseSchema, await api.admin.setBookStatus(id, status, reason), 'admin.setBookStatus')
+  async setBookStatus(id: number, decision: BookReviewDecision) {
+    return applyAcl(AdminSuccessResponseSchema, await api.admin.setBookStatus(id, decision), 'admin.setBookStatus')
   }
 
   async pendingPlugins() {

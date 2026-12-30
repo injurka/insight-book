@@ -1,4 +1,9 @@
 import type { Preview } from '@storybook/vue3-vite'
+import { setup } from '@storybook/vue3'
+import { createI18n } from 'vue-i18n'
+import en from '../src/01.shared/locales/en.json'
+
+setup(app => app.use(createI18n({ legacy: false, locale: 'en', messages: { en } })))
 
 const preview: Preview = {
   parameters: {

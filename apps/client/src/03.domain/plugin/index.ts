@@ -6,7 +6,7 @@ export type { ManagedUIWidget, PluginNavItem } from './registry'
 export { createPluginRegistry, pluginRegistry } from './registry'
 
 export interface PluginHost {
-  loadRemotePlugin: (manifestUrl: string) => Promise<InsightBookPlugin | null>
+  loadRemotePlugin: (manifestUrl: string, expectedId?: string) => Promise<InsightBookPlugin | null>
   uninstall: (id: string) => Promise<void>
 }
 

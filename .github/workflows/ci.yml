@@ -46,6 +46,9 @@ jobs:
       - name: Install ffmpeg for audio tests
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
+      - name: Check Turbo cache dependencies
+        run: bun tools/check-turbo-inputs.ts
+
       - name: Lint
         run: bun run lint
 
@@ -102,13 +105,23 @@ jobs:
       - name: Install Chromium
         run: bunx playwright install --with-deps chromium
 
+      - name: Check dialog keyboard navigation
+        run: bun run --cwd apps/client test:story kit-dialog.stories.ts
+
       - name: Exercise production navigation, manga reading, deletion and offline restart
         run: bun run test:e2e release-smoke.spec.ts manga-reader.spec.ts
         env:
           E2E_PREVIEW: '1'
 
+      - name: Check standalone plugin in a browser
+        run: |
+          bun run --cwd packages/plugin-reading-insights build
+          bun run test:e2e plugin-remote.spec.ts
+        env:
+          E2E_PREVIEW: '1'
+
       - name: Exercise optional learning plugins, offline progress and sync
-        run: bun run test:e2e learning-plugins.spec.ts
+        run: bun run test:e2e learning-plugins.spec.ts dictionary-offline.spec.ts notebook-offline.spec.ts
         env:
           E2E_PREVIEW: '1'
 
