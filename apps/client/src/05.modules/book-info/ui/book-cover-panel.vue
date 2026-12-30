@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import { ref } from 'vue'
+import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useToast } from '~/01.shared/composables/use-toast'
@@ -11,7 +11,7 @@ import { KitTooltip } from '~/02.kit/molecules/kit-tooltip/ui'
 import { useBookStore } from '~/03.domain/book'
 import { useNetworkStore } from '~/03.domain/network'
 import { useAuthStore } from '~/03.domain/session'
-import { useBookManagementStore } from '~/04.features/manage-book'
+import { useBookCover } from '../composables/use-book-cover'
 
 const emit = defineEmits<{
   (e: 'openSync'): void
@@ -19,17 +19,16 @@ const emit = defineEmits<{
 }>()
 
 const bookStore = useBookStore()
-const management = useBookManagementStore()
 const authStore = useAuthStore()
 const networkStore = useNetworkStore()
 const toast = useToast()
 const router = useRouter()
 const { t } = useI18n()
 
-const coverInputRef = ref<HTMLInputElement | null>(null)
+const coverInputRef = useTemplateRef<HTMLInputElement>('coverInputRef')
+const { canEditCover, onCoverChange, triggerCoverInput } = useBookCover(coverInputRef)
 
 const coverSrc = computed(() => bookStore.currentBookInfo?.localCoverUrl || bookStore.currentBookInfo?.coverUrl)
-const canEditCover = computed(() => !!authStore.user && bookStore.currentBookInfo?.userId === authStore.user.id)
 const isDraft = computed(() => bookStore.currentBookInfo?.type === 'manga' && bookStore.currentBookInfo.totalPages === 0)
 const guest = computed(() => !authStore.user && !authStore.isSingleMode)
 
@@ -50,18 +49,6 @@ function handleOpenAppendChapter() {
   }
 
   emit('openAppendChapter')
-}
-function triggerCoverInput() {
-  if (!canEditCover.value)
-    return
-
-  coverInputRef.value?.click()
-}
-function onCoverChange(e: Event) {
-  const target = e.target as HTMLInputElement
-
-  if (canEditCover.value && target.files && target.files.length > 0 && bookStore.currentBookInfo)
-    management.updateBookCover(bookStore.currentBookInfo.id, target.files[0])
 }
 async function startReading() {
   if (guest.value && bookStore.currentBookInfo) {

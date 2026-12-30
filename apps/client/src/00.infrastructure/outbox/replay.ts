@@ -30,7 +30,7 @@ function mutationSubject(record: OutboxMutationRecord): string {
   return record.dedupeKey.replace(/^highlights\.(?:update|delete):/, 'highlight:')
 }
 
-async function executeOutboxRecord(record: OutboxMutationRecord): Promise<OutboxSyncedDomain> {
+async function executeOutboxRecord(record: OutboxMutationRecord): Promise<OutboxSyncedDomain | null> {
   switch (record.type) {
     case 'activity.heartbeat':
       await replayHeartbeat(record)
@@ -49,9 +49,7 @@ async function executeOutboxRecord(record: OutboxMutationRecord): Promise<Outbox
     case 'highlights.create':
     case 'highlights.delete':
     case 'highlights.update':
-      await replayHighlight(record)
-
-      return 'highlights'
+      return await replayHighlight(record) === 'conflict' ? null : 'highlights'
   }
 }
 
@@ -61,6 +59,9 @@ async function processOutboxRecord(record: OutboxMutationRecord, touched: Set<Ou
       throw new Error('Review the target language before replaying this legacy change')
 
     const domain = await executeOutboxRecord(record)
+
+    if (!domain)
+      return 'failed'
 
     if (record.id !== undefined && record.type !== 'highlights.create' && record.type !== 'book.progress')
       await matchingRevision(record).delete()

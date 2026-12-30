@@ -1,7 +1,8 @@
+import type { UpdateStatsDto } from '@injurka/insight-book-contracts'
 import type { BookShelf } from '../contract'
-import type { Book, BookStats, BookUpdate, UploadProgress } from '~/01.shared/types/models'
+import type { Book, BookUpdate, UploadProgress } from '~/01.shared/types/models'
 import type { ApiRequestOptions } from '~/01.shared/types/requests'
-import { BookMetadataSuggestionSchema, BookSentenceCoverageSchema } from '@injurka/insight-book-contracts'
+import { BookMetadataSuggestionSchema, BookSentenceCoverageSchema, UpdateStatsResponseSchema } from '@injurka/insight-book-contracts'
 import { z } from 'zod'
 import { markRemoval, pendingRemovals, setCachedBookLanguage } from '~/00.infrastructure/database/offline-book'
 import { getCacheScope, offlineService } from '~/00.infrastructure/database/offline.service'
@@ -246,8 +247,13 @@ export class BookShelfRepository implements BookShelf {
     return result
   }
 
-  async updateStats(id: number, data: Partial<BookStats>) {
-    return api.books.updateStats(id, data)
+  async updateStats(id: number, data: UpdateStatsDto) {
+    const result = applyAcl(UpdateStatsResponseSchema, await api.books.updateStats(id, data), 'book.updateStats')
+
+    if (result.stats.bookId !== id)
+      throw new Error('Book stats belong to another book')
+
+    return result
   }
 
   async upload(file: File, onUploadProgress?: (progress: UploadProgress) => void) {

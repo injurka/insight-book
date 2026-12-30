@@ -1,36 +1,34 @@
 import type { HighlightCreatePayload, HighlightDeletePayload, HighlightUpdatePayload, OutboxMutationRecord } from '~/00.infrastructure/database/outbox-schema'
 import type { Highlight } from '~/01.shared/types/models'
+import { cacheCreatedHighlight, commitHighlight } from '~/00.infrastructure/database/highlight-cache'
 import { cloneForStorage, offlineDb } from '~/00.infrastructure/database/offline-db'
-import { getCacheScope, offlineService } from '~/00.infrastructure/database/offline.service'
+import { getCacheScope } from '~/00.infrastructure/database/offline.service'
 import { api } from '~/00.infrastructure/http/api.service'
-import { deletePendingByDedupeKey, generateIdempotencyKey, resolveIdempotencyKey, upsertCoalescedMutation } from '~/00.infrastructure/outbox/queue'
+import { deletePendingByDedupeKey, generateIdempotencyKey, matchingRevision, resolveIdempotencyKey, serializeWrite, upsertCoalescedMutation } from '~/00.infrastructure/outbox/queue'
+import { replayDeletion } from '~/00.infrastructure/outbox/retry'
 import { refreshPendingCountForScope } from '~/00.infrastructure/outbox/status'
 import { applyAcl } from '~/01.shared/lib/acl'
 import { HighlightSchema } from '~/01.shared/types/schemas/highlight.schema'
 
-async function reconcileCreatedHighlightInCache(
-  scope: string,
-  bookId: number,
-  tempId: number,
-  created: Highlight,
-  edits?: HighlightCreatePayload['pendingEdits'],
-): Promise<void> {
-  const cached = await offlineService.getHighlights(bookId, scope)
+function hasLegacyEdits(row: OutboxMutationRecord<'highlights.create'>) {
+  const { version, pendingEdits } = row.payload
 
-  if (!cached)
-    return
-
-  const highlight = { ...created, ...edits }
-  const updated = cached.map(item => item.id === tempId ? highlight : item)
-
-  if (!updated.some(item => item.id === created.id))
-    updated.push(highlight)
-
-  await offlineService.saveHighlights(bookId, updated, scope).catch(() => {})
+  return version === 1 || (!version && !pendingEdits && !!row.revision)
 }
 
-async function completeHighlightCreation(record: OutboxMutationRecord, payload: HighlightCreatePayload, created: Highlight): Promise<void> {
-  const followup = await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
+function ambiguousDraft(current: OutboxMutationRecord<'highlights.create'>, created: Highlight) {
+  if (!hasLegacyEdits(current))
+    return false
+
+  const local = highlightEdits({ ...current.payload.data, ...current.payload.pendingEdits })
+
+  return Object.entries(local).some(([field, value]) => JSON.stringify(created[field as keyof Highlight]) !== JSON.stringify(value))
+}
+
+async function completeHighlightCreation(record: OutboxMutationRecord, payload: HighlightCreatePayload, created: Highlight) {
+  const { outboxMutations, bookHighlights, cacheRevisions } = offlineDb
+
+  return offlineDb.transaction('rw', [outboxMutations, bookHighlights, cacheRevisions], async () => {
     const current = await offlineDb.outboxMutations.get(record.id!)
 
     // Another tab may already have completed this creation.
@@ -51,12 +49,25 @@ async function completeHighlightCreation(record: OutboxMutationRecord, payload: 
       return
     }
 
+    if (ambiguousDraft(current, created)) {
+      await cacheCreatedHighlight(record.scope, created, payload.tempId)
+      await outboxMutations.update(record.id!, {
+        payload: { ...current.payload, legacyConflict: true },
+        status: 'failed',
+        conflictedChange: true,
+        lastError: 'Review the unsynced highlight draft',
+      })
+
+      return 'conflict' as const
+    }
+
     const edits = current.payload.pendingEdits
+    await cacheCreatedHighlight(record.scope, { ...created, ...edits }, payload.tempId)
 
     if (!edits || Object.keys(edits).length === 0) {
       await offlineDb.outboxMutations.delete(record.id!)
 
-      return { edits: undefined }
+      return
     }
 
     await offlineDb.outboxMutations.update(record.id!, {
@@ -71,19 +82,15 @@ async function completeHighlightCreation(record: OutboxMutationRecord, payload: 
       nextRetryAt: 0,
       revision: (current.revision ?? 0) + 1,
     })
-
-    return { edits }
   })
+}
 
-  if (followup && getCacheScope() === record.scope) {
-    await reconcileCreatedHighlightInCache(
-      record.scope,
-      payload.data.bookId,
-      payload.tempId,
-      created,
-      followup.edits,
-    ).catch(() => {})
-  }
+async function commitReplay(record: OutboxMutationRecord<'highlights.update' | 'highlights.delete'>) {
+  const { outboxMutations, bookHighlights, cacheRevisions } = offlineDb
+  await offlineDb.transaction('rw', [outboxMutations, bookHighlights, cacheRevisions], async () => {
+    if (await matchingRevision(record).count())
+      await commitHighlight(record.scope, record.payload.id, record.type === 'highlights.update' ? record.payload.data : null)
+  }).catch(() => {})
 }
 
 export async function replayHighlight(record: OutboxMutationRecord<'highlights.create' | 'highlights.update' | 'highlights.delete'>) {
@@ -92,19 +99,20 @@ export async function replayHighlight(record: OutboxMutationRecord<'highlights.c
       const payload = record.payload
       const raw = await api.highlights.create(payload.data, { idempotencyKey: resolveIdempotencyKey(record) })
       const created = applyAcl(HighlightSchema, raw, 'outbox.highlights.create()')
-      await completeHighlightCreation(record, payload, created)
 
-      return
+      return completeHighlightCreation(record, payload, created)
     }
     case 'highlights.update': {
       const payload = record.payload
       await api.highlights.update(payload.id, payload.data)
+      await commitReplay(record)
 
       return
     }
     case 'highlights.delete': {
       const payload = record.payload
-      await api.highlights.delete(payload.id)
+      await replayDeletion(record, () => api.highlights.delete(payload.id))
+      await commitReplay(record)
     }
   }
 }
@@ -136,7 +144,90 @@ function highlightEdits(data: Partial<Highlight>) {
   return edits
 }
 
+function applyQueuedHighlight(items: Map<number, Highlight>, row: OutboxMutationRecord, bookId?: number) {
+  switch (row.type) {
+    case 'highlights.delete':
+      items.delete(row.payload.id)
+      break
+    case 'highlights.update': {
+      const { id, data } = row.payload
+      const current = items.get(id)
+
+      if (current)
+        items.set(id, { ...current, ...highlightEdits(data) })
+
+      break
+    }
+    case 'highlights.create': {
+      const { data, tempId, pendingEdits, legacyConflict } = row.payload
+
+      if (row.createCancelled || legacyConflict || (bookId && data.bookId !== bookId))
+        return
+
+      items.set(tempId, HighlightSchema.parse({
+        ...data,
+        ...pendingEdits,
+        id: tempId,
+        userId: Number(row.scope.slice(1)),
+        createdAt: new Date(row.createdAt).toISOString(),
+      }))
+    }
+  }
+}
+
+/** A missing server row can still have an unsent local patch that needs the cached text. */
+async function restoreEditedHighlights(
+  scope: string,
+  rows: OutboxMutationRecord[],
+  items: Map<number, Highlight>,
+  bookId?: number,
+) {
+  const missing = new Set(rows.flatMap(row => row.type === 'highlights.update' && !items.has(row.payload.id) ? [row.payload.id] : []))
+
+  if (!missing.size)
+    return
+
+  const books = bookId
+    ? await offlineDb.bookHighlights.where('[scope+bookId]').equals([scope, bookId]).toArray()
+    : await offlineDb.bookHighlights.where('scope').equals(scope).toArray()
+
+  for (const book of books) {
+    for (const item of book.highlights) {
+      if (missing.has(item.id))
+        items.set(item.id, item)
+    }
+  }
+}
+
 export const highlightQueue = {
+  serializeHighlightWrite<T>(id: number, write: () => Promise<T>) {
+    return serializeWrite(`highlight:${getCacheScope()}:${id}`, write)
+  },
+
+  async hasQueuedHighlight(id: number) {
+    const scope = getCacheScope()
+
+    return !!scope && !!await offlineDb.outboxMutations.where('[scope+dedupeKey]')
+      .anyOf([[scope, `highlights.update:${id}`], [scope, `highlights.delete:${id}`]])
+      .first()
+  },
+
+  async projectHighlights(scope: string, highlights: Highlight[], bookId?: number) {
+    const rows = await offlineDb.outboxMutations.where('scope').equals(scope).toArray()
+    const items = new Map(highlights.filter(item => item.id > 0).map(item => [item.id, item]))
+    await restoreEditedHighlights(
+      scope,
+      rows,
+      items,
+      bookId,
+    )
+
+    for (const row of rows)
+      applyQueuedHighlight(items, row, bookId)
+
+    return [...items.values()]
+  },
+
   async enqueueHighlightCreate(
     tempId: number,
     data: HighlightCreatePayload['data'],
@@ -148,7 +239,7 @@ export const highlightQueue = {
     if (!scope)
       throw new Error('No active account for pending changes')
 
-    const payload: HighlightCreatePayload = { tempId, data }
+    const payload: HighlightCreatePayload = { tempId, data, version: 2 }
     await upsertCoalescedMutation(
       scope,
       `highlights.create:${tempId}`,
@@ -172,14 +263,14 @@ export const highlightQueue = {
           .filter(item => !item.createCancelled)
           .first()
 
-        if (existingCreate?.id === undefined || existingCreate.type !== 'highlights.create')
-          return
+        if (existingCreate?.id === undefined || existingCreate.type !== 'highlights.create' || existingCreate.payload.legacyConflict)
+          throw new Error('Highlight draft is no longer editable')
 
         const prev = existingCreate.payload
         const edits = highlightEdits(data)
-        const payload = existingCreate.createStarted || existingCreate.attempts > 0
-          ? { ...prev, pendingEdits: { ...prev.pendingEdits, ...edits } }
-          : { ...prev, data: { ...prev.data, ...edits } }
+        const payload: HighlightCreatePayload = existingCreate.createStarted || existingCreate.attempts > 0
+          ? { ...prev, version: hasLegacyEdits(existingCreate) ? 1 : 2, pendingEdits: { ...prev.pendingEdits, ...edits } }
+          : { ...prev, version: 2, data: { ...prev.data, ...edits } }
         await offlineDb.outboxMutations.update(existingCreate.id, {
           payload: cloneForStorage(payload),
           updatedAt: Date.now(),
@@ -190,16 +281,18 @@ export const highlightQueue = {
       return
     }
 
-    const dedupeKey = `highlights.update:${id}`
-    const existing = await offlineDb.outboxMutations
-      .where('[scope+dedupeKey]')
-      .equals([scope, dedupeKey])
-      .filter(item => item.status === 'pending')
-      .first()
-    const prevData = existing?.type === 'highlights.update' ? existing.payload.data : {}
-    const payload: HighlightUpdatePayload = { id, data: { ...prevData, ...data } }
+    await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
+      const dedupeKey = `highlights.update:${id}`
+      const existing = await offlineDb.outboxMutations
+        .where('[scope+dedupeKey]')
+        .equals([scope, dedupeKey])
+        .filter(item => item.status === 'pending')
+        .first()
+      const prevData = existing?.type === 'highlights.update' ? existing.payload.data : {}
+      const payload: HighlightUpdatePayload = { id, data: { ...prevData, ...data } }
 
-    await upsertCoalescedMutation(scope, dedupeKey, { type: 'highlights.update', payload })
+      await upsertCoalescedMutation(scope, dedupeKey, { type: 'highlights.update', payload })
+    })
   },
 
   async enqueueHighlightDelete(id: number): Promise<void> {
@@ -217,6 +310,9 @@ export const highlightQueue = {
 
         if (row?.id === undefined)
           return
+
+        if (row.type === 'highlights.create' && row.payload.legacyConflict)
+          throw new Error('Highlight draft is no longer editable')
 
         if (row.createStarted || row.attempts > 0) {
           await offlineDb.outboxMutations.update(row.id, {
@@ -236,8 +332,10 @@ export const highlightQueue = {
       return
     }
 
-    await deletePendingByDedupeKey(scope, `highlights.update:${id}`)
-    const payload: HighlightDeletePayload = { id }
-    await upsertCoalescedMutation(scope, `highlights.delete:${id}`, { type: 'highlights.delete', payload })
+    await offlineDb.transaction('rw', offlineDb.outboxMutations, async () => {
+      await deletePendingByDedupeKey(scope, `highlights.update:${id}`)
+      const payload: HighlightDeletePayload = { id }
+      await upsertCoalescedMutation(scope, `highlights.delete:${id}`, { type: 'highlights.delete', payload })
+    })
   },
 }

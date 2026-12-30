@@ -25,7 +25,7 @@ import { png, uploadFixtures, widePng } from './book-upload-fixtures'
 async function seedDatabase() {
   const dialect = new SQLiteSyncDialect()
 
-  for (const table of [schema.users, schema.importDiagnostics, schema.mangaImports, schema.books, schema.bookPages, schema.mangaPages, schema.readingProgress, schema.nlpCache, schema.llmCache, schema.bookLlmCache]) {
+  for (const table of [schema.users, schema.importDiagnostics, schema.mangaImports, schema.books, schema.bookStats, schema.bookPages, schema.mangaPages, schema.readingProgress, schema.nlpCache, schema.llmCache, schema.bookLlmCache]) {
     const config = getTableConfig(table)
     const columns = config.columns.map((column) => {
       const defaultValue = column.default === undefined ? '' : ` DEFAULT ${dialect.sqlToQuery(sql`${column.default}`.inlineParams()).sql}`
@@ -351,6 +351,10 @@ async function verifyPublicationDuringOwnerWrite(id: number) {
   const file = new File([new Uint8Array(widePng)], 'new-cover.png', { type: 'image/png' })
   await assert.rejects(service.updateCover(id, 1, file), { statusCode: 409 })
   await assert.rejects(service.deleteBook(id, 1), { statusCode: 409 })
+  await assert.rejects(new BookService().updateCover(id, 1, file), { statusCode: 403 })
+  const form = new FormData()
+  form.append('files', file)
+  assert.equal((await multipart(`${id}/manga-chapter`, form)).status, 403)
   const published = await reviewBook(id)
   assert.equal(published.publicStatus, 'public')
   assert.equal(published.coverUrl, cover?.coverUrl)

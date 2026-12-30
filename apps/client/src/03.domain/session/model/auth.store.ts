@@ -2,6 +2,7 @@ import type { UserData } from '~/01.shared/types/models'
 import { useQueryCache } from '@pinia/colada'
 import {
   authSessionIdentity,
+  authSessionSnapshot,
   clearAuthSession,
   getAccessToken,
   hasActiveAuthSession,
@@ -11,7 +12,7 @@ import {
 import { useTracking } from '~/00.infrastructure/telemetry/use-tracking'
 import { registerAuthContext } from '~/01.shared/lib/auth-context'
 import { isTauri } from '~/01.shared/lib/env'
-import { queryKeys, setAuthQueryScope } from '~/01.shared/lib/query-keys'
+import { captureQueryScope, queryKeys, setAuthQueryScope } from '~/01.shared/lib/query-keys'
 import { runSessionCleanup } from '~/01.shared/lib/session-cleanup'
 import { UserDataSchema } from '~/01.shared/types/schemas/auth.schema'
 import { useRepos } from '~/03.domain/repositories'
@@ -176,6 +177,7 @@ export const useAuthStore = defineStore('auth', () => {
   function loadCachedUserSession() {
     const hasSession = hasActiveAuthSession()
     const cachedMode = localStorage.getItem('insight_auth_mode')
+    const owner = localStorage.getItem('insight_uid')
     const cachedUserJson = localStorage.getItem('insight_user_data')
     let cachedUser: UserData | null = null
 
@@ -184,7 +186,10 @@ export const useAuthStore = defineStore('auth', () => {
         const parsed = UserDataSchema.safeParse(JSON.parse(cachedUserJson) as unknown)
 
         if (parsed.success) {
-          cachedUser = parsed.data
+          if (owner === null || owner === String(parsed.data.id))
+            cachedUser = parsed.data
+          else
+            localStorage.removeItem('insight_user_data')
         }
         else {
           throw new Error('cached user schema mismatch')
@@ -355,31 +360,45 @@ export const useAuthStore = defineStore('auth', () => {
     await revocation.catch(error => console.warn('[Auth] Remote session revocation failed:', error))
   }
 
-  async function updateAvatar(file: File) {
-    const res = await repos.auth.updateAvatar(file)
+  function captureProfile() {
+    const id = user.value?.id
+    const session = authSessionSnapshot()
+    const isCurrent = captureQueryScope()
 
-    if (user.value) {
-      user.value.avatarUrl = res.avatarUrl
+    return (update: (profile: UserData) => UserData) => {
+      const current = user.value
+      const owner = localStorage.getItem('insight_uid')
+
+      if (!current || current.id !== id || !isCurrent() || authSessionSnapshot() !== session || owner !== String(id))
+        throw new DOMException('Session changed during profile update', 'AbortError')
+
+      const next = update(current)
+
+      if (next.id !== id)
+        throw new Error('Profile owner mismatch')
+
+      user.value = next
       localStorage.setItem('insight_user_data', JSON.stringify(user.value))
     }
+  }
+
+  async function updateAvatar(file: File) {
+    const apply = captureProfile()
+    const { avatarUrl } = await repos.auth.updateAvatar(file)
+    apply(current => ({ ...current, avatarUrl }))
   }
 
   async function updateUsername(username: string) {
+    const apply = captureProfile()
     const res = await repos.auth.updateUsername(username)
-
-    if (user.value) {
-      user.value.username = res.username
-      localStorage.setItem('insight_user_data', JSON.stringify(user.value))
-    }
+    apply(current => ({ ...current, username: res.username }))
   }
 
   async function unlinkProvider(provider: string, password?: string) {
+    const apply = captureProfile()
     const res = await repos.auth.unlinkProvider(provider, password)
 
-    if (res.user) {
-      user.value = res.user
-      localStorage.setItem('insight_user_data', JSON.stringify(user.value))
-    }
+    apply(() => res.user)
 
     return res
   }

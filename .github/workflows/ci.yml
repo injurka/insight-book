@@ -120,6 +120,11 @@ jobs:
         env:
           E2E_PREVIEW: '1'
 
+      - name: Check concurrent edits, offline reading and spaced repetition
+        run: bun run test:e2e concurrent-edits.spec.ts tests/offline.spec.ts srs.spec.ts
+        env:
+          E2E_PREVIEW: '1'
+
       - name: Exercise optional learning plugins, offline progress and sync
         run: bun run test:e2e learning-plugins.spec.ts dictionary-offline.spec.ts notebook-offline.spec.ts
         env:

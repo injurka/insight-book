@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, openAsAdmin, test } from '../fixtures'
+import { expect, openAsAdmin, test, trackDictionaryWord } from '../fixtures'
 import { OMEGA_BOOK, uploadEpubViaApi } from '../offline.helpers'
 import { seedDictionaryWords } from './srs.helpers'
 
@@ -162,6 +162,7 @@ test('built-in learning plugins are opt-in and work independently and together',
   await expect(profile.locator('.meaning')).toHaveText('Тестовый перевод')
   await profile.getByText('В контексте', { exact: true }).click()
   await expect(profile.locator('blockquote')).toContainText(preparedWord, { ignoreCase: true })
+  trackDictionaryWord(preparedWord)
   const addWord = profile.getByText('Добавить в словарь', { exact: true })
   await page.route(/\/api\/dictionary\?/, route => route.fulfill({ status: 400, json: {} }), { times: 1 })
   await addWord.click()

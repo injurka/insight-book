@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, BrowserContext, Page, TestInfo } from '@playwright/test'
 import { test as base } from '@playwright/test'
 
 export const ADMIN_CREDENTIALS = { login: 'admin', password: 'admin' }
@@ -18,18 +18,58 @@ export async function getAdminToken(request: APIRequestContext) {
   return adminToken
 }
 
+const testData = new WeakMap<TestInfo, Set<string>>()
+
+export function trackUploadedBook(id: number) {
+  testData.get(test.info())!.add(`/api/books/${id}`)
+}
+
+export function trackDictionaryDeck(id: number) {
+  testData.get(test.info())!.add(`/api/dictionary/decks/${id}?mode=keep`)
+}
+
+export function trackDictionaryWord(word: string, language = 'en') {
+  testData.get(test.info())!.add(`/api/dictionary/${encodeURIComponent(word)}?language=${language}&targetLang=ru`)
+}
+
 export function cleanupEnglishWords(...words: string[]) {
-  test.afterEach(async ({ request }) => {
-    const headers = { Authorization: `Bearer ${await getAdminToken(request)}` }
-    for (const word of words) {
-      const response = await request.delete(`/api/dictionary/${encodeURIComponent(word)}?language=en&targetLang=ru`, { headers })
-      if (!response.ok())
-        throw new Error(`Failed to clean up test word (${response.status()})`)
-    }
+  test.beforeEach(() => {
+    for (const word of words)
+      trackDictionaryWord(word)
+  })
+}
+
+// A full run shares the API's 60 requests/minute session budget. Reserve room
+// for reloads within the next test, including the longer plugin scenarios.
+const sessionRequests: number[] = []
+
+const observed = new WeakSet<BrowserContext>()
+
+async function prepareSession(context: BrowserContext) {
+  if (observed.has(context))
+    return
+  observed.add(context)
+
+  const cutoff = Date.now() - 60_000
+  while (sessionRequests.length && sessionRequests[0] <= cutoff)
+    sessionRequests.shift()
+
+  if (sessionRequests.length >= 40) {
+    const delay = sessionRequests[sessionRequests.length - 40] - cutoff + 250
+    test.setTimeout(test.info().timeout + delay)
+    await new Promise(resolve => setTimeout(resolve, delay))
+  }
+
+  // Reserve one APIRequestContext upgrade, including manual manga/reader setup.
+  sessionRequests.push(Date.now())
+  context.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/auth/session/refresh')
+      sessionRequests.push(Date.now())
   })
 }
 
 export async function openAsAdmin(page: Page) {
+  await prepareSession(page.context())
   const adminToken = await getAdminToken(page.request)
   const session = await page.request.post('/api/auth/session/upgrade', {
     headers: { Authorization: `Bearer ${adminToken}` },
@@ -52,8 +92,29 @@ export async function openAsAdmin(page: Page) {
  * Базовый test с подготовленным контекстом:
  * - пропускает онбординг (router guard редиректит на /onboarding без этого флага).
  */
-export const test = base.extend({
+export const test = base.extend<{ cleanupData: void }>({
+  cleanupData: [async ({ request }, use, info) => {
+    const paths = new Set<string>()
+    testData.set(info, paths)
+    await use()
+    testData.delete(info)
+
+    if (!paths.size)
+      return
+
+    // The test may have closed its pages, gone offline or already deleted the book.
+    const headers = { Authorization: `Bearer ${await getAdminToken(request)}` }
+    const failed: string[] = []
+    for (const path of paths) {
+      const response = await request.delete(path, { headers })
+      if (!response.ok() && response.status() !== 404)
+        failed.push(`${path} (${response.status()})`)
+    }
+    if (failed.length)
+      throw new Error(`Failed to clean up test data: ${failed.join(', ')}`)
+  }, { auto: true }],
   context: async ({ context }, use) => {
+    await prepareSession(context)
     await context.addInitScript(() => {
       localStorage.setItem('insight_onboarding_completed', 'true')
     })

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { AppRoutePaths } from '~/01.shared/constants/routes'
 import { getMediaUrl } from '~/01.shared/lib/helpers'
+import { captureQueryScope, currentQueryScope, shouldReportQueryError } from '~/01.shared/lib/query-keys'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
 import { useAuthStore } from '~/03.domain/session'
 
@@ -55,6 +56,10 @@ const userRoleName = computed(() => {
   return role.charAt(0).toUpperCase() + role.slice(1)
 })
 
+watch(currentQueryScope, () => {
+  isUsernamePromptOpen.value = false
+}, { flush: 'sync' })
+
 function triggerAvatarUpload() {
   avatarInputRef.value?.click()
 }
@@ -62,22 +67,32 @@ async function onAvatarChange(e: Event) {
   const target = e.target as HTMLInputElement
 
   if (target.files && target.files.length > 0) {
+    const isCurrent = captureQueryScope()
+
     try {
       await authStore.updateAvatar(target.files[0])
-      toast.success(t('globalActions.avatarUpdated'))
+
+      if (isCurrent())
+        toast.success(t('globalActions.avatarUpdated'))
     }
     catch (err) {
-      toast.error(err instanceof Error ? err.message : (t('common.avatarLoadError') || 'Ошибка загрузки аватара'))
+      if (shouldReportQueryError(err, isCurrent))
+        toast.error(err instanceof Error ? err.message : (t('common.avatarLoadError') || 'Ошибка загрузки аватара'))
     }
   }
 }
 async function handleUsernameSubmit(newUsername: string) {
+  const isCurrent = captureQueryScope()
+
   try {
     await authStore.updateUsername(newUsername)
-    toast.success(t('globalActions.usernameUpdated'))
+
+    if (isCurrent())
+      toast.success(t('globalActions.usernameUpdated'))
   }
   catch (err) {
-    toast.error(err instanceof Error ? err.message : (t('common.error') || 'Ошибка'))
+    if (shouldReportQueryError(err, isCurrent))
+      toast.error(err instanceof Error ? err.message : (t('common.error') || 'Ошибка'))
   }
 }
 function openLimits() {

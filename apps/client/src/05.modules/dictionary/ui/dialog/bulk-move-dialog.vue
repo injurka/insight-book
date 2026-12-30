@@ -18,12 +18,12 @@ watch(visible, (isOpen) => {
     selectedDeckId.value = null
 })
 
-function move() {
+async function move() {
   if (selectedDeckId.value === null)
     return
 
-  store.bulkMoveToDecks([selectedDeckId.value])
-  visible.value = false
+  if (await store.bulkMoveToDecks([selectedDeckId.value]))
+    visible.value = false
 }
 </script>
 

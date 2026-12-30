@@ -30,6 +30,9 @@ export interface DictionaryRemovePayload {
 
 export interface HighlightCreatePayload {
   tempId: number
+  /** v1 clients overwrote data after sending a POST. v2 stores new edits separately. */
+  version?: 1 | 2
+  legacyConflict?: boolean
   /** Only deliberate edits after starting the POST may overwrite its result. */
   pendingEdits?: Partial<Omit<HighlightCreatePayload['data'], 'bookId' | 'mangaAnchor'>>
   data: {

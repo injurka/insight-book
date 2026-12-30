@@ -63,6 +63,13 @@ const reviewRevision = z.int().nonnegative()
 export const BookReviewSchema = z.object({
   revision: reviewRevision,
   title: s,
+  author: s.nullable(),
+  language: s,
+  series: s.nullable(),
+  seriesNumber: n.nullable(),
+  description: z.record(s, s),
+  difficulty: s,
+  tags: z.array(s),
   publicStatus: z.enum(['pending', 'public']),
   type: s,
   totalPages: n,

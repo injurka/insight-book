@@ -34,8 +34,8 @@ const form = reactive({
   sortOrder: 0,
   icon: 'mdi:star',
   price: 0,
-  dailyTokenLimit: 100_000,
-  dailyBookLimit: 3,
+  dailyTokenLimit: '100000',
+  dailyBookLimit: '3',
   isPopular: false,
   gradient: '',
   accentColor: '#94a3b8',
@@ -62,8 +62,8 @@ function populate(tier: SubscriptionTier) {
   form.sortOrder = tier.sortOrder
   form.icon = tier.icon
   form.price = tier.price
-  form.dailyTokenLimit = tier.dailyTokenLimit ?? 0
-  form.dailyBookLimit = tier.dailyBookLimit ?? 0
+  form.dailyTokenLimit = String(tier.dailyTokenLimit ?? '')
+  form.dailyBookLimit = String(tier.dailyBookLimit ?? '')
   form.isPopular = tier.isPopular
   form.gradient = tier.gradient
   form.accentColor = tier.accentColor
@@ -83,13 +83,24 @@ function populate(tier: SubscriptionTier) {
 function toFeatures(text: string): string[] {
   return text.split('\n').map(s => s.trim()).filter(Boolean)
 }
+function parseLimit(value: string) {
+  if (!value.trim())
+    return null
+
+  const limit = Number(value)
+
+  if (!Number.isSafeInteger(limit) || limit < 0)
+    throw new Error('Укажите целый неотрицательный лимит или оставьте поле пустым.')
+
+  return limit
+}
 function buildPayload() {
   const payload: Record<string, unknown> = {
     sortOrder: Number(form.sortOrder) || 0,
     icon: form.icon.trim(),
     price: Number(form.price) || 0,
-    dailyTokenLimit: Number(form.dailyTokenLimit) || 0,
-    dailyBookLimit: Number(form.dailyBookLimit) || 0,
+    dailyTokenLimit: parseLimit(form.dailyTokenLimit),
+    dailyBookLimit: parseLimit(form.dailyBookLimit),
     isPopular: form.isPopular,
     gradient: form.gradient.trim(),
     accentColor: form.accentColor.trim(),
@@ -216,14 +227,34 @@ if (props.tier)
             <template #label>
               Лимит токенов в день
             </template>
-            <KitInput v-model.number="form.dailyTokenLimit" type="number" />
+            <KitInput
+              v-model="form.dailyTokenLimit"
+              name="dailyTokenLimit"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="Без ограничений"
+            />
+            <div class="hint">
+              Оставьте пустым для безлимитного доступа. Ноль запрещает использование.
+            </div>
           </KitFormGroup>
 
           <KitFormGroup>
             <template #label>
               Лимит книг в день
             </template>
-            <KitInput v-model.number="form.dailyBookLimit" type="number" />
+            <KitInput
+              v-model="form.dailyBookLimit"
+              name="dailyBookLimit"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="Без ограничений"
+            />
+            <div class="hint">
+              Оставьте пустым для безлимитного доступа. Ноль запрещает использование.
+            </div>
           </KitFormGroup>
 
           <KitFormGroup>

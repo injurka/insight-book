@@ -4,8 +4,10 @@ import { computed, ref } from 'vue'
 import { useTracking } from '~/00.infrastructure/telemetry/use-tracking'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { filterDictionary } from '~/01.shared/lib/filter-dictionary'
+import { captureQueryScope } from '~/01.shared/lib/query-keys'
 import { useRepos } from '~/03.domain/repositories'
 import { useDictionaryWords } from './dictionary-words.state'
+import { dictionaryWriteError } from './dictionary-write-error'
 
 export const useDictionaryFiltersStore = defineStore('dictionary-filters', () => {
   const dictionaryWords = useDictionaryWords()
@@ -27,10 +29,20 @@ export const useDictionaryFiltersStore = defineStore('dictionary-filters', () =>
   function isSelected(id: number) {
     return selectedWordIds.value.has(id) !== !!allMatching.value
   }
-  function selection() {
-    const ids = [...selectedWordIds.value]
+  function captureSelection() {
+    // A flush may delay the operation while the user changes their selection.
+    const selected = selectedWordIds.value
+    const matching = allMatching.value
+    const ids = [...selected]
 
-    return allMatching.value ? { filter: allMatching.value.filter, excludedIds: ids } : ids
+    return {
+      payload: matching ? { filter: matching.filter, excludedIds: ids } : ids,
+      includes: (id: number) => selected.has(id) !== !!matching,
+      clear() {
+        if (selected === selectedWordIds.value && matching === allMatching.value)
+          clearSelection()
+      },
+    }
   }
 
   const availableLanguages = computed<string[]>(() => {
@@ -85,18 +97,30 @@ export const useDictionaryFiltersStore = defineStore('dictionary-filters', () =>
     const count = selectedCount.value
 
     if (!count)
-      return
+      return false
+
+    const isCurrent = captureQueryScope()
+    const submitted = captureSelection()
 
     try {
-      await repos.dictionary.bulkDelete(selection())
-      dictionaryWords.value = dictionaryWords.value.filter(wordItem => !isSelected(wordItem.id))
-      clearSelection()
+      await repos.dictionary.bulkDelete(submitted.payload)
+
+      if (!isCurrent())
+        return false
+
+      dictionaryWords.value = dictionaryWords.value.filter(wordItem => !submitted.includes(wordItem.id))
+      submitted.clear()
       toast.success(`Удалено ${count} слов`)
 
       trackEvent('bulk_words_deleted', { count })
+
+      return true
     }
-    catch {
-      toast.error('Ошибка удаления')
+    catch (error) {
+      if (isCurrent())
+        toast.error(dictionaryWriteError(error, 'Ошибка удаления'))
+
+      return false
     }
   }
 
@@ -104,21 +128,32 @@ export const useDictionaryFiltersStore = defineStore('dictionary-filters', () =>
     const count = selectedCount.value
 
     if (!count)
-      return
+      return false
+
+    const isCurrent = captureQueryScope()
+    const submitted = captureSelection()
 
     try {
-      await repos.dictionary.bulkMove(selection(), deckIds)
-      dictionaryWords.value.forEach((wordItem) => {
-        if (isSelected(wordItem.id))
-          wordItem.deckIds = [...deckIds]
-      })
-      clearSelection()
+      await repos.dictionary.bulkMove(submitted.payload, deckIds)
+
+      if (!isCurrent())
+        return false
+
+      dictionaryWords.value = dictionaryWords.value.map(word => submitted.includes(word.id)
+        ? { ...word, deckIds: [...deckIds] }
+        : word)
+      submitted.clear()
       toast.success(`Перемещено ${count} слов`)
 
       trackEvent('bulk_words_moved', { count })
+
+      return true
     }
-    catch {
-      toast.error('Ошибка перемещения')
+    catch (error) {
+      if (isCurrent())
+        toast.error(dictionaryWriteError(error, 'Ошибка перемещения'))
+
+      return false
     }
   }
 

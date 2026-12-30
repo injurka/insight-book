@@ -583,6 +583,100 @@ describe('usePluginManager - loadRemotePlugin', () => {
     expect(manager.plugins).toEqual([])
   })
 
+  it('releases unfinished registrations immediately and ignores late activation in the next session', async () => {
+    const manager = usePluginManager()
+    const router = createTestRouter()
+    const started = deferred<void>()
+    const finish = deferred<void>()
+    const old = vi.fn()
+    const current = vi.fn()
+    const plugin = createTestPlugin({
+      pages: { index: createTestComponent('RemoteIndex') },
+      deactivate: vi.fn(),
+      async activate(ctx) {
+        ctx.addNavigationItem({ title: 'Old', routeName: 'old' })
+        ctx.events.on('change', old)
+        started.resolve()
+        await finish.promise
+        ctx.registerUIWidget('library:summary', 'late', createTestComponent('Late'))
+        ctx.events.on('change', old)
+      },
+    })
+    const next = createTestPlugin({
+      pages: plugin.pages,
+      activate(ctx) {
+        ctx.addNavigationItem({ title: 'Current', routeName: 'current' })
+        ctx.events.on('change', current)
+      },
+    })
+    vi.mocked(request).mockResolvedValueOnce({ ...plugin, entryUrl: './remote.js' })
+    mockLoadRemote.mockResolvedValueOnce({ default: plugin })
+    const previous = manager.loadRemotePlugin('/demo.json', router)
+    await started.promise
+    setAuthQueryScope('next-activation')
+    await manager.unloadRemotePlugins(router)
+    expect(await previous).toBeNull()
+    manager.events.emit('change')
+    expect(old).not.toHaveBeenCalled()
+    expect(manager.navItems).toEqual([])
+    expect(plugin.deactivate).toHaveBeenCalledOnce()
+    vi.mocked(request).mockResolvedValueOnce({ ...plugin, entryUrl: './remote.js' })
+    mockLoadRemote.mockResolvedValueOnce({ default: next })
+    expect(await manager.loadRemotePlugin('/demo.json', router)).toBe(next)
+    finish.resolve()
+    await finish.promise
+    expect(manager.plugins).toEqual([next])
+    expect(manager.uiWidgets).toEqual([])
+    expect(manager.navItems.map(item => item.title)).toEqual(['Current'])
+    expect(router.hasRoute('plugin-test-plugin-index')).toBe(true)
+    manager.events.emit('change')
+    expect(current).toHaveBeenCalledOnce()
+    expect(old).not.toHaveBeenCalled()
+    await manager.unloadRemotePlugins(router)
+  })
+
+  it('cancels a stylesheet still loading at sign-out without removing its replacement', async () => {
+    const manager = usePluginManager()
+    const router = createTestRouter()
+    const plugin = createTestPlugin()
+    const manifest = { ...plugin, entryUrl: './remote.js', styleUrl: './plugin.css' }
+    const first = deferred<HTMLLinkElement>()
+    const second = deferred<HTMLLinkElement>()
+    const insert = vi.spyOn(document.head, 'appendChild')
+      .mockImplementationOnce((node) => {
+        first.resolve(node as HTMLLinkElement)
+
+        return node
+      })
+      .mockImplementationOnce((node) => {
+        second.resolve(node as HTMLLinkElement)
+
+        return node
+      })
+
+    try {
+      vi.mocked(request).mockResolvedValueOnce(manifest)
+      const previous = manager.loadRemotePlugin('/demo.json', router)
+      const old = await first.promise
+      await manager.unloadRemotePlugins(router)
+      expect(await previous).toBeNull()
+      vi.mocked(request).mockResolvedValueOnce(manifest)
+      mockLoadRemote.mockResolvedValueOnce({ default: plugin })
+      const current = manager.loadRemotePlugin('/demo.json', router)
+      const style = await second.promise
+      const remove = vi.spyOn(style, 'remove')
+      old.dispatchEvent(new Event('error'))
+      style.dispatchEvent(new Event('load'))
+      expect(await current).toBe(plugin)
+      expect(remove).not.toHaveBeenCalled()
+      await manager.unloadRemotePlugins(router)
+      expect(remove).toHaveBeenCalledOnce()
+    }
+    finally {
+      insert.mockRestore()
+    }
+  })
+
   it('replaces the federation entry when a new session installs the same id from a different URL', async () => {
     const manager = usePluginManager()
     const router = createTestRouter()

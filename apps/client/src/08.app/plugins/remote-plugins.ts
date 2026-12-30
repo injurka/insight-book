@@ -1,6 +1,7 @@
 import type { InsightBookPlugin, InsightBookPluginManifest } from '@injurka/insight-book-plugin-api'
+import type { App } from 'vue'
 import type { Router } from 'vue-router'
-import type { PluginManager, RemotePluginOptions } from './plugin-manager.types'
+import type { RemotePluginOptions } from './plugin-manager.types'
 import { init, loadRemote, registerRemotes } from '@module-federation/enhanced/runtime'
 import { z } from 'zod'
 import { BASE_API_URL, request } from '~/00.infrastructure/http/api.service'
@@ -80,18 +81,30 @@ async function loadModule(id: string, remoteEntryUrl: string) {
   return module.default
 }
 
-export function createRemoteLoader({ plugins, install, uninstall }: Pick<PluginManager, 'plugins' | 'install' | 'uninstall'>, remotePlugins: Map<string, string>) {
-  const styleElementsByPlugin = new Map<string, Set<HTMLLinkElement>>()
-  const removePluginStyles = (pluginId: string) => {
-    const links = styleElementsByPlugin.get(pluginId)
+function reportLoadFailure(err: unknown) {
+  if (!(err instanceof DOMException && err.name === 'AbortError'))
+    console.error('[Plugin Manager] Failed to load remote plugin', err)
+}
 
-    if (!links)
+export interface RemoteActivation {
+  url: string
+  isCurrent: () => boolean
+}
+
+type InstallRemote = (app: App | null, router: Router, plugin: InsightBookPlugin, activation: RemoteActivation) => Promise<boolean>
+
+export function createRemoteLoader(plugins: readonly InsightBookPlugin[], remotePlugins: ReadonlyMap<string, string>, install: InstallRemote) {
+  const styles = new Map<string, { link: HTMLLinkElement, cancel: () => void }>()
+
+  function removePluginStyles(pluginId: string, owner?: HTMLLinkElement) {
+    const style = styles.get(pluginId)
+
+    if (!style || (owner && style.link !== owner))
       return
 
-    for (const link of links)
-      link.remove()
-
-    styleElementsByPlugin.delete(pluginId)
+    styles.delete(pluginId)
+    style.cancel()
+    style.link.remove()
   }
 
   const resolveManifestBaseUrl = (manifestUrl: string): string => {
@@ -121,24 +134,27 @@ export function createRemoteLoader({ plugins, install, uninstall }: Pick<PluginM
       await new Promise<void>((resolve, reject) => {
         link.onload = () => resolve()
         link.onerror = () => {
-          link.remove()
           reject(new Error(`Failed to load plugin stylesheet: ${styleUrl}`))
+          removePluginStyles(manifest.id, link)
         }
+        styles.set(manifest.id, { link, cancel: () => reject(new DOMException('Plugin stylesheet cancelled', 'AbortError')) })
         document.head.appendChild(link)
       })
 
-      const links = styleElementsByPlugin.get(manifest.id) ?? new Set<HTMLLinkElement>()
-      links.add(link)
-      styleElementsByPlugin.set(manifest.id, links)
+      return link
     }
   }
 
-  const pending = new Map<string, { task: Promise<InsightBookPlugin | null>, isCurrent: () => boolean, expectedId?: string }>()
+  const pending = new Map<string, { task: Promise<InsightBookPlugin | null>, isCurrent: () => boolean, expectedId?: string, resolvedId?: string }>()
 
-  function cancelPending(id: string) {
+  function cancelPending(id?: string) {
     for (const [url, load] of pending) {
-      if (load.expectedId === id)
+      if (!id || load.expectedId === id || load.resolvedId === id) {
         pending.delete(url)
+
+        if (load.resolvedId)
+          removePluginStyles(load.resolvedId)
+      }
     }
   }
 
@@ -189,6 +205,14 @@ export function createRemoteLoader({ plugins, install, uninstall }: Pick<PluginM
     if (installed)
       return remotePlugins.get(manifest.id) === manifestUrl ? installed : null
 
+    // Two manifests can describe different releases of the same plugin.
+    const load = pending.get(manifestUrl)
+
+    if (!load || [...pending.values()].some(other => other.resolvedId === manifest.id && other.isCurrent()))
+      return null
+
+    load.resolvedId = manifest.id
+
     return installRemote(
       manifest,
       manifestUrl,
@@ -205,9 +229,11 @@ export function createRemoteLoader({ plugins, install, uninstall }: Pick<PluginM
     { app }: RemotePluginOptions,
     isCurrent: () => boolean,
   ) {
+    let style: HTMLLinkElement | undefined
+
     try {
       const remoteEntryUrl = new URL(manifest.entryUrl, resolveManifestBaseUrl(manifestUrl)).toString()
-      await loadStyles(manifest, manifestUrl)
+      style = await loadStyles(manifest, manifestUrl)
 
       if (!isCurrent())
         throw new DOMException('Plugin session ended', 'AbortError')
@@ -217,18 +243,16 @@ export function createRemoteLoader({ plugins, install, uninstall }: Pick<PluginM
       if (!isCurrent() || plugin.id !== manifest.id)
         throw new Error('Plugin identity or active session changed')
 
-      await install(app ?? null, router, [plugin])
+      const active = await install(
+        app ?? null,
+        router,
+        plugin,
+        { url: manifestUrl, isCurrent },
+      )
 
-      if (!plugins.includes(plugin))
-        throw new Error('Plugin activation failed')
+      if (!active || !isCurrent())
+        throw new DOMException('Plugin activation cancelled', 'AbortError')
 
-      if (!isCurrent()) {
-        await uninstall(plugin.id, router)
-
-        return null
-      }
-
-      remotePlugins.set(plugin.id, manifestUrl)
       await saveCachedPlugin(
         manifest.id,
         manifestUrl,
@@ -239,8 +263,10 @@ export function createRemoteLoader({ plugins, install, uninstall }: Pick<PluginM
       return isCurrent() ? plugin : null
     }
     catch (err) {
-      removePluginStyles(manifest.id)
-      console.error('[Plugin Manager] Failed to load remote plugin', err)
+      if (style)
+        removePluginStyles(manifest.id, style)
+
+      reportLoadFailure(err)
 
       return null
     }

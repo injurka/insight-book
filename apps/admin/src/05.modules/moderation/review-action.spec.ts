@@ -19,6 +19,13 @@ it('submits the preview revision and requires another review after a conflict', 
     if (url.pathname === '/api/admin/books/7/review') {
       return Response.json({
         title: 'Revised title',
+        author: 'Writer',
+        language: 'en',
+        series: 'Vols',
+        seriesNumber: 2,
+        description: { en: 'Reviewed annotation', ru: 'Аннотация' },
+        tags: ['adventure'],
+        difficulty: 'B1',
         type: 'epub',
         revision,
         publicStatus: 'pending',
@@ -54,6 +61,12 @@ it('submits the preview revision and requires another review after a conflict', 
       host.querySelector('button')!.click()
       await nextTick()
       await vi.waitFor(() => expect(dialog.querySelector('h2')?.textContent).toContain('Revised title'))
+      expect(dialog.textContent).toContain('Аннотация')
+      expect(dialog.textContent).toContain('Writer')
+      expect(dialog.textContent).toContain('Vols')
+      expect(dialog.textContent).toContain('Reviewed annotation')
+      expect(dialog.textContent).toContain('adventure')
+      expect(dialog.textContent).toContain('B1')
       const approve = Array.from(dialog.querySelectorAll('button')).find(button => button.textContent.includes('Одобрить'))
       approve!.click()
       await vi.waitFor(() => expect(dialog.textContent).toContain('Книга изменилась'))

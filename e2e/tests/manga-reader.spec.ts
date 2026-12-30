@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { expect, getAdminToken, test } from '../fixtures'
+import { expect, getAdminToken, test, trackUploadedBook } from '../fixtures'
 
 const provider = `http://127.0.0.1:${process.env.E2E_PROVIDER_PORT || '4456'}`
 const image = '.manga-image'
@@ -36,6 +36,8 @@ async function manga(page: Page, pages: string[], replay = false, owner = auth) 
   const created = await create()
   await expect(created).toBeOK()
   const id: number = (await created.json()).book.id
+  if (owner === auth)
+    trackUploadedBook(id)
   const multipart = new FormData()
   multipart.append('chapterTitle', 'Chapter 1')
   for (const [index, name] of pages.entries()) {
@@ -389,6 +391,7 @@ test('resumes multi-chapter creation after a lost response without duplicating a
     created++
     const response = await route.fetch()
     bookId = (await response.json()).book.id
+    trackUploadedBook(bookId)
     await route.fulfill({ response })
   })
   await page.route('**/manga-chapter*', async (route) => {
@@ -575,6 +578,7 @@ test('recovers a failed first chapter as a draft without opening page 1 of 0', a
   await modal.getByText('Сохранить и загрузить').click()
   await expect(modal.getByText('Повторить с главы 1')).toBeVisible()
   const id = (await (await created).json()).book.id
+  trackUploadedBook(id)
   await page.reload()
   const card = page.locator('.book-card', { hasText: title })
   await expect(card).toContainText('Черновик')

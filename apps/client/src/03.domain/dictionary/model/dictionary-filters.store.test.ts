@@ -1,6 +1,7 @@
 import type { UserDictItem } from '~/01.shared/types/models'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { i18n, loadLanguageAsync } from '~/01.shared/locales/i18n'
 
 // Mock dependencies of the dictionary-filters store.
 // The shared `dictionaryWords` state is populated directly in tests.
@@ -350,6 +351,37 @@ describe('dictionary-filters store', () => {
       store.selectAllFiltered()
       expect([...store.selectedWordIds].sort()).toEqual([4, 7])
     })
+  })
+
+  it('keeps the original selection until pending writes have synced', async () => {
+    await loadLanguageAsync('ru')
+    const pending = { code: 'DICTIONARY_SYNC_PENDING' }
+    bulkDeleteRepo.mockRejectedValueOnce(pending)
+    bulkMoveRepo.mockRejectedValueOnce(pending)
+    store.toggleWordSelection(1)
+    expect(await store.bulkDelete()).toBe(false)
+    expect(await store.bulkMoveToDecks([9])).toBe(false)
+    expect(store.isSelected(1)).toBe(true)
+    expect(useDictionaryWords().value[0].deckIds).toEqual([1])
+    expect(toastError).toHaveBeenCalledTimes(2)
+    expect(toastError).toHaveBeenCalledWith(i18n.global.t('dictionary.syncPending'))
+    expect(toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it.each(['delete', 'move'])('applies a delayed bulk %s to the submitted selection only', async (action) => {
+    const wait = Promise.withResolvers<void>()
+    const repository = action === 'delete' ? bulkDeleteRepo : bulkMoveRepo
+    repository.mockReturnValueOnce(wait.promise)
+    store.toggleWordSelection(1)
+    const result = action === 'delete' ? store.bulkDelete() : store.bulkMoveToDecks([9])
+    store.clearSelection()
+    store.toggleWordSelection(2)
+    wait.resolve()
+    await result
+
+    expect(store.isSelected(2)).toBe(true)
+    expect(useDictionaryWords().value.find(w => w.id === 2)?.deckIds).toEqual([1, 2])
+    expect(useDictionaryWords().value.find(w => w.id === 1)?.deckIds).toEqual(action === 'delete' ? undefined : [9])
   })
 
   describe('bulkDelete', () => {

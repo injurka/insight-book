@@ -26,7 +26,7 @@ vi.mock('~/01.shared/locales/i18n', () => ({ i18n: { global: { t: (key: string) 
 
 const record = { pluginId: 'demo', manifestUrl: '/demo.json', userId: 1, isEnabled: false }
 const instance = { id: record.pluginId, name: 'Demo', version: '1' }
-const host = { loadRemotePlugin: vi.fn(), uninstall: vi.fn() }
+const host = { beginChange: () => () => {}, loadRemotePlugin: vi.fn(), uninstall: vi.fn() }
 let pinia: ReturnType<typeof createPinia>
 
 beforeEach(() => {

@@ -7,8 +7,14 @@ import {
   clearAuthSession,
   getAccessToken,
 } from '~/00.infrastructure/http/auth-session.service'
+import { currentAccountId } from '~/01.shared/lib/query-keys'
 import { useAuthStore } from './auth.store'
 
+const profileMocks = {
+  updateAvatar: vi.fn(),
+  updateUsername: vi.fn(),
+  unlinkProvider: vi.fn(),
+}
 const meMock = vi.fn()
 const restoreSessionMock = vi.fn()
 const invalidateQueriesMock = vi.fn()
@@ -25,9 +31,7 @@ vi.mock('~/03.domain/repositories', () => ({
       logout: vi.fn().mockResolvedValue(undefined),
       restoreSession: restoreSessionMock,
       me: meMock,
-      updateAvatar: vi.fn(),
-      updateUsername: vi.fn(),
-      unlinkProvider: vi.fn(),
+      ...profileMocks,
     },
   }),
 }))
@@ -57,6 +61,61 @@ describe('authStore - checkAuth', () => {
     localStorage.clear()
     vi.clearAllMocks()
     restoreSessionMock.mockResolvedValue(false)
+  })
+
+  async function signIn(id: number, username: string) {
+    await acceptAuthSession({ token: `fixture-${id}` }, undefined, { broadcast: false })
+    meMock.mockResolvedValue({ mode: 'multi', user: makeUser({ id, username }) })
+    await useAuthStore().checkAuth()
+  }
+
+  it.each(['unlinkProvider', 'updateUsername', 'updateAvatar'] as const)('discards delayed %s across account switches and re-login', async (method) => {
+    const store = useAuthStore()
+
+    for (const id of [2, 1]) {
+      await signIn(1, 'first')
+      const result = Promise.withResolvers<unknown>()
+      profileMocks[method].mockReturnValueOnce(result.promise)
+      const pending = method === 'updateAvatar' ? store.updateAvatar(new File(['x'], 'image.png')) : store[method]('fixture')
+      store.expireSession({ broadcast: false })
+      await signIn(id, 'current')
+      result.resolve({ success: true, user: makeUser(), username: 'renamed', avatarUrl: '/avatar-1.png' })
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+      const expected = makeUser({ id, username: 'current' })
+      expect(store.user).toEqual(expected)
+      expect(JSON.parse(localStorage.getItem('insight_user_data') ?? 'null')).toEqual(expected)
+      store.init()
+      expect(currentAccountId()).toBe(String(id))
+    }
+  })
+
+  it('only accepts a matching profile and persists successful edits', async () => {
+    const store = useAuthStore()
+    await signIn(1, 'first')
+    profileMocks.unlinkProvider.mockResolvedValueOnce({ user: makeUser({ id: 2 }) })
+    await expect(store.unlinkProvider('yandex')).rejects.toThrow()
+    expect(store.user?.id).toBe(1)
+    profileMocks.unlinkProvider.mockResolvedValueOnce({ user: makeUser() })
+    await store.unlinkProvider('yandex')
+    profileMocks.updateUsername.mockResolvedValueOnce({ username: 'edited' })
+    await store.updateUsername('edited')
+    profileMocks.updateAvatar.mockResolvedValueOnce({ avatarUrl: '/new.png' })
+    await store.updateAvatar(new File(['x'], 'new.png'))
+    const expected = makeUser({ username: 'edited', avatarUrl: '/new.png' })
+    expect(store.user).toEqual(expected)
+    expect(JSON.parse(localStorage.getItem('insight_user_data') ?? 'null')).toEqual(expected)
+  })
+
+  it('does not restore a cached profile for a different owner', () => {
+    localStorage.setItem('insight_auth_active', '1')
+    localStorage.setItem('insight_uid', '2')
+    localStorage.setItem('insight_user_data', JSON.stringify(makeUser()))
+    const store = useAuthStore()
+    store.init()
+    expect(store.user).toBeNull()
+    expect(currentAccountId()).toBeNull()
+    expect(localStorage.getItem('insight_user_data')).toBeNull()
+    expect(localStorage.getItem('insight_uid')).toBe('2')
   })
 
   it('logs the user in when a RAM token exists and the server responds successfully', async () => {

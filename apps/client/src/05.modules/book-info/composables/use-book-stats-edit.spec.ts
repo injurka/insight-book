@@ -10,6 +10,7 @@ const { library, toast } = vi.hoisted(() => ({
       stats: { difficulty: 'B2', tags: ['adventure'], description: '{"ru":"Описание","en":"Description","zh":"简介"}' },
     },
     updateBookStats: vi.fn(),
+    fetchBookInfo: vi.fn(),
     analyzeFullBook: vi.fn(),
     analyzeVocabulary: vi.fn(),
   },
@@ -39,15 +40,37 @@ beforeEach(() => {
 afterEach(() => scope.stop())
 
 describe('book stats draft', () => {
-  it('saves the edited language and preserves the other descriptions', async () => {
+  it('sends only the edited language and its original value', async () => {
     const { editor, visible } = await openEditor()
     expect(editor.isDirty.value).toBe(false)
     editor.editForm.descriptionByLang.ru = 'Новое описание'
     expect(editor.isDirty.value).toBe(true)
     await editor.saveStats()
     const saved = library.updateBookStats.mock.calls[0][1]
-    expect(JSON.parse(saved.description)).toEqual({ ru: 'Новое описание', en: 'Description', zh: '简介' })
+    expect(saved).toEqual({ descriptionByLang: { ru: 'Новое описание' }, expected: { descriptionByLang: { ru: 'Описание' } } })
     expect(visible.value).toBe(false)
+  })
+
+  it('can clear tags and difficulty without replacing an annotation edited elsewhere', async () => {
+    const { editor } = await openEditor()
+    editor.editForm.tags = []
+    editor.editForm.difficulty = ''
+    await editor.saveStats()
+    expect(library.updateBookStats).toHaveBeenCalledWith(1, {
+      tags: [],
+      difficulty: '',
+      expected: { tags: ['adventure'], difficulty: 'B2' },
+    })
+  })
+
+  it('refreshes the underlying book on conflict and keeps the original draft', async () => {
+    const { editor, visible } = await openEditor()
+    editor.editForm.descriptionByLang.en = 'Draft'
+    library.updateBookStats.mockRejectedValueOnce(Object.assign(new Error('Conflict'), { status: 409 }))
+    await editor.saveStats()
+    expect(visible.value).toBe(true)
+    expect(editor.editForm.descriptionByLang.en).toBe('Draft')
+    expect(library.fetchBookInfo).toHaveBeenCalledWith(1)
   })
 
   it('keeps a failed save open with its draft intact and allows retry', async () => {
@@ -65,6 +88,7 @@ describe('book stats draft', () => {
 
   it('prevents duplicate saves while the first request is pending', async () => {
     const { editor } = await openEditor()
+    editor.editForm.tags = ['fantasy']
     let finish: (() => void) | undefined
     library.updateBookStats.mockImplementationOnce(() => new Promise<void>((resolve) => {
       finish = resolve

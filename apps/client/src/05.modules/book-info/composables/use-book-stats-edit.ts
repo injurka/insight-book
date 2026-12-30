@@ -1,47 +1,47 @@
+import type { UpdateStatsDto } from '@injurka/insight-book-contracts'
 import type { Ref } from 'vue'
-import { computed, reactive, ref, watch } from 'vue'
+import { bookDescriptions, DESCRIPTION_LANGS } from '@injurka/insight-book-contracts'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { DIFFICULTY_SYSTEMS } from '~/01.shared/constants/difficulties'
+import { captureQueryScope } from '~/01.shared/lib/query-keys'
 import { i18n } from '~/01.shared/locales/i18n'
 import { useBookStore } from '~/03.domain/book'
 import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { useBookManagementStore } from '~/04.features/manage-book'
 
-const DESCRIPTION_LANGS = ['ru', 'en', 'zh'] as const
 type DescLang = typeof DESCRIPTION_LANGS[number]
 
-function parseDescriptionJson(raw: string | undefined): Record<DescLang, string> {
-  const result: Record<DescLang, string> = { ru: '', en: '', zh: '' }
-
-  if (!raw)
-    return result
-
-  try {
-    const parsed = JSON.parse(raw)
-
-    if (typeof parsed === 'object' && parsed !== null) {
-      for (const lang of DESCRIPTION_LANGS)
-        result[lang] = parsed[lang] || ''
-    }
-    else {
-      // Plain string — put into all langs
-      result.ru = raw
-    }
-  }
-  catch {
-    result.ru = raw
-  }
-
-  return result
+interface StatsDraft {
+  difficulty: string
+  tags: string[]
+  descriptionByLang: Record<DescLang, string>
 }
 
-function serializeDescriptionJson(byLang: Record<DescLang, string>): string {
-  const nonEmpty = DESCRIPTION_LANGS.some(l => byLang[l].trim())
+function changesSince(original: StatsDraft, draft: StatsDraft): UpdateStatsDto | undefined {
+  const values: UpdateStatsDto = {}
+  const expected: NonNullable<UpdateStatsDto['expected']> = {}
 
-  if (!nonEmpty)
-    return ''
+  if (draft.difficulty !== original.difficulty) {
+    values.difficulty = draft.difficulty
+    expected.difficulty = original.difficulty
+  }
 
-  return JSON.stringify({ ru: byLang.ru, en: byLang.en, zh: byLang.zh })
+  if (JSON.stringify(draft.tags) !== JSON.stringify(original.tags)) {
+    values.tags = [...draft.tags]
+    expected.tags = original.tags
+  }
+
+  for (const lang of DESCRIPTION_LANGS) {
+    if (draft.descriptionByLang[lang] !== original.descriptionByLang[lang]) {
+      values.descriptionByLang ??= {}
+      expected.descriptionByLang ??= {}
+      values.descriptionByLang[lang] = draft.descriptionByLang[lang]
+      expected.descriptionByLang[lang] = original.descriptionByLang[lang]
+    }
+  }
+
+  return Object.keys(values).length ? { ...values, expected } : undefined
 }
 
 export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
@@ -57,10 +57,10 @@ export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
   const editDescLang = ref<DescLang>(interfaceDescriptionLang.value)
 
   const isSaving = ref(false)
-  const initialForm = ref('')
-  const editForm = reactive({
+  const initialForm = shallowRef<StatsDraft & { id: number }>()
+  const editForm = reactive<StatsDraft>({
     difficulty: '',
-    tags: '',
+    tags: [],
     descriptionByLang: { ru: '', en: '', zh: '' },
   })
 
@@ -97,61 +97,67 @@ export function useBookStatsEdit(isEditingStats: Ref<boolean>) {
   })
 
   const currentDescription = computed(() => {
-    const raw = bookStore.currentBookInfo?.stats?.description
+    const descriptions = bookDescriptions(bookStore.currentBookInfo?.stats?.description)
 
-    if (!raw)
-      return i18n.global.t('bookStats.noDescription')
-
-    try {
-      const parsed = JSON.parse(raw)
-
-      if (typeof parsed === 'object' && parsed !== null) {
-        return parsed[settingsStore.appLanguage as DescLang]
-          || DESCRIPTION_LANGS.map(lang => parsed[lang]).find(value => typeof value === 'string' && value.trim())
-          || i18n.global.t('bookStats.noDescription')
-      }
-    }
-    catch { /* plain string */ }
-
-    return raw
+    return descriptions[interfaceDescriptionLang.value]
+      || DESCRIPTION_LANGS.map(lang => descriptions[lang]).find(value => value.trim())
+      || i18n.global.t('bookStats.noDescription')
   })
 
-  watch(isEditingStats, (val) => {
-    if (val) {
-      const stats = bookStore.currentBookInfo?.stats
-      const opts = currentDifficultyOptions.value.map(o => o.value)
-      const currentDiff = stats?.difficulty || ''
+  watch(isEditingStats, (open) => {
+    const book = bookStore.currentBookInfo
 
-      editForm.difficulty = opts.includes(currentDiff) ? currentDiff : ''
-      editForm.tags = stats?.tags?.join(', ') || ''
-      editForm.descriptionByLang = parseDescriptionJson(stats?.description)
-      // Start editing in the current interface language.
-      editDescLang.value = interfaceDescriptionLang.value
-      initialForm.value = JSON.stringify(editForm)
+    if (!open || !book) {
+      initialForm.value = undefined
+
+      return
     }
-  })
 
-  const isDirty = computed(() => JSON.stringify(editForm) !== initialForm.value)
+    const { stats } = book
+    editForm.difficulty = stats?.difficulty ?? ''
+    editForm.tags = [...(stats?.tags ?? [])]
+    editForm.descriptionByLang = bookDescriptions(stats?.description)
+    editDescLang.value = interfaceDescriptionLang.value
+    initialForm.value = {
+      id: book.id,
+      difficulty: editForm.difficulty,
+      tags: [...editForm.tags],
+      descriptionByLang: { ...editForm.descriptionByLang },
+    }
+  }, { immediate: true })
+
+  const changes = computed(() => initialForm.value && changesSince(initialForm.value, editForm))
+  const isDirty = computed(() => !!changes.value)
+
+  function reportFailure(id: number, error: unknown) {
+    if (error instanceof Error && 'status' in error && error.status === 409)
+      void bookStore.fetchBookInfo(id)
+
+    toast.error(error instanceof Error ? error.message : i18n.global.t('library.updateInfoError'))
+  }
 
   async function saveStats() {
-    if (!bookStore.currentBookInfo || isSaving.value)
+    const draft = initialForm.value
+    const patch = changes.value
+
+    if (!draft || !patch || bookStore.currentBookInfo?.id !== draft.id || isSaving.value)
       return
 
+    const scope = captureQueryScope()
+    const current = () => scope() && initialForm.value === draft && bookStore.currentBookInfo?.id === draft.id
     isSaving.value = true
 
     try {
-      const tagsArray = editForm.tags.split(',').map(t => t.trim()).filter(Boolean)
-      const description = serializeDescriptionJson(editForm.descriptionByLang)
-      await management.updateBookStats(bookStore.currentBookInfo.id, {
-        difficulty: editForm.difficulty,
-        tags: tagsArray,
-        description,
-      })
-      isEditingStats.value = false
-      toast.success(i18n.global.t('library.infoUpdated'))
+      await management.updateBookStats(draft.id, patch)
+
+      if (current()) {
+        isEditingStats.value = false
+        toast.success(i18n.global.t('library.infoUpdated'))
+      }
     }
     catch (e) {
-      toast.error(e instanceof Error ? e.message : i18n.global.t('library.updateInfoError'))
+      if (current())
+        reportFailure(draft.id, e)
     }
     finally {
       isSaving.value = false

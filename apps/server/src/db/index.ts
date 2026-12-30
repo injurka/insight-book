@@ -24,6 +24,7 @@ import { ROLES } from '../constants/roles'
 import { logger } from '../utils/logger'
 import { backfillBookSearch } from './book-search'
 import * as schema from './schema'
+import { closeDatabase } from './shutdown'
 
 const dbDir = path.dirname(DB_PATH)
 
@@ -145,25 +146,6 @@ export const databaseReady = (async () => {
   logger.error(err, '❌ Critical error during database initialization:')
   process.exit(1)
 })
-
-async function closeDatabase(connection: typeof client, url: string, label: string): Promise<void> {
-  try {
-    if (url.startsWith('file:')) {
-      const { rows } = await connection.execute('PRAGMA wal_checkpoint(TRUNCATE)')
-
-      if (Number(rows[0]?.busy) !== 0)
-        throw new Error(`SQLite WAL checkpoint did not complete for ${label}`)
-
-      const journal = await connection.execute('PRAGMA journal_mode = DELETE')
-
-      if (journal.rows[0]?.journal_mode !== 'delete')
-        throw new Error(`SQLite journal mode could not switch to DELETE for ${label}`)
-    }
-  }
-  finally {
-    connection.close()
-  }
-}
 
 export async function closeDatabases(): Promise<boolean> {
   const results = await Promise.allSettled([

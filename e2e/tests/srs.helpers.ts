@@ -1,5 +1,5 @@
 import type { APIRequestContext } from '@playwright/test'
-import { getAdminToken } from '../fixtures'
+import { getAdminToken, trackDictionaryWord } from '../fixtures'
 
 export interface SeedWord {
   word: string
@@ -19,6 +19,7 @@ export async function seedDictionaryWords(request: APIRequestContext, words: See
 
   const headers = { Authorization: `Bearer ${token}` }
   for (const w of words) {
+    trackDictionaryWord(w.word, w.language)
     const res = await request.post('/api/dictionary', {
       headers,
       data: {

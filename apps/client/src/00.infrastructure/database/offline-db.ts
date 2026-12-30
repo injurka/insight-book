@@ -152,6 +152,7 @@ export class InsightBookOfflineDB extends Dexie {
   booksList!: Table<BooksListRecord, string>
   books!: Table<BookInfoRecord, [string, number]>
   cacheUsage!: Table<{ scope: string, sizeBytes: number }, string>
+  cacheRevisions!: Table<{ scope: string, domain: string, revision: number, emptyNotebook?: boolean }, [string, string]>
   bookPages!: Table<BookPageRecord, [string, number, number]>
   bookPageDicts!: Table<BookPageDictRecord, [string, number, number, string]>
   bookTocs!: Table<BookTocRecord, [string, number]>
@@ -192,6 +193,7 @@ export class InsightBookOfflineDB extends Dexie {
     this.version(5).stores({ decks: '[scope+targetLang], scope' })
     this.version(6).stores({ cacheUsage: 'scope' })
     this.version(7).stores({ learningCache: '[scope+key], scope, [scope+updatedAt]' })
+    this.version(8).stores({ cacheRevisions: '[scope+domain]' })
   }
 }
 

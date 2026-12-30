@@ -1,4 +1,5 @@
 import type { Book, BookStats, TocItem } from '~/01.shared/types/models'
+import { isBookPublished } from '@injurka/insight-book-contracts'
 
 export class BookEntity implements Book {
   id!: number
@@ -34,6 +35,10 @@ export class BookEntity implements Book {
 
   constructor(data: Book) {
     Object.assign(this, data)
+  }
+
+  static canEditContent(book: Book | null, userId: number | undefined) {
+    return !!book && userId !== undefined && book.userId === userId && !isBookPublished(book)
   }
 
   /**

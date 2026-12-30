@@ -109,6 +109,7 @@ async function bookModeration() {
   assert.equal((await journal()).total, 0)
   const current = await review()
   assert.equal(current.title, 'New title')
+  assert.equal(current.description.ru, 'Revised')
   assert.equal((await edit({ currentPage: 2 })).status, 200)
   const fresh = { status: 'approved', revision: current.revision }
   await client.execute('CREATE TRIGGER fail_audit BEFORE INSERT ON admin_audit BEGIN SELECT RAISE(ABORT, \'audit failed\'); END')
@@ -117,6 +118,41 @@ async function bookModeration() {
   assert.equal((await catalog()).total, 0)
   assert.equal((await journal()).total, 0)
   assert.equal((await decide(fresh)).status, 200)
+
+  for (const [action, method, data] of [
+    ['stats', 'PATCH', { description: 'Unreviewed' }],
+    ['analyze-vocabulary', 'POST', {}],
+    ['analyze-book', 'POST', {}],
+  ] as const) {
+    const response = await apiRequest(
+      2,
+      `${path}/${action}`,
+      method,
+      data,
+    )
+    assert.equal(response.status, 403, action)
+  }
+
+  for (const change of [
+    { title: 'Unreviewed' },
+    { author: 'Another author' },
+    { language: 'ja' },
+    { series: 'Other series' },
+    { seriesNumber: 2 },
+    { createdAt: '2025-01-01' },
+    { textDirection: 'rtl' },
+  ]) {
+    assert.equal((await edit(change)).status, 403)
+  }
+
+  const personal = { currentPage: 3, status: 'have-read', isFavorite: true, collection: 'My books' }
+  assert.equal((await edit(personal)).status, 200)
+  const info = await (await apiRequest(2, `${path}/info`)).json()
+
+  for (const [field, value] of Object.entries(personal))
+    assert.equal(info[field], value)
+
+  assert.deepEqual(await review(), { ...current, publicStatus: 'public', revision: current.revision + 1 })
   assert.equal((await edit({ publicStatus: 'private' })).status, 403)
   assert.equal((await decide(fresh)).status, 409)
   assert.equal((await catalog()).total, 1)
@@ -124,6 +160,7 @@ async function bookModeration() {
   const published = await review()
   assert.equal((await decide({ status: 'rejected', revision: published.revision, reason: 'Remove' })).status, 200)
   assert.equal((await catalog()).total, 0)
+  assert.equal((await edit({ author: 'Updated after unpublishing' })).status, 200)
   assert.deepEqual((await journal()).data.map(row => row.action), ['rejected', 'approved'])
 }
 
@@ -173,6 +210,37 @@ async function bookEdits() {
   assert.equal(cleared.stats.description, '')
   assert.equal(cleared.stats.difficulty, 'B1')
   assert.deepEqual(cleared.stats.tags, [])
+
+  const statsPatch = (data: object) => patch(data, '/stats')
+  const first = { descriptionByLang: { ru: 'Описание', en: 'One' }, expected: { descriptionByLang: { ru: '', en: '' } } }
+  assert.equal((await statsPatch(first)).status, 200)
+  assert.equal((await statsPatch({ tags: ['survives'], expected: { tags: [] } })).status, 200)
+  const second = { descriptionByLang: { en: 'Two' }, expected: { descriptionByLang: { en: 'One' } } }
+  assert.equal((await statsPatch(second)).status, 200)
+  assert.equal((await statsPatch(second)).status, 200)
+  assert.equal((await statsPatch({ ...first, descriptionByLang: { en: 'Stale' }, tags: [] })).status, 409)
+  assert.equal((await statsPatch({ tags: ['lost'], expected: { tags: [] } })).status, 409)
+  assert.equal((await statsPatch({ difficulty: 'B2', expected: { difficulty: 'B3' } })).status, 409)
+  const third = await statsPatch({ descriptionByLang: { ru: 'Два' }, expected: { descriptionByLang: { ru: 'Описание' } } })
+  assert.equal(third.status, 200)
+  const merged = (await third.json()).stats
+  assert.deepEqual(merged.tags, ['survives'])
+  assert.equal(merged.difficulty, 'B1')
+  assert.deepEqual(JSON.parse(merged.description), { ru: 'Два', en: 'Two', zh: '' })
+  assert.equal((await statsPatch({ description: 'A', descriptionByLang: { en: 'B' } })).status, 400)
+  assert.equal((await statsPatch({ totalWords: 42 })).status, 400)
+  assert.equal((await patch({ title: '  ' })).status, 400)
+
+  for (const title of ['', 'X'.repeat(501)]) {
+    const [legacy] = await db.insert(books).values({ title, userId: 2, filePath: 'legacy', author: 'A'.repeat(501) }).returning()
+    const fixed = await apiRequest(
+      2,
+      `books/${legacy.id}`,
+      'PATCH',
+      { title: 'Fixed', author: 'Writer', expected: { title, author: legacy.author } },
+    )
+    assert.equal(fixed.status, 200)
+  }
 }
 
 try {

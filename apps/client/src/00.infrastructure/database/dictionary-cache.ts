@@ -3,6 +3,7 @@ import type { DictDeck, UserDictItem } from '~/01.shared/types/models'
 import type { DictionaryPage, DictionaryPageOptions } from '~/01.shared/types/schemas/dictionary.schema'
 import { z } from 'zod'
 import { getAppLanguage, getCacheScope, runWithQuotaRecovery, safeRead } from './cache-context'
+import { advanceCacheRevision } from './cache-revision'
 import { dictionaryChangeKey, dictionaryWordKey, projectDictionaryPage, projectDictionaryWord, projectDictionaryWords } from './dictionary-changes'
 import { cloneForStorage, estimateValueBytes, offlineDb } from './offline-db'
 
@@ -78,7 +79,8 @@ export const dictionaryCache = {
     const changes = new Map([[key, change]])
     const matches = (word: UserDictItem) => dictionaryWordKey(word.word, word.language, word.targetLanguage) === key
     const { dictionarySnapshots, dictionaryWords, dictionaryPages } = offlineDb
-    await offlineDb.transaction('rw', [dictionarySnapshots, dictionaryWords, dictionaryPages], async () => {
+    await offlineDb.transaction('rw', [dictionarySnapshots, dictionaryWords, dictionaryPages, offlineDb.cacheRevisions], async () => {
+      await advanceCacheRevision(scope, 'dictionary')
       const snapshot = await dictionarySnapshots.get([scope, target])
 
       if (snapshot?.words.some(matches)) {
@@ -110,7 +112,8 @@ export const dictionaryCache = {
     if (!scope)
       return
 
-    await offlineDb.transaction('rw', [offlineDb.dictionaryWords, offlineDb.dictionaryPages, offlineDb.dictionarySnapshots], async () => {
+    await offlineDb.transaction('rw', [offlineDb.dictionaryWords, offlineDb.dictionaryPages, offlineDb.dictionarySnapshots, offlineDb.cacheRevisions], async () => {
+      await advanceCacheRevision(scope, 'dictionary')
       await Promise.all([
         offlineDb.dictionaryWords.where('scope').equals(scope).delete(),
         offlineDb.dictionaryPages.where('scope').equals(scope).delete(),

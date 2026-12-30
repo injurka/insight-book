@@ -10,6 +10,10 @@ const authQueryScope = ref('anonymous:0')
 let authQueryScopeRevision = 0
 const authQueryIdentity = ref<string | null>(null)
 
+export function currentQueryScope() {
+  return authQueryScope.value
+}
+
 export function currentAccountId() {
   return authQueryIdentity.value
 }
@@ -77,4 +81,9 @@ export function captureQueryScope() {
   const scope = authQueryScope.value
 
   return () => scope === authQueryScope.value
+}
+
+/** Ignore stale notifications even if a transport cancelled before the query scope changed. */
+export function shouldReportQueryError(error: unknown, isCurrent: () => boolean) {
+  return isCurrent() && !(error instanceof DOMException && error.name === 'AbortError')
 }

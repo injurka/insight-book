@@ -25,7 +25,7 @@ export function setupPlugins(app: App | null, router: Router): Promise<void> {
           if (isEnabled(plugin))
             await pluginManager.install(app, router, [instance])
         }
-        else if (!isEnabled(plugin) && installed) {
+        else if (!isEnabled(plugin) && installed && !pluginManager.isRemote(plugin.id)) {
           await pluginManager.uninstall(plugin.id, router)
         }
       }

@@ -6,7 +6,17 @@ import BookCoverPanel from './book-cover-panel.vue'
 const mocks = vi.hoisted(() => ({
   auth: { user: null as { id: number } | null, isSingleMode: false },
   router: { push: vi.fn(), replace: vi.fn() },
-  library: { currentBookInfo: { id: 37, userId: 7, currentPage: 12 }, updateBookCover: vi.fn() },
+  library: {
+    currentBookInfo: {
+      id: 37,
+      userId: 7,
+      currentPage: 12,
+      isPublic: false,
+      publicStatus: 'private',
+      type: 'manga',
+    },
+    updateBookCover: vi.fn(),
+  },
 }))
 
 vi.mock('vue-router', () => ({ useRouter: () => mocks.router }))
@@ -22,6 +32,18 @@ vi.mock('~/02.kit/molecules/kit-tooltip/ui', () => ({ KitTooltip: { template: '<
 vi.mock('@iconify/vue', () => ({ Icon: { template: '<span />' } }))
 
 describe('book cover permissions', () => {
+  it.each([[true, 'private'], [false, 'public']] as const)('locks published covers and new chapters for the owner (%s, %s)', (isPublic, publicStatus) => {
+    mocks.auth.user = { id: 7 }
+    const book = mocks.library.currentBookInfo
+    mocks.library.currentBookInfo = { ...book, isPublic, publicStatus }
+    const wrapper = mount(BookCoverPanel)
+    mocks.library.currentBookInfo = book
+    expect(wrapper.find('input[type=file]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('bookInfo.addPages')
+    expect(wrapper.get('.primary-action-btn').text()).toBe('bookInfo.continueReading')
+    wrapper.unmount()
+  })
+
   it.each([null, { id: 8 }])('prevents cover edits for %j and preserves the reading target', async (user) => {
     mocks.auth.user = user
     const wrapper = mount(BookCoverPanel)

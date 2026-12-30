@@ -92,8 +92,12 @@ export const useDictionaryStore = defineStore('dictionary', () => {
   const createDeck = async (name: string, language: string) => decksStore.createDeck(name, language)
   const updateDeck = async (id: number, name: string) => decksStore.updateDeck(id, name)
   const deleteDeck = async (id: number, mode: 'keep' | 'delete_all' | 'delete_exclusive' = 'keep') => {
-    await decksStore.deleteDeck(id, mode)
+    if (!await decksStore.deleteDeck(id, mode))
+      return false
+
     await fetchDictionary()
+
+    return true
   }
   const toggleWordSelection = (id: number) => filtersStore.toggleWordSelection(id)
   const clearSelection = () => filtersStore.clearSelection()
@@ -105,12 +109,20 @@ export const useDictionaryStore = defineStore('dictionary', () => {
     return words.value.filter(word => filtersStore.isSelected(word.id))
   }
   const bulkDelete = async () => {
-    await filtersStore.bulkDelete()
+    if (!await filtersStore.bulkDelete())
+      return false
+
     await fetchDictionary()
+
+    return true
   }
   const bulkMoveToDecks = async (deckIds: number[]) => {
-    await filtersStore.bulkMoveToDecks(deckIds)
+    if (!await filtersStore.bulkMoveToDecks(deckIds))
+      return false
+
     await fetchDictionary()
+
+    return true
   }
 
   const isLoading = computed(() => {

@@ -202,9 +202,13 @@ async function reading() {
     JSON.stringify({ content: 'old', nlpLanguage: 'en', nlpVersion: 1 }),
     'en',
   ), true)
-  await bookRepository.upsertBookStats(bookId, { description: 'manual', totalWords: 12 })
+  assert.equal(await bookRepository.saveAnalyzedStats(book, { totalWords: 12 }), true)
+  await bookRepository.upsertBookStats(bookId, { description: 'manual' })
+  assert.equal(await bookRepository.saveAnalyzedStats(book, { description: 'stale' }), false)
+  const beforeLanguageChange = await bookRepository.findFirstBook(bookId)
+  assert.ok(beforeLanguageChange)
   await bookService.updateBook(bookId, 1, { language: 'zh' })
-  assert.equal(await bookRepository.saveAnalyzedStats(bookId, 'en', { totalWords: 12 }), false)
+  assert.equal(await bookRepository.saveAnalyzedStats(beforeLanguageChange, { totalWords: 12 }), false)
   const stats = await bookRepository.getBookStats(bookId)
   assert.equal(stats?.totalWords, 0)
   assert.equal(stats?.description, 'manual')

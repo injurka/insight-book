@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import path from 'node:path'
-import { expect, openAsAdmin, test } from '../fixtures'
+import { expect, openAsAdmin, test, trackUploadedBook } from '../fixtures'
 
 /**
  * Путь «Добавление книги» через UploadBookModal (вкладка «Готовый файл»).
@@ -55,6 +55,8 @@ test.describe('добавление книги (upload)', () => {
     // Состояние «Подождите, идет загрузка...» может промелькнуть — не ждём его явно
     const response = await uploadResponse
     expect(response.status()).toBe(200)
+    const body = await response.json()
+    trackUploadedBook(body.book.id)
 
     // Модалка закрылась, toast об успехе
     await expect(dialog).toBeHidden()
@@ -70,7 +72,6 @@ test.describe('добавление книги (upload)', () => {
     await expect(card.locator('img.real-image')).toBeVisible()
 
     // Краевая проверка контракта: сервер вернул корректные метаданные
-    const body = await response.json()
     expect(body.success).toBe(true)
     expect(body.book.title).toBe(EPUB_TITLE)
     expect(body.book.author).toBe(EPUB_AUTHOR)
@@ -92,10 +93,11 @@ test.describe('добавление книги (upload)', () => {
 
     const response = await uploadResponse
     expect(response.status()).toBe(200)
+    const body = await response.json()
+    trackUploadedBook(body.book.id)
     await expect(dialog).toBeHidden()
     await expect(page.getByText('Книга успешно добавлена')).toBeVisible()
 
-    const body = await response.json()
     expect(body.book.title).toBe(FB2_TITLE)
     expect(body.book.author).toBe(FB2_AUTHOR)
     expect(body.book.totalPages).toBeGreaterThan(0)

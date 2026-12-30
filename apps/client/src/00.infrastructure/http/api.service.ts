@@ -1,4 +1,4 @@
-import type { ImportCsvRequest, WordAnalysisFeedbackReason, WordAnalysisFeedbackTarget, WordAnalysisVote, WordSelection } from '@injurka/insight-book-contracts'
+import type { ImportCsvRequest, UpdateStatsDto, WordAnalysisFeedbackReason, WordAnalysisFeedbackTarget, WordAnalysisVote, WordSelection } from '@injurka/insight-book-contracts'
 import type { ApiRequestOptions, SentenceAnalysisRefreshOptions } from './api-client'
 import type {
   AuthLoginDto,
@@ -196,8 +196,8 @@ export const api = {
       })
     },
 
-    updateStats: async (id: number, data: Partial<BookStats>) =>
-      request<{ success: boolean, stats: BookStats }>(`/api/books/${id}/stats`, {
+    updateStats: async (id: number, data: UpdateStatsDto) =>
+      request<unknown>(`/api/books/${id}/stats`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),

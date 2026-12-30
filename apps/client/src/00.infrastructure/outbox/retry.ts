@@ -25,6 +25,17 @@ export function isIgnorableMissingResourceError(record: OutboxMutationRecord, er
   return status === 404 && (record.type === 'highlights.delete' || record.type === 'dictionary.remove')
 }
 
+/** A previous attempt may already have succeeded. Apply the same cache change in both cases. */
+export async function replayDeletion(record: OutboxMutationRecord<'highlights.delete' | 'dictionary.remove'>, send: () => Promise<unknown>) {
+  try {
+    await send()
+  }
+  catch (error) {
+    if (!isIgnorableMissingResourceError(record, error))
+      throw error
+  }
+}
+
 function retryAfterMs(error: unknown): number {
   const value = (error as { retryAfter?: string } | null)?.retryAfter
 

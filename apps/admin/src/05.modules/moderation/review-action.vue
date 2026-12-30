@@ -127,8 +127,28 @@ async function decide(status: 'approved' | 'rejected') {
               alt="Обложка"
               class="cover"
             >
-            <div><b>{{ book.type.toUpperCase() }} · {{ book.totalPages }} стр.</b><p>Текст и файлы книги · {{ bytes(book.bytes) }}</p></div>
+            <div>
+              <b>{{ book.type.toUpperCase() }} · {{ book.language }} · {{ book.totalPages }} стр.</b>
+              <p v-if="book.author">
+                Автор · {{ book.author }}
+              </p>
+              <p v-if="book.series">
+                Серия · {{ book.series }} <span v-if="book.seriesNumber != null">№ {{ book.seriesNumber }}</span>
+              </p>
+              <p>Текст и файлы книги · {{ bytes(book.bytes) }}</p>
+            </div>
           </div>
+          <p v-if="book.difficulty">
+            Уровень · {{ book.difficulty }}
+          </p>
+          <p v-if="book.tags.length">
+            Теги · {{ book.tags.join(', ') }}
+          </p>
+          <template v-for="(text, lang) in book.description" :key="lang">
+            <p v-if="text">
+              <b>Аннотация ({{ lang }})</b> {{ text }}
+            </p>
+          </template>
           <details v-for="(page, index) in book.pages" :key="page.number" :open="index === 0">
             <summary>Страница {{ page.number }}</summary>
             <img v-if="page.image" :src="page.image" alt="Предпросмотр страницы">

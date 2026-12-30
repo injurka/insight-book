@@ -132,8 +132,8 @@ function openDeleteDeck(id: number, name: string) {
   isDeleteConfirmOpen.value = true
 }
 async function onDeleteDeckConfirm() {
-  if (deleteDeckTarget.value)
-    await store.deleteDeck(deleteDeckTarget.value.id, deleteMode.value)
+  if (deleteDeckTarget.value && !await store.deleteDeck(deleteDeckTarget.value.id, deleteMode.value))
+    return
 
   isDeleteConfirmOpen.value = false
   deleteDeckTarget.value = null

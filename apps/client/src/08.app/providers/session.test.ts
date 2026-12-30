@@ -62,7 +62,7 @@ it('stops between plugins if identity changes during activation', async () => {
 it('drops previous remote registrations when the server refuses access to the list', async () => {
   const getMyPlugins = vi.fn().mockRejectedValue({ status: 403 })
   await createSessionPlugins(router, { getMyPlugins }).activate()
-  expect(manager.unloadRemotePlugins).toHaveBeenCalledWith(router, new Map())
+  expect(manager.unloadRemotePlugins).toHaveBeenCalledWith(router, new Map(), new Set())
   expect(manager.loadRemotePlugin).not.toHaveBeenCalled()
 })
 

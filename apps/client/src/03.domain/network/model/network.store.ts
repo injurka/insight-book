@@ -1,4 +1,4 @@
-import { conflictedChangesCount, failedByType, failedOutboxCount, isOutboxSyncing, legacyDictionaryCount, outboxService } from '~/00.infrastructure/outbox/outbox.service'
+import { conflictedChangesCount, conflictedHighlightDrafts, failedByType, failedOutboxCount, isOutboxSyncing, legacyDictionaryCount, outboxService } from '~/00.infrastructure/outbox/outbox.service'
 import { registerForcedOfflineReader } from '~/01.shared/lib/network-state'
 
 const subscriptions = new WeakMap<object, AbortController>()
@@ -28,6 +28,7 @@ export const useNetworkStore = defineStore('network', {
     failedChangeCounts: () => Array.from(failedByType.value, ([type, count]) => ({ type, count })),
     failedChanges: () => failedOutboxCount.value,
     unassignedChanges: () => legacyDictionaryCount.value,
+    quoteDrafts: () => conflictedHighlightDrafts.value,
     conflictedChanges: () => conflictedChangesCount.value,
     isSyncing: () => isOutboxSyncing.value,
     effectiveOffline(state): boolean {

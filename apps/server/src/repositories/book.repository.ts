@@ -12,6 +12,18 @@ import { db } from '../db'
 import { bookSearchFields } from '../db/book-search'
 import * as schema from '../db/schema'
 
+function editableRevision(id: number, userId: number, revision: number) {
+  const { books } = schema
+
+  return and(
+    eq(books.id, id),
+    eq(books.userId, userId),
+    eq(books.reviewRevision, revision),
+    eq(books.isPublic, false),
+    ne(books.publicStatus, 'public'),
+  )
+}
+
 export class BookRepository implements IBookRepository {
   buildPublicConditions(tag: string | null, search: string | null, language: string | null): (SQL | undefined)[] {
     const conditions: (SQL | undefined)[] = [eq(schema.books.isPublic, true)]
@@ -243,14 +255,15 @@ export class BookRepository implements IBookRepository {
     }).onConflictDoNothing()
   }
 
-  async saveAnalyzedStats(bookId: number, language: string, data: Partial<typeof schema.bookStats.$inferInsert>) {
+  async saveAnalyzedStats(source: typeof schema.books.$inferSelect, data: Partial<typeof schema.bookStats.$inferInsert>) {
     return db.transaction(async (tx) => {
-      const current = await tx.select({ language: schema.books.language }).from(schema.books).where(eq(schema.books.id, bookId)).get()
+      const { books } = schema
+      const current = await tx.select({ id: books.id }).from(books).where(and(editableRevision(source.id, source.userId, source.reviewRevision), eq(books.language, source.language))).get()
 
-      if (current?.language !== language)
+      if (!current)
         return false
 
-      await this.upsertBookStats(bookId, data, tx)
+      await this.upsertBookStats(source.id, data, tx)
 
       return true
     })
@@ -283,13 +296,7 @@ export class BookRepository implements IBookRepository {
       ...bookSearchFields(data),
       reviewRevision: book.reviewRevision + 1,
       updatedAt: new Date().toISOString(),
-    }).where(and(
-      eq(schema.books.id, book.id),
-      eq(schema.books.userId, book.userId),
-      eq(schema.books.isPublic, false),
-      ne(schema.books.publicStatus, 'public'),
-      eq(schema.books.reviewRevision, book.reviewRevision),
-    )).returning({ id: schema.books.id })
+    }).where(editableRevision(book.id, book.userId, book.reviewRevision)).returning({ id: schema.books.id })
 
     if (updated && data.language && data.language !== book.language) {
       await tx.delete(schema.nlpCache).where(eq(schema.nlpCache.bookId, book.id))
@@ -385,13 +392,22 @@ export class BookRepository implements IBookRepository {
   }
 
   async getOldBookForCover(id: number) {
-    return db.query.books.findFirst({ where: eq(schema.books.id, id), columns: { coverUrl: true, userId: true, reviewRevision: true } })
+    return db.query.books.findFirst({
+      where: eq(schema.books.id, id),
+      columns: {
+        coverUrl: true,
+        userId: true,
+        reviewRevision: true,
+        publicStatus: true,
+        isPublic: true,
+      },
+    })
   }
 
   async updateCoverUrl(id: number, coverUrl: string, previous: { userId: number, reviewRevision: number }) {
     const [updated] = await db.update(schema.books)
       .set({ coverUrl, reviewRevision: previous.reviewRevision + 1 })
-      .where(and(eq(schema.books.id, id), eq(schema.books.userId, previous.userId), eq(schema.books.reviewRevision, previous.reviewRevision)))
+      .where(editableRevision(id, previous.userId, previous.reviewRevision))
       .returning({ id: schema.books.id })
 
     return updated
@@ -431,13 +447,7 @@ export class BookRepository implements IBookRepository {
 
   async deleteBook(id: number, userId: number, revision: number) {
     const { books } = schema
-    const [deleted] = await db.delete(books).where(and(
-      eq(books.id, id),
-      eq(books.userId, userId),
-      eq(books.reviewRevision, revision),
-      eq(books.isPublic, false),
-      ne(books.publicStatus, 'public'),
-    )).returning({ id: books.id })
+    const [deleted] = await db.delete(books).where(editableRevision(id, userId, revision)).returning({ id: books.id })
 
     return deleted
   }

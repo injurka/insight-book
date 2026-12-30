@@ -7,6 +7,7 @@ import { bookRepository } from '../repositories/book.repository'
 import { AppError } from '../utils/errors'
 import { singleflight } from '../utils/singleflight'
 import { runWorkerTask } from '../workers/worker-client'
+import { assertEditableBook } from './book-edit'
 import { analyzeBatch, analyzeBookExcerpt, analyzeMangaInfo, analyzeSentence, checkCacheBatch } from './llm.service'
 
 export class BookAnalysisService {
@@ -36,11 +37,10 @@ export class BookAnalysisService {
   async analyzeVocabulary(id: number, userId: number) {
     const book = await bookRepository.findFirstBook(id)
 
-    if (!book || book.userId !== userId)
-      throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied')
+    assertEditableBook(book, userId)
 
     const result = await runWorkerTask<Pick<BookStats, 'posDistribution' | 'topWords' | 'lexicalDiversity' | 'totalSentences' | 'totalWords'>>('analyzeBookVocabulary', { bookId: id, language: normalizeLanguageCode(book.language) })
-    const saved = await bookRepository.saveAnalyzedStats(id, book.language, {
+    const saved = await bookRepository.saveAnalyzedStats(book, {
       posDistribution: JSON.stringify(result.posDistribution),
       topWords: JSON.stringify(result.topWords),
       lexicalDiversity: result.lexicalDiversity,
@@ -49,7 +49,7 @@ export class BookAnalysisService {
     })
 
     if (!saved)
-      throw new AppError(409, 'BOOK_LANGUAGE_CHANGED', 'Book language changed while processing stats')
+      throw new AppError(409, ERROR_CODES.BOOK.EDIT_CONFLICT, 'Book changed while processing stats')
 
     return { success: true, lexicalStats: result }
   }
@@ -57,8 +57,7 @@ export class BookAnalysisService {
   async analyzeBookStats(id: number, userId: number, config: LlmConfig) {
     const book = await bookRepository.findFirstBook(id)
 
-    if (!book || book.userId !== userId)
-      throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied')
+    assertEditableBook(book, userId)
 
     let aiData
     let totalItems = 0
@@ -126,7 +125,7 @@ export class BookAnalysisService {
     const tagsJson = JSON.stringify(aiData.tags || [])
     const descriptionJson = typeof aiData.description === 'string' ? aiData.description : JSON.stringify(aiData.description || {})
 
-    const saved = await bookRepository.saveAnalyzedStats(id, book.language, {
+    const saved = await bookRepository.saveAnalyzedStats(book, {
       description: descriptionJson,
       difficulty: aiData.difficulty,
       tags: tagsJson,
@@ -135,7 +134,7 @@ export class BookAnalysisService {
     })
 
     if (!saved)
-      throw new AppError(409, 'BOOK_LANGUAGE_CHANGED', 'Book language changed while processing stats')
+      throw new AppError(409, ERROR_CODES.BOOK.EDIT_CONFLICT, 'Book changed while processing stats')
 
     const newStats = await bookRepository.getBookStats(id)
 

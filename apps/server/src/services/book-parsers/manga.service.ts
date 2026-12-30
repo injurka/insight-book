@@ -2,6 +2,7 @@ import type { TocItem } from '../../types'
 import type { IdempotencyContext } from '../../utils/idempotency'
 import { unlink } from 'node:fs/promises'
 import path from 'node:path'
+import { isBookPublished } from '@injurka/insight-book-contracts'
 import AdmZip from 'adm-zip'
 import * as cheerio from 'cheerio'
 import { and, eq } from 'drizzle-orm'
@@ -398,7 +399,7 @@ export async function appendMangaChapter(
       if (!currentBook || currentBook.userId !== context.userId)
         throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
 
-      if (currentBook.publicStatus !== book.publicStatus || currentBook.isPublic !== book.isPublic)
+      if (isBookPublished(currentBook) || currentBook.publicStatus !== book.publicStatus || currentBook.isPublic !== book.isPublic)
         throw new AppError(409, ERROR_CODES.BOOK.STALE_REVIEW, 'Publication status changed while adding chapter')
 
       const startPageNum = currentBook.totalPages + 1

@@ -43,8 +43,8 @@ const tabs = computed(() => [
   { id: 'automatic' as const, label: t('bookStats.automatic') },
 ])
 const selectedTags = computed({
-  get: () => editForm.tags.split(',').map(tag => tag.trim()).filter(Boolean),
-  set: (tags: (string | number)[]) => { editForm.tags = tags.join(', ') },
+  get: () => editForm.tags,
+  set: (tags: (string | number)[]) => { editForm.tags = tags.map(String) },
 })
 const tagOptions = computed(() => [
   ...Object.entries(BOOK_TAGS).map(([value, labels]) => ({

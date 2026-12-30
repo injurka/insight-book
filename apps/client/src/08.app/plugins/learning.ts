@@ -35,16 +35,22 @@ export function createLearningHub() {
   const providers = shallowReactive(new Map<string, LearningProvider>())
   const listeners = new Map<string, Set<(event: LearningProgress) => void>>()
 
-  function forPlugin(id: string, router: Router): LearningApi {
+  function forPlugin(id: string, router: Router, lifetime?: AbortSignal): LearningApi {
     const pinia = getActivePinia()
     const { learning: repo, analysis, book: books, dictionary } = useRepos()
 
     return {
       scope: learningScope,
       offline: () => useNetworkStore(pinia).effectiveOffline,
-      registerProvider: provider => providers.set(id, provider),
+      registerProvider(provider) {
+        if (!lifetime?.aborted)
+          providers.set(id, provider)
+      },
       providers: () => providers,
       onProgress(listener) {
+        if (lifetime?.aborted)
+          return () => {}
+
         const collection = listeners.get(id) ?? new Set()
         collection.add(listener)
         listeners.set(id, collection)
@@ -52,6 +58,9 @@ export function createLearningHub() {
         return () => collection.delete(listener)
       },
       report(task, language, item) {
+        if (lifetime?.aborted)
+          return
+
         for (const collection of listeners.values()) {
           for (const listener of collection) {
             try {

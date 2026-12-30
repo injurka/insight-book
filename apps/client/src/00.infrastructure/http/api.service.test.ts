@@ -277,7 +277,7 @@ describe('api service', () => {
     await api.books.analyzeBook(1)
     await api.books.analyzeVocabulary(1)
     await api.books.updateCover(1, file)
-    await api.books.updateStats(1, { totalWords: 10 })
+    await api.books.updateStats(1, { tags: ['crime'], expected: { tags: [] } })
     await api.books.upload(file)
     await api.books.createCustomBook({ title: 'M', language: 'ja', type: 'manga' })
     await api.books.appendMangaChapter(1, fd)

@@ -32,6 +32,7 @@ const networkStore = useNetworkStore()
 const toast = useToast()
 const { t } = useI18n()
 const isTextLoading = useBookCardFonts(() => props.book)
+const title = computed(() => props.book.title || t('library.untitled'))
 
 const progressPercent = computed(() => {
   const entity = new BookEntity(props.book)
@@ -55,7 +56,7 @@ function handleEditClick() {
     <button
       type="button"
       class="open-book"
-      :aria-label="book.title"
+      :aria-label="title"
       :disabled="!!book.processStatus && book.processStatus !== 'ready'"
       @click="emit('click')"
     />
@@ -95,8 +96,8 @@ function handleEditClick() {
           height="1.3em"
           aria-hidden="true"
         />
-        <h2 v-else class="title" :title="book.title">
-          {{ book.title }}
+        <h2 v-else class="title" :title="title">
+          {{ title }}
         </h2>
 
         <div v-if="authStore.user" class="header-actions">

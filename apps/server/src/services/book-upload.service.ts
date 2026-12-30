@@ -7,6 +7,7 @@ import { bookRepository } from '../repositories/book.repository'
 import { AppError } from '../utils/errors'
 import { commitOnce } from '../utils/idempotency'
 import { runWorkerTask } from '../workers/worker-client'
+import { assertEditableBook } from './book-edit'
 import { unreadableBook } from './book-parsers/book-parser.utils'
 import { resolveBookUploadFormat } from './book-upload-format'
 import { observeImport, queueImport, recordImport, recordWorkerFailure } from './import-diagnostics'
@@ -109,8 +110,7 @@ export class BookUploadService {
 
     const book = await bookRepository.findFirstBook(id)
 
-    if (!book || book.userId !== userId)
-      throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied to book')
+    assertEditableBook(book, userId)
 
     if (book.type !== 'manga')
       throw new AppError(400, ERROR_CODES.BOOK.MANGA_NOT_FOUND, 'The book is not a manga')

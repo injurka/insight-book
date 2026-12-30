@@ -9,13 +9,12 @@ test.describe('offline', () => {
     await page.waitForURL(url => new URL(url).pathname === '/')
 
     // Загружаем тестовую книгу через API
-    const book = await uploadEpubViaApi(page, ZETA_BOOK)
-    expect(book.title).toBe(ZETA_BOOK.title)
+    const book = await uploadEpubViaApi(page, ZETA_BOOK, true)
 
     // Открываем страницу книги через библиотеку
     await page.goto('/?view=books')
     await expect(page.getByRole('heading', { name: 'Книги и документы', exact: true })).toBeVisible()
-    const card = page.locator('.book-card', { hasText: ZETA_BOOK.title })
+    const card = page.locator('.book-card', { has: page.getByText(book.title, { exact: true }) })
     await expect(card).toBeVisible()
     await card.locator('.open-book').click()
     await expect(page).toHaveURL(new RegExp(`/book/${book.id}$`))
@@ -45,12 +44,12 @@ test.describe('offline', () => {
 
     await page.locator('.page-header button').first().click()
     await expect(page).toHaveURL(url => new URL(url).pathname === '/')
-    const offlineCard = page.locator('.book-card', { hasText: ZETA_BOOK.title })
+    const offlineCard = page.locator('.book-card', { has: page.getByText(book.title, { exact: true }) })
     await expect(offlineCard).toBeVisible()
 
     await offlineCard.locator('.open-book').click()
     await expect(page).toHaveURL(new RegExp(`/book/${book.id}$`))
-    await expect(page.getByRole('heading', { name: ZETA_BOOK.title })).toBeVisible()
+    await expect(page.getByRole('heading', { name: book.title, exact: true })).toBeVisible()
 
     // Открываем книгу — контент рендерится из оффлайн-кэша
     await page.getByRole('button', { name: /Начать чтение|Продолжить чтение/ }).click()
@@ -63,11 +62,11 @@ test.describe('offline', () => {
     await page.waitForURL(url => new URL(url).pathname === '/')
 
     // Книга из 2 страниц (контент > PAGE_SIZE_CHARS на сервере)
-    const book = await uploadEpubViaApi(page, OMEGA_BOOK)
+    const book = await uploadEpubViaApi(page, OMEGA_BOOK, true)
 
     await page.goto('/?view=books')
     await expect(page.getByRole('heading', { name: 'Книги и документы', exact: true })).toBeVisible()
-    const card = page.locator('.book-card', { hasText: OMEGA_BOOK.title })
+    const card = page.locator('.book-card', { has: page.getByText(book.title, { exact: true }) })
     await expect(card).toBeVisible()
     await card.locator('.open-book').click()
     await expect(page).toHaveURL(new RegExp(`/book/${book.id}$`))

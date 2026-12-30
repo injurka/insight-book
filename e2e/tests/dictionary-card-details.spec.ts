@@ -34,13 +34,13 @@ test('book context stays collapsed when the card details finish loading', async 
   const example = dialog.getByText(sentence, { exact: true })
   await expect(toggle).toBeVisible()
   await expect(toggle).toBeDisabled()
-  const heightWhileLoading = await dialog.evaluate(element => element.offsetHeight)
+  const heightWhileLoading = await dialog.evaluate((element: HTMLElement) => element.offsetHeight)
 
   detailsResponse.resolve()
   await expect(toggle).toBeEnabled()
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(example).toHaveCount(0)
-  expect(await dialog.evaluate(element => element.offsetHeight)).toBe(heightWhileLoading)
+  expect(await dialog.evaluate((element: HTMLElement) => element.offsetHeight)).toBe(heightWhileLoading)
 
   await toggle.press('Enter')
   await expect(example).toBeVisible()

@@ -1,4 +1,5 @@
-import type { Book, BookStats, BookUpdate } from '~/01.shared/types/models'
+import type { UpdateStatsDto } from '@injurka/insight-book-contracts'
+import type { Book, BookUpdate } from '~/01.shared/types/models'
 import { useScopedMutation } from '~/01.shared/composables/use-scoped-mutation'
 import { revokeBookCoverUrl, useBookStore } from '~/03.domain/book'
 import { useRepos } from '~/03.domain/repositories'
@@ -27,12 +28,12 @@ export function useBookEditing() {
     revokeBookCoverUrl(id)
     await books.commitBook(id, { coverUrl, localCoverUrl: undefined })
   })
-  const stats = useScopedMutation(({ id, data }: { id: number, data: Partial<BookStats> }) => book.updateStats(id, data), ({ stats }, { id }) => books.commitBook(id, { stats }))
+  const stats = useScopedMutation(({ id, data }: { id: number, data: UpdateStatsDto }) => book.updateStats(id, data), ({ stats }, { id }) => books.commitBook(id, { stats }))
 
   return {
     updateBookInfo: (id: number, data: BookUpdate) => info.mutateAsync({ id, data }),
     updateBookCover: (id: number, file: File) => cover.mutateAsync({ id, file }),
-    updateBookStats: (id: number, data: Partial<BookStats>) => stats.mutateAsync({ id, data }),
+    updateBookStats: (id: number, data: UpdateStatsDto) => stats.mutateAsync({ id, data }),
     isEditing: computed(() => info.isLoading.value || cover.isLoading.value || stats.isLoading.value),
   }
 }

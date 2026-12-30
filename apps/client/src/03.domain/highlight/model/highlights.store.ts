@@ -18,7 +18,7 @@ export const useHighlightsStore = defineStore('highlights', () => {
     isLoading: isQueryLoading,
     refetch: refetchHighlightsQuery,
   } = useQuery<Highlight[]>({
-    key: () => scopedQueryKey(queryKeys.highlights(currentBookId.value)),
+    key: () => scopedQueryKey(queryKeys.highlights.byBookId(currentBookId.value)),
     query: async () => {
       const id = currentBookId.value
 
@@ -36,6 +36,13 @@ export const useHighlightsStore = defineStore('highlights', () => {
     const key = scopedQueryKey(queryKeys.highlights(bookId))
     const filter = { key, exact: true }
     const previous = queryCache.getQueryData<Highlight[]>(key)
+    const notebook = scopedQueryKey(queryKeys.highlights.all)
+    const all = queryCache.getQueryData<Highlight[]>(notebook)
+
+    if (all) {
+      queryCache.cancelQueries({ key: notebook, exact: true })
+      queryCache.setQueryData(notebook, patch(all))
+    }
 
     // A standalone quote can be created without first loading the complete list.
     if (previous) {

@@ -17,7 +17,7 @@ interface EditEvents {
   (event: 'delete', id: number): void
 }
 
-type Editable = NonNullable<MetadataPatch['expected']>
+type Editable = Omit<MetadataPatch, 'expected'>
 
 function changedFields(original: Partial<Book>, draft: Partial<Book>, source: Book): MetadataPatch {
   const patch: Editable = {}

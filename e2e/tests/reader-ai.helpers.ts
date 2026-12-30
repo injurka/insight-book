@@ -1,6 +1,6 @@
 import type { APIRequestContext } from '@playwright/test'
 import { deflateRawSync } from 'node:zlib'
-import { getAdminToken } from '../fixtures'
+import { getAdminToken, trackUploadedBook } from '../fixtures'
 
 /**
  * Минимальный ZIP-архив (deflate) без внешних зависимостей —
@@ -181,5 +181,6 @@ export async function uploadBookViaApi(
     throw new Error(`E2E book upload failed: ${uploadRes.status()} ${await uploadRes.text()}`)
 
   const { book } = await uploadRes.json()
+  trackUploadedBook(book.id)
   return { book, token }
 }

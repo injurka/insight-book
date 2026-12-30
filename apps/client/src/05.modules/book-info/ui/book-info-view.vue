@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isBookPublished } from '@injurka/insight-book-contracts'
 import { useHead } from '@unhead/vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -44,6 +45,9 @@ const isBookReady = computed(() =>
   bookStore.hasLoadedBookInfo && bookStore.currentBookInfo?.id === bookId.value)
 
 watch(bookId, (newId) => {
+  isEditingStats.value = false
+  isAppendChapterOpen.value = false
+
   if (newId)
     bookStore.fetchBookInfo(newId)
 }, { immediate: true })
@@ -105,7 +109,7 @@ useHead({
     <SelectionTooltip />
     <SentenceAnalysis />
     <BookSyncModal v-if="isBookReady" v-model:visible="isSyncModalOpen" :book-id="bookId" />
-    <AppendMangaModal v-model:visible="isAppendChapterOpen" />
+    <AppendMangaModal v-if="isAppendChapterOpen && isBookReady && bookStore.currentBookInfo && !isBookPublished(bookStore.currentBookInfo)" v-model:visible="isAppendChapterOpen" />
   </div>
 </template>
 

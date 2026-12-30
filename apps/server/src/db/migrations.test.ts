@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdtemp, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createClient } from '@libsql/client'
@@ -12,6 +12,34 @@ import * as schema from './schema'
 const MIGRATIONS_FOLDER = new URL('./migrations', import.meta.url).pathname
 
 describe('database migrations', () => {
+  it('keeps the latest Drizzle snapshot in sync with the migration journal and schema', async () => {
+    const meta = path.join(MIGRATIONS_FOLDER, 'meta')
+    const journal = await Bun.file(path.join(meta, '_journal.json')).json() as { entries: { tag: string }[] }
+    const prefix = journal.entries.at(-1)!.tag.split('_')[0]
+    const latest = Bun.file(path.join(meta, `${prefix}_snapshot.json`))
+    expect(await latest.exists()).toBe(true)
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'insight-schema-'))
+
+    try {
+      await cp(MIGRATIONS_FOLDER, tmp, { recursive: true })
+      const cwd = path.resolve(MIGRATIONS_FOLDER, '../../..')
+      const generate = Bun.spawn({
+        cmd: ['bunx', '--bun', '--no-install', 'drizzle-kit', 'generate', '--dialect=sqlite', '--schema=src/db/schema.ts', `--out=${path.relative(cwd, tmp)}`],
+        cwd,
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      const [code, output, errors] = await Promise.all([generate.exited, new Response(generate.stdout).text(), new Response(generate.stderr).text()])
+      expect(code, errors).toBe(0)
+      expect(output + errors).toContain('No schema changes')
+      expect(await Bun.file(path.join(tmp, 'meta/_journal.json')).json()).toEqual(journal)
+    }
+    finally {
+      await rm(tmp, { recursive: true, force: true })
+    }
+  })
+
   it('keeps only owner-scoped creation IDs across highlight migration and deletion', async () => {
     const client = createClient({ url: ':memory:' })
 

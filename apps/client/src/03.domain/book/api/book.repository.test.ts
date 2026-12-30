@@ -63,7 +63,7 @@ const rawBook = {
 
 const parsedBook: Book = {
   id: 10,
-  title: 'Без названия',
+  title: '',
   author: null,
   coverUrl: null,
   filePath: '',
@@ -338,7 +338,15 @@ describe('book repository', () => {
     apiMocks.analyzeBook.mockResolvedValue({ success: true, stats: undefined })
     apiMocks.analyzeVocabulary.mockResolvedValue({ success: true, lexicalStats: { totalWords: 10, totalSentences: 2 } })
     apiMocks.updateCover.mockResolvedValue({ success: true, coverUrl: '/cover.jpg' })
-    apiMocks.updateStats.mockResolvedValue({ success: true, stats: {} })
+    const stats = {
+      bookId: 10,
+      description: '',
+      tags: ['crime'],
+      difficulty: 'A1',
+      totalChars: 10,
+      uniqueChars: 5,
+    }
+    apiMocks.updateStats.mockResolvedValue({ success: true, stats })
     apiMocks.upload.mockResolvedValue({ success: true, book: parsedBook })
     apiMocks.createCustomBook.mockResolvedValue({ success: true, book: parsedBook })
     apiMocks.appendMangaChapter.mockResolvedValue({ success: true, book: parsedBook })
@@ -353,7 +361,11 @@ describe('book repository', () => {
     await expect(repo.analyzeBook(10)).resolves.toEqual({ success: true, stats: undefined })
     await expect(repo.analyzeVocabulary(10)).resolves.toEqual({ success: true, lexicalStats: { totalWords: 10, totalSentences: 2 } })
     await expect(repo.updateCover(10, file)).resolves.toEqual({ success: true, coverUrl: '/cover.jpg' })
-    await expect(repo.updateStats(10, { totalWords: 100 })).resolves.toEqual({ success: true, stats: {} })
+    const changes = { tags: ['crime'], expected: { tags: [] } }
+    await expect(repo.updateStats(10, changes)).resolves.toEqual({ success: true, stats })
+    expect(apiMocks.updateStats).toHaveBeenCalledWith(10, changes)
+    apiMocks.updateStats.mockResolvedValueOnce({ success: true, stats: {} })
+    await expect(repo.updateStats(10, changes)).rejects.toThrow()
     await expect(repo.upload(file)).resolves.toEqual({ success: true, book: parsedBook })
     await expect(repo.createCustomManga({ title: 'Manga', language: 'ja', type: 'manga' })).resolves.toEqual({ success: true, book: parsedBook })
     await expect(repo.appendMangaChapter(10, fd)).resolves.toEqual({ success: true, book: parsedBook })

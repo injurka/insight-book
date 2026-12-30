@@ -14,6 +14,10 @@ type PluginChange
     | { kind: 'enable', manifestUrl: string, pluginId: string }
     | { kind: 'disable' | 'uninstall', pluginId: string }
 
+function changeKey(change: PluginChange) {
+  return change.kind === 'install' ? change.pluginId ?? change.manifestUrl : change.pluginId
+}
+
 function matchesChange(change: PluginChange, record?: UserPluginRecord) {
   if (change.kind === 'uninstall')
     return !record
@@ -33,6 +37,39 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
 
   const isCatalogRequested = ref(false)
   const canInstallArbitraryPluginUrl = computed(() => import.meta.env.DEV || authStore.user?.role === 'admin')
+  const unconfirmed = new Map<string, () => boolean>()
+
+  async function readInstallations() {
+    for (const [id, current] of unconfirmed) {
+      if (!current())
+        unconfirmed.delete(id)
+    }
+
+    if (!unconfirmed.size)
+      return repos.plugin.getMyPlugins()
+
+    // Both the write response and its immediate confirmation were lost.
+    // Reconcile just those installations on the next authoritative read.
+    const outstanding = [...unconfirmed]
+    const records = await repos.plugin.getMyPlugins({ networkOnly: true })
+
+    for (const [id, current] of outstanding) {
+      if (!current() || unconfirmed.get(id) !== current)
+        continue
+
+      const record = records.find(item => item.pluginId === id)
+
+      if (record?.isEnabled)
+        await pluginManager.loadRemotePlugin(record.manifestUrl, id)
+      else
+        await pluginManager.uninstall(id)
+
+      if (unconfirmed.get(id) === current)
+        unconfirmed.delete(id)
+    }
+
+    return records
+  }
 
   // --- QUERY: Установленные пользователем динамические плагины ---
   const {
@@ -41,7 +78,7 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
     refetch: refetchRemotePlugins,
   } = useQuery<UserPluginRecord[]>({
     key: () => scopedQueryKey(queryKeys.plugins.my),
-    query: async () => repos.plugin.getMyPlugins(),
+    query: readInstallations,
   })
   const remotePlugins = computed(() => remotePluginsData.value ?? [])
 
@@ -92,6 +129,8 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
   }
 
   async function confirmChange(change: PluginChange, pluginId: string, isCurrent: () => boolean) {
+    unconfirmed.delete(pluginId)
+
     try {
       if (!await save(change, pluginId))
         throw new Error(t('settings.plugins.changeFailed'))
@@ -101,7 +140,12 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
       if (!isCurrent() || !canUseOfflineFallback(error))
         throw error
 
-      const records = await repos.plugin.getMyPlugins({ networkOnly: true })
+      const records = await repos.plugin.getMyPlugins({ networkOnly: true }).catch((failure) => {
+        if (isCurrent() && canUseOfflineFallback(failure))
+          unconfirmed.set(pluginId, isCurrent)
+
+        throw failure
+      })
 
       if (!matchesChange(change, records.find(row => row.pluginId === pluginId)))
         throw error
@@ -153,7 +197,7 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
   const pending = new Map<string, { kind: PluginChange['kind'], task: Promise<boolean> }>()
 
   function changePlugin(change: PluginChange) {
-    const id = change.kind === 'install' ? change.pluginId ?? change.manifestUrl : change.pluginId
+    const id = changeKey(change)
     const key = JSON.stringify(scopedQueryKey([id]))
     const previous = pending.get(key)
 
@@ -178,6 +222,8 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
     if (!isCurrent())
       return false
 
+    const finish = pluginManager.beginChange(changeKey(change))
+
     try {
       await mutateAsync(change)
 
@@ -190,6 +236,9 @@ export const usePluginsStore = defineStore('settings-plugins', () => {
       }
 
       return false
+    }
+    finally {
+      finish()
     }
   }
 

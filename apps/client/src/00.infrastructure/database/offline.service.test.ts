@@ -8,7 +8,7 @@ vi.mock('~/03.domain/settings', () => ({ useGlobalSettingsStore: vi.fn() }))
 
 const { acceptAuthSession, clearAuthSession } = await import('~/00.infrastructure/http/auth-session.service')
 const { missingMangaPages } = await import('./offline-eviction')
-const { offlineDb } = await import('./offline-db')
+const { offlineDb, InsightBookOfflineDB } = await import('./offline-db')
 const { configureOfflineService, offlineService } = await import('./offline.service')
 
 const metadata = {
@@ -46,6 +46,40 @@ beforeEach(async () => {
   acceptAuthSession({ token: 'test' }, undefined, { broadcast: false })
   localStorage.setItem('insight_uid', '1')
   vi.stubGlobal('caches', { open: async () => cache, delete: vi.fn().mockResolvedValue(true) })
+})
+
+it('preserves pending edits and cached data when adding revision tracking to a v7 database', async () => {
+  const { default: Dexie } = await import('dexie')
+  const upgraded = new InsightBookOfflineDB('test-offline-upgrade')
+  const previous = new Dexie(upgraded.name)
+  const schema = offlineDb.tables.filter(table => table.name !== 'cacheRevisions').map(({ name, schema }) => [
+    name,
+    [schema.primKey, ...schema.indexes].map(index => index.src).join(','),
+  ])
+  previous.version(7).stores(Object.fromEntries(schema))
+  const draft = {
+    type: 'highlights.create',
+    scope: 'u1',
+    status: 'pending',
+    createStarted: true,
+    revision: 1,
+    payload: { tempId: -1, data: { note: 'draft' } },
+  }
+  const page = { scope: 'u1', targetLang: 'ru', optionsKey: '{}', page: { items: [] } }
+
+  try {
+    await previous.table('outboxMutations').add(draft)
+    await previous.table('dictionaryPages').put(page)
+    previous.close()
+    await upgraded.open()
+    expect(await upgraded.cacheRevisions.count()).toBe(0)
+    expect(await upgraded.outboxMutations.toArray()).toMatchObject([draft])
+    expect(await upgraded.dictionaryPages.get(['u1', 'ru', '{}'])).toEqual(page)
+  }
+  finally {
+    previous.close()
+    await upgraded.delete()
+  }
 })
 
 it('patches both cached views without persisting object URLs or overwriting newer positions', async () => {
@@ -553,11 +587,7 @@ describe('books, media, analysis, cache stats, and LRU eviction', () => {
     expect(await offlineService.getStorageEstimate()).toEqual({ usage: 500, quota: 5000 })
     expect(await offlineService.requestPersistentStorage()).toBe(true)
 
-    const putSpy = vi.spyOn(offlineDb.books, 'put').mockImplementation(async () => {
-      const err = new Error('quota')
-      err.name = 'QuotaExceededError'
-      throw err
-    })
+    const putSpy = vi.spyOn(offlineDb.books, 'put').mockRejectedValue(new DOMException('quota', 'QuotaExceededError'))
     await offlineService.saveBookInfo(1, { id: 1, title: 'T', createdAt: '2026-01-01' } as Book)
     expect(onQuotaExceededMock).toHaveBeenCalledOnce()
     putSpy.mockRestore()

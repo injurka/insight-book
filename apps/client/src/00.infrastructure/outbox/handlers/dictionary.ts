@@ -5,7 +5,8 @@ import { dictionaryChangeKey } from '~/00.infrastructure/database/dictionary-cha
 import { offlineDb } from '~/00.infrastructure/database/offline-db'
 import { getAppLanguage, getCacheScope, offlineService } from '~/00.infrastructure/database/offline.service'
 import { api } from '~/00.infrastructure/http/api.service'
-import { generateIdempotencyKey, matchingRevision, resolveIdempotencyKey, upsertCoalescedMutation } from '~/00.infrastructure/outbox/queue'
+import { generateIdempotencyKey, matchingRevision, resolveIdempotencyKey, serializeWrite, upsertCoalescedMutation } from '~/00.infrastructure/outbox/queue'
+import { replayDeletion } from '~/00.infrastructure/outbox/retry'
 import { refreshPendingCountForScope } from '~/00.infrastructure/outbox/status'
 
 export async function replayDictionary(record: OutboxMutationRecord<'dictionary.submitReview' | 'dictionary.remove' | 'dictionary.upsert'>) {
@@ -22,7 +23,7 @@ export async function replayDictionary(record: OutboxMutationRecord<'dictionary.
     }
     case 'dictionary.remove': {
       const payload = record.payload
-      await api.dictionary.remove(payload.word, payload.language, payload.targetLang)
+      await replayDeletion(record, () => api.dictionary.remove(payload.word, payload.language, payload.targetLang))
       break
     }
   }
@@ -35,7 +36,7 @@ export async function replayDictionary(record: OutboxMutationRecord<'dictionary.
 
   // A newer save may have superseded a deletion while its HTTP request was in flight.
   const { outboxMutations, dictionarySnapshots, dictionaryWords, dictionaryPages } = offlineDb
-  await offlineDb.transaction('rw', [outboxMutations, dictionarySnapshots, dictionaryWords, dictionaryPages], async () => {
+  await offlineDb.transaction('rw', [outboxMutations, dictionarySnapshots, dictionaryWords, dictionaryPages, offlineDb.cacheRevisions], async () => {
     if (await matchingRevision(record).count())
       await offlineService.commitDictionaryChange(record.scope, record)
   }).catch(() => {})
@@ -76,26 +77,16 @@ async function enqueueWord(change: WordChange, idempotencyKey?: string) {
   })
 }
 
-const directWrites = new Map<string, Promise<unknown>>()
-
 export const dictionaryQueue = {
-  // Keep the queue check, direct HTTP attempt and possible offline fallback in intent order.
-  async serializeWordWrite<T>(key: string, write: () => Promise<T>): Promise<T> {
-    const name = `insight-book-word:${getCacheScope()}:${key}`
+  // A filtered batch can affect any card. Serialize the queue check and HTTP attempt per owner.
+  serializeDictionaryWrite<T>(write: () => Promise<T>) {
+    return serializeWrite(`dictionary:${getCacheScope()}`, write)
+  },
 
-    if (navigator.locks?.request)
-      return navigator.locks.request(name, write)
+  async hasQueuedDictionaryWrites() {
+    const scope = getCacheScope()
 
-    const task = Promise.resolve(directWrites.get(name)).catch(() => {}).then(write)
-    directWrites.set(name, task)
-
-    try {
-      return await task
-    }
-    finally {
-      if (directWrites.get(name) === task)
-        directWrites.delete(name)
-    }
+    return !!scope && !!await queuedWords(scope).first()
   },
 
   async pendingDictionaryWords() {

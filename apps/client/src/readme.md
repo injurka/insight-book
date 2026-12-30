@@ -50,6 +50,8 @@ flowchart LR
 
 [Редактор книги](05.modules/library/composables/use-edit-book-form.ts) сравнивает поля с черновиком на момент открытия. PATCH содержит только изменённые значения и их исходные значения в `expected`. При конфликте сервер возвращает 409. Форма сохраняет черновик, а полка обновляется. Подача заявки и её отзыв отправляются отдельными запросами. Позицию чтения сохраняет читалка.
 
+[Редактор статистики](05.modules/book-info/composables/use-book-stats-edit.ts) сравнивает сложность, список тегов и каждый язык аннотации отдельно. Для правок используйте [UpdateStatsDto](../../../packages/contracts/src/book.ts) с `expected` и `descriptionByLang`. После 409 редактор сохраняет введённый текст и обновляет данные карточки. Для опубликованной книги доступны личные настройки чтения. Владелец снова сможет менять содержание и оформление после снятия книги с публикации.
+
 ## Сессия и офлайн-режим
 
 1. Добавляйте ревизию сессии к ключу серверных данных через `scopedQueryKey`. Для группы ключей используйте `scopedQueryFilter`. При повторном входе в тот же аккаунт ревизия меняется. Локальные данные Dexie сохраняют устойчивую привязку к владельцу.
@@ -59,12 +61,17 @@ flowchart LR
 5. [Синхронизация книги](05.modules/book-info/services/book-sync.service.ts) отдельно управляет загрузкой страниц, медиа, анализа и озвучки. При отмене предыдущая операция не должна менять состояние нового запуска. Кэш данных отделён от [service worker](01.shared/workers/service/sw.ts), который обслуживает ресурсы PWA.
 6. Для [карточек словаря](00.infrastructure/database/dictionary-changes.ts) ключ включает оба языка и точное написание с учётом регистра. При чтении локального снимка учитывайте [ожидающие изменения](00.infrastructure/outbox/handlers/dictionary.ts). На время отправки предыдущей версии сохраняйте порядок действий по одной карточке.
 7. При [создании цитаты](00.infrastructure/outbox/handlers/highlights.ts) повторяйте исходный POST с тем же ключом. После начала отправки копите изменения отдельно в `pendingEdits`. По ответу сервера замените временный ID и передайте только изменённые поля.
+8. [Блокнот](03.domain/highlight/model/use-notebook-highlights.ts) использует отдельный запрос для всех цитат в сессии. При смене сессии сбрасываются поиск, диалоги, перевод и озвучка. При записи профиля сверяйте ID с владельцем кэша и ревизию сессии после чтения ответа.
+9. [Ревизия кэша](00.infrastructure/database/cache-revision.ts) защищает записи словаря и цитат в Dexie от старых ответов GET. Если очередь словаря ещё не отправлена, массовое изменение или удаление колоды может вернуть `DICTIONARY_SYNC_PENDING`. Сохраните выбор пользователя для повторной попытки.
+10. Для неоднозначных правок старого формата `highlights.create` доступен черновик в [подробностях синхронизации](05.modules/app-shell/ui/offline-badge.vue). Пользователь может скопировать его перед явным удалением.
 
 ## Расширения
 
 Встроенные плагины подключаются через [реестр](03.domain/plugin/built-in-plugins.ts). При входе и переходе по прямой ссылке [провайдер сессии](08.app/providers/session.ts) загружает только включённые расширения из списка пользователя. Без сети [репозиторий](03.domain/plugin/api/plugin.repository.ts) читает последнюю подтверждённую копию для того же сервера и аккаунта. [Манифест](03.domain/plugin/api/plugin-storage.ts) кэшируется отдельно. Для загрузки без сети также нужны доступные файлы самого плагина.
 
-[Загрузчик Module Federation](08.app/plugins/remote-plugins.ts) сверяет идентификаторы манифеста и модуля с записью пользователя. При потере ответа на изменение [настройки](05.modules/settings/store/plugins.store.ts) запрашивают актуальный список через `getMyPlugins({ networkOnly: true })`. Если установку подтвердить не удалось, [менеджер](08.app/plugins/plugin-manager.ts) снимает добавленные при активации маршруты, виджеты, локализацию и обработчики.
+[Загрузчик Module Federation](08.app/plugins/remote-plugins.ts) сверяет идентификаторы манифеста и модуля с записью пользователя. [Менеджер](08.app/plugins/plugin-manager.ts) запоминает источник до вызова `activate`. Поэтому [настройки встроенных плагинов](08.app/plugins/index.ts) не выгружают удалённый модуль с тем же ID. При смене сессии менеджер снимает регистрации даже во время асинхронного `activate`. Поздние вызовы из старого контекста не могут добавить виджет, подписку или пункт меню в новую сессию.
+
+Перед записью [настройки](05.modules/settings/store/plugins.store.ts) вызывают `beginChange` с ID плагина или URL манифеста и завершают изменение в `finally`. Сверка сессии пропускает плагины, которые менялись во время чтения списка. При потере ответа настройки проверяют результат через `getMyPlugins({ networkOnly: true })`. Если недоступна и эта проверка, менеджер откатывает новую активацию, а при следующем успешном чтении настройки сверяют состояние плагина с сервером. [Интеграционные тесты](08.app/plugins/plugin-session.test.ts) проверяют эти переходы с Reading Insights.
 
 Контракты расширений находятся в [plugin-api](../../../packages/plugin-api/src/types.ts). Возможности хоста передаются через контекст плагина. Например, тренажёр диалогов использует необязательный `textAnalysis`, реализацию которого создаёт [приложение](08.app/plugins/text-analysis.ts).
 
@@ -79,7 +86,7 @@ flowchart LR
 ```sh
 bun .agents/skills/insight-book-architecture-review/scripts/inspect.ts
 bun run --cwd apps/client test graph.test.ts library.store.spec reader.store book-sync outbox.service
-bun run --cwd apps/client test plugins.store plugin-manager plugin-storage plugin.repository providers/session providers/repositories
+bun run --cwd apps/client test plugins.store plugin-manager plugin-session plugin-storage plugin.repository providers/session providers/repositories
 bun run --cwd packages/plugin-reading-insights build
 ```
 

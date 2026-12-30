@@ -67,7 +67,7 @@ export const BookStatsSchema = z.object({
 
 export const BookSchema = z.object({
   id: z.number(),
-  title: z.string().nullable().transform(val => val || 'Без названия'),
+  title: z.string().nullable().transform(val => val ?? ''),
   author: z.string().nullable().default(null),
   coverUrl: z.string().nullable().default(null),
   localCoverUrl: z.string().optional(),
@@ -168,30 +168,58 @@ export const PageDictionaryResponseSchema = z.object({
 })
 
 /** ── Book Request DTOs (Server Standard Schema + Client) ───────────────────── */
-const EditableBookFields = z.object({
-  title: z.string().max(500).optional(),
+// Imported values can predate today's write constraints. Compare them verbatim.
+const SavedBookFields = z.object({
+  title: z.string(),
+  author: z.string().nullable(),
+  language: z.string(),
+  createdAt: z.string(),
+  series: z.string().nullable(),
+  seriesNumber: z.number().nullable(),
+  status: z.string(),
+  isFavorite: z.boolean(),
+  collection: z.string().nullable(),
+  textDirection: z.string().nullable(),
+}).partial()
+
+export const UpdateBookSchema = SavedBookFields.extend({
+  title: z.string().max(500).regex(/\S/).optional(),
   author: z.string().max(500).nullable().optional(),
   language: z.string().max(32).optional(),
   createdAt: z.string().max(64).optional(),
   series: z.string().max(255).nullable().optional(),
   seriesNumber: z.number().int().min(0).nullable().optional(),
   status: z.enum(['reading', 'to-read', 'have-read']).optional(),
-  isFavorite: z.boolean().optional(),
   collection: z.string().max(255).nullable().optional(),
   textDirection: z.string().max(32).nullable().optional(),
-})
-
-export const UpdateBookSchema = EditableBookFields.extend({
   currentPage: z.number().int().min(1).optional(),
   publicStatus: z.enum(['private', 'pending']).optional(),
-  expected: EditableBookFields.optional(),
+  expected: SavedBookFields.optional(),
 })
 
-export const UpdateStatsSchema = z.object({
+export function isBookPublished(book: { isPublic?: boolean, publicStatus?: string }) {
+  return book.isPublic === true || book.publicStatus === 'public'
+}
+
+export const DESCRIPTION_LANGS = ['ru', 'en', 'zh'] as const
+const descriptionMap = z.record(z.string(), z.string())
+export function bookDescriptions(raw: string | null | undefined) {
+  const parsed = descriptionMap.safeParse(parseJsonString(raw))
+
+  return { ru: '', en: '', zh: '', ...(parsed.success ? parsed.data : { ru: raw ?? '' }) }
+}
+
+const StatsFields = z.object({
   description: z.string().optional(),
+  descriptionByLang: z.partialRecord(z.enum(DESCRIPTION_LANGS), z.string()).optional(),
   difficulty: z.string().optional(),
   tags: z.array(z.string()).optional(),
 })
+export const UpdateStatsSchema = StatsFields.extend({
+  expected: StatsFields.optional(),
+}).refine(data => data.description === undefined || data.descriptionByLang === undefined)
+
+export const UpdateStatsResponseSchema = z.object({ success: z.literal(true), stats: BookStatsSchema })
 
 export const CreateCustomBookSchema = z.object({
   title: z.string().min(1, 'Название обязательно').max(500),

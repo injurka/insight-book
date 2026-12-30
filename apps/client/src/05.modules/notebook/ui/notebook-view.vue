@@ -3,16 +3,18 @@ import type { BookGroup } from '../model'
 import type { Book, Highlight, LlmAnalysis } from '~/01.shared/types/models'
 import type { KitSelectOption } from '~/02.kit/molecules/kit-select/ui'
 import { Icon } from '@iconify/vue'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
-import { captureQueryScope } from '~/01.shared/lib/query-keys'
+import { captureQueryScope, currentQueryScope } from '~/01.shared/lib/query-keys'
 import { KitHoverRevealBg } from '~/02.kit/atoms/kit-hover-reveal-bg/ui'
 import { KitImage } from '~/02.kit/atoms/kit-image/ui'
 import { KitPrompt } from '~/02.kit/organisms/kit-prompt/ui'
 import { useTts } from '~/03.domain/analysis/speech'
 import { useBookStore } from '~/03.domain/book'
+import { useNotebookHighlights } from '~/03.domain/highlight'
 import { useRepos } from '~/03.domain/repositories'
+import { useAuthStore } from '~/03.domain/session'
 import { QuoteModal } from '~/04.features/analysis/quote'
 import { QuotePractice } from '~/04.features/quote-practice'
 import QuoteAnalysisModal from './modal/quote-analysis-modal.vue'
@@ -20,37 +22,46 @@ import NotebookHeader from './partials/notebook-header.vue'
 import NotebookQuoteItem from './partials/notebook-quote-item.vue'
 import NotebookSkeleton from './partials/notebook-skeleton.vue'
 
-const repos = useRepos()
-const { t } = useI18n()
-const toast = useToast()
-const bookStore = useBookStore()
-const tts = useTts()
-
-const searchQuery = ref('')
-const selectedLanguage = ref('all')
-const highlights = ref<Highlight[]>([])
-const isLoading = ref(true)
-const activeTtsId = ref<number | null>(null)
-// Analysis modal state
-const isAnalysisModalOpen = ref(false)
-const activeAnalysisHighlight = ref<Highlight | null>(null)
-// Edit state
-const isEditModalOpen = ref(false)
-const editForm = ref<{
+interface EditForm {
   id: number | null
   text: string
   translation: string
   note: string
   color: string
   analysisData?: LlmAnalysis | null
-}>({
+}
+
+const repos = useRepos()
+const { t } = useI18n()
+const toast = useToast()
+const auth = useAuthStore()
+const bookStore = useBookStore()
+const tts = useTts()
+const {
+  highlights,
+  isLoading,
+  error,
+  update,
+  remove,
+} = useNotebookHighlights(() => Boolean(auth.user || auth.isSingleMode))
+
+const searchQuery = ref('')
+const selectedLanguage = ref('all')
+const activeTtsId = ref<number | null>(null)
+// Analysis modal state
+const isAnalysisModalOpen = ref(false)
+const activeAnalysisHighlight = ref<Highlight | null>(null)
+// Edit state
+const isEditModalOpen = ref(false)
+const emptyForm: EditForm = {
   id: null,
   text: '',
   translation: '',
   note: '',
   color: '#fde047',
   analysisData: null,
-})
+}
+const editForm = ref<EditForm>({ ...emptyForm })
 // Delete state
 const isDeleteConfirmOpen = ref(false)
 const deleteTargetId = ref<number | null>(null)
@@ -130,6 +141,27 @@ watch(languageOptions, (opts) => {
   if (selectedLanguage.value !== 'all' && !opts.some(opt => opt.value === selectedLanguage.value))
     selectedLanguage.value = 'all'
 })
+watch(error, (err) => {
+  if (err)
+    toast.error(err instanceof Error ? err.message : t('notebook.loadQuotesError'))
+})
+watch(currentQueryScope, () => {
+  tts.stop()
+  activeTtsId.value = null
+  translatingId.value = null
+  searchQuery.value = ''
+  selectedLanguage.value = 'all'
+  isAnalysisModalOpen.value = false
+  activeAnalysisHighlight.value = null
+  isEditModalOpen.value = false
+  editForm.value = { ...emptyForm }
+  isDeleteConfirmOpen.value = false
+  deleteTargetId.value = null
+  isPracticeModalOpen.value = false
+  practiceQuoteText.value = ''
+  practiceQuoteTranslation.value = ''
+  practiceBookLanguage.value = ''
+}, { flush: 'sync' })
 
 function matchesHighlightSearch(h: Highlight, query: string): boolean {
   if (!query)
@@ -197,7 +229,6 @@ function quoteChanges(draft: Omit<typeof editForm.value, 'id'>) {
 
   return changes
 }
-
 async function saveEdit(data: Omit<typeof editForm.value, 'id'>) {
   const { id } = editForm.value
 
@@ -215,15 +246,10 @@ async function saveEdit(data: Omit<typeof editForm.value, 'id'>) {
   const isCurrent = captureQueryScope()
 
   try {
-    const updated = await repos.highlights.update(id, changes)
+    await update({ id, changes })
 
     if (!isCurrent())
       return
-
-    const index = highlights.value.findIndex(h => h.id === id)
-
-    if (index !== -1)
-      highlights.value[index] = { ...highlights.value[index], ...updated }
 
     if (editForm.value.id === id)
       isEditModalOpen.value = false
@@ -246,16 +272,21 @@ async function onDeleteConfirmSubmit() {
   if (!id)
     return
 
+  const isCurrent = captureQueryScope()
+
   try {
-    await repos.highlights.delete(id)
-    highlights.value = highlights.value.filter(h => h.id !== id)
-    toast.success(t('notebook.quoteDeleted') || 'Цитата удалена')
+    await remove(id)
+
+    if (isCurrent())
+      toast.success(t('notebook.quoteDeleted') || 'Цитата удалена')
   }
   catch (err) {
-    toast.error(err instanceof Error ? err.message : (t('notebook.quoteDeleteError') || 'Не удалось удалить цитату'))
+    if (isCurrent())
+      toast.error(err instanceof Error ? err.message : (t('notebook.quoteDeleteError') || 'Не удалось удалить цитату'))
   }
   finally {
-    deleteTargetId.value = null
+    if (isCurrent() && deleteTargetId.value === id)
+      deleteTargetId.value = null
   }
 }
 async function playTts(h: Highlight, book: Book) {
@@ -266,69 +297,59 @@ async function playTts(h: Highlight, book: Book) {
     return
   }
 
+  const isCurrent = captureQueryScope()
   activeTtsId.value = h.id
 
   try {
     await tts.speak(h.text, book.language, book.id)
   }
   catch (err) {
+    if (!isCurrent())
+      return
+
     console.error('Playback error:', err)
     activeTtsId.value = null
   }
 }
 async function translateQuote(h: Highlight, book: Book) {
+  const isCurrent = captureQueryScope()
   translatingId.value = h.id
 
   try {
     const res = await repos.analysis.analyze(book.id, h.text, book.language)
 
-    if (res && res.translation) {
-      await repos.highlights.update(h.id, {
-        translation: res.translation,
-      })
+    if (!isCurrent())
+      return
 
-      const index = highlights.value.findIndex(item => item.id === h.id)
+    if (res?.translation) {
+      await update({ id: h.id, changes: { translation: res.translation } })
 
-      if (index !== -1)
-        highlights.value[index] = { ...highlights.value[index], translation: res.translation }
+      if (!isCurrent())
+        return
 
-      toast.success(t('notebook.translationSaved') || 'Перевод получен и сохранен')
+      toast.success(t('notebook.translationSaved'))
     }
     else {
-      toast.error(t('notebook.translationFailed') || 'Не удалось получить перевод')
+      toast.error(t('notebook.translationFailed'))
     }
   }
   catch (err) {
-    toast.error(err instanceof Error ? err.message : (t('notebook.translationError') || 'Ошибка при получении перевода'))
+    if (isCurrent())
+      toast.error(err instanceof Error ? err.message : t('notebook.translationError'))
   }
   finally {
-    translatingId.value = null
+    if (isCurrent() && translatingId.value === h.id)
+      translatingId.value = null
   }
 }
 
 onUnmounted(() => {
   tts.stop()
 })
-onMounted(async () => {
-  isLoading.value = true
-
-  try {
-    if (bookStore.books.length === 0)
-      await bookStore.fetchBooks()
-
-    highlights.value = await repos.highlights.list() as Highlight[]
-  }
-  catch (err) {
-    toast.error(err instanceof Error ? err.message : (t('notebook.loadQuotesError') || 'Ошибка загрузки цитат'))
-  }
-  finally {
-    isLoading.value = false
-  }
-})
 </script>
 
 <template>
-  <div class="notebook-page">
+  <div :key="currentQueryScope()" class="notebook-page">
     <KitHoverRevealBg />
 
     <NotebookHeader

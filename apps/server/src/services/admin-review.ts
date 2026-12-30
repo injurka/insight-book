@@ -1,3 +1,4 @@
+import { bookDescriptions, BookStatsSchema } from '@injurka/insight-book-contracts'
 import { load } from 'cheerio'
 import { eq, sql } from 'drizzle-orm'
 import sharp from 'sharp'
@@ -24,7 +25,10 @@ async function thumbnail(key: string) {
 }
 
 export async function reviewBook(id: number) {
-  const book = await db.query.books.findFirst({ where: eq(books.id, id) })
+  const book = await db.query.books.findFirst({
+    where: eq(books.id, id),
+    with: { stats: { columns: { description: true, difficulty: true, tags: true } } },
+  })
 
   if (!book || (!book.isPublic && book.publicStatus !== 'pending'))
     throw new AppError(404, ERROR_CODES.BOOK.NOT_FOUND, 'Book not found')
@@ -56,6 +60,13 @@ export async function reviewBook(id: number) {
   return {
     revision: book.reviewRevision,
     title: book.title,
+    author: book.author,
+    language: book.language,
+    series: book.series,
+    seriesNumber: book.seriesNumber,
+    description: bookDescriptions(book.stats?.description),
+    difficulty: book.stats?.difficulty ?? '',
+    tags: BookStatsSchema.shape.tags.parse(book.stats?.tags),
     publicStatus: book.isPublic ? 'public' : 'pending',
     type: book.type,
     totalPages: book.totalPages,

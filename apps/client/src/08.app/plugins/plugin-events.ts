@@ -44,14 +44,20 @@ class SimpleEventBus implements InsightBookPluginEventBus {
 export function createPluginEvents() {
   const globalEventBus = new SimpleEventBus()
   const eventListenersByPlugin = new Map<string, Array<{ event: string, callback: (data: unknown) => void }>>()
-  const createScopedEventBus = (pluginId: string): InsightBookPluginEventBus => ({
+  const createScopedEventBus = (pluginId: string, signal: AbortSignal): InsightBookPluginEventBus => ({
     on(event: string, callback: (data: unknown) => void) {
+      if (signal.aborted)
+        return
+
       globalEventBus.on(event, callback)
       const list = eventListenersByPlugin.get(pluginId) ?? []
       list.push({ event, callback })
       eventListenersByPlugin.set(pluginId, list)
     },
     off(event: string, callback: (data: unknown) => void) {
+      if (signal.aborted)
+        return
+
       globalEventBus.off(event, callback)
       const list = eventListenersByPlugin.get(pluginId)
 
@@ -65,7 +71,8 @@ export function createPluginEvents() {
       }
     },
     emit(event: string, data?: unknown) {
-      globalEventBus.emit(event, data)
+      if (!signal.aborted)
+        globalEventBus.emit(event, data)
     },
   })
 

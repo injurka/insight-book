@@ -2,7 +2,7 @@ import type { RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-rout
 import { AppRouteNames } from '~/01.shared/constants/routes'
 import { useAuthStore } from '~/03.domain/session'
 
-export async function resolvePluginRoute(router: Router, to: RouteLocationNormalized): Promise<RouteLocationRaw> {
+export async function resolvePluginRoute(router: Router, to: Pick<RouteLocationNormalized, 'fullPath'>): Promise<RouteLocationRaw> {
   try {
     const { setupPlugins } = await import('~/08.app/plugins/index')
     await setupPlugins(null, router)

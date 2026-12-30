@@ -1,4 +1,4 @@
-import type { BookMetadataSuggestion, BookSentenceCoverage } from '@injurka/insight-book-contracts'
+import type { BookMetadataSuggestion, BookSentenceCoverage, UpdateStatsDto } from '@injurka/insight-book-contracts'
 import type { Book, BookStats, BookUpdate, PageDictEntry, PagePayload, TocItem, UploadProgress } from '~/01.shared/types/models'
 import type { MangaCacheRequirements } from '~/01.shared/types/models/cache'
 import type { ApiRequestOptions } from '~/01.shared/types/requests'
@@ -16,7 +16,7 @@ export interface BookShelf {
   analyzeBook: (id: number) => Promise<{ success: boolean, stats: Book['stats'] }>
   analyzeVocabulary: (id: number) => Promise<{ success: boolean, lexicalStats: Pick<BookStats, 'posDistribution' | 'topWords' | 'lexicalDiversity' | 'totalWords' | 'totalSentences'> }>
   updateCover: (id: number, file: File) => Promise<{ success: boolean, coverUrl: string }>
-  updateStats: (id: number, data: Partial<BookStats>) => Promise<{ success: boolean, stats: BookStats }>
+  updateStats: (id: number, data: UpdateStatsDto) => Promise<{ success: boolean, stats: BookStats }>
   upload: (file: File, onUploadProgress?: (progress: UploadProgress) => void) => Promise<{ success: boolean, book: Book }>
   createCustomManga: (params: { title: string, author?: string | null, language: string, type: string, requestId?: string }) => Promise<{ success: boolean, book: Book }>
   appendMangaChapter: (bookId: number, fd: FormData) => Promise<{ success: boolean, book: Book }>

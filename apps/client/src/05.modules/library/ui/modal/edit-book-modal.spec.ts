@@ -188,6 +188,37 @@ describe('edit-book-modal publish request', () => {
     await saveButton(wrapper)!.trigger('click')
     expect(wrapper.emitted('save')?.[0]?.[0]).toEqual({ id: 42, bookData: {}, coverFile: null })
   })
+
+  it('blocks blank titles and allows correcting a legacy empty title', async () => {
+    const wrapper = mountModal(makeBook({ title: '' }))
+    const title = wrapper.findAllComponents({ name: 'KitInput' })[0]!
+    title.vm.$emit('update:modelValue', '   ')
+    await wrapper.vm.$nextTick()
+    expect(saveButton(wrapper)!.attributes('disabled')).toBeDefined()
+    title.vm.$emit('update:modelValue', 'A title')
+    await wrapper.vm.$nextTick()
+    await saveButton(wrapper)!.trigger('click')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ bookData: { title: 'A title', expected: { title: '' } } })
+  })
+
+  it('keeps personal reading preferences editable on a published book and locks its content', async () => {
+    const wrapper = mountModal(makeBook({ publicStatus: 'public', isPublic: true }))
+    expect(wrapper.get('.edit-cover-button').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('input[type=file]').exists()).toBe(false)
+    expect(wrapper.get('#edit-book-title').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('#edit-book-author').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('#edit-book-collection').attributes('disabled')).toBeUndefined()
+    const favorite = wrapper.getComponent({ name: 'KitCheckbox' })
+    expect(favorite.attributes('disabled')).toBeUndefined()
+    favorite.vm.$emit('update:modelValue', true)
+    await wrapper.vm.$nextTick()
+    await saveButton(wrapper)!.trigger('click')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toEqual({
+      id: 42,
+      bookData: { isFavorite: true, expected: { isFavorite: false } },
+      coverFile: null,
+    })
+  })
 })
 
 it('previews AI suggestions and only persists the draft on explicit save', async () => {

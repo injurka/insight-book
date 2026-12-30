@@ -32,9 +32,13 @@ export function createSessionPlugins(router: Router, plugin: Pick<Repositories['
   let revision = 0
   let activating: Promise<void> | undefined
   let pending: Map<string, string> | undefined
+  let changes = new Set<string>()
+  let overlapping: Set<string> | undefined
   let unloading = Promise.resolve()
 
   async function load(isCurrent: () => boolean) {
+    // A snapshot taken during a settings write may still contain the previous flag.
+    const changed = overlapping = new Set(changes)
     const records = await plugin.getMyPlugins().catch((error) => {
       if (isCurrent())
         console.warn('[Plugins] Failed to load installations:', error)
@@ -54,13 +58,13 @@ export function createSessionPlugins(router: Router, plugin: Pick<Repositories['
     if (!isCurrent())
       return
 
-    await pluginManager.unloadRemotePlugins(router, enabled)
+    await pluginManager.unloadRemotePlugins(router, enabled, changed)
 
     for (const [id, url] of enabled) {
       if (!isCurrent())
         return
 
-      if (pluginManager.plugins.some(item => item.id === id))
+      if (changed.has(id) || changed.has(url) || pluginManager.plugins.some(item => item.id === id))
         continue
 
       await pluginManager.loadRemotePlugin(url, router, { app, expectedId: id })
@@ -68,6 +72,13 @@ export function createSessionPlugins(router: Router, plugin: Pick<Repositories['
   }
 
   return {
+    beginChange(key: string) {
+      const current = changes
+      current.add(key)
+      overlapping?.add(key)
+
+      return () => current.delete(key)
+    },
     activate() {
       if (!activating) {
         const isCurrent = captureQueryScope()
@@ -76,6 +87,7 @@ export function createSessionPlugins(router: Router, plugin: Pick<Repositories['
           if (activating === task) {
             activating = undefined
             pending = undefined
+            overlapping = undefined
           }
         })
         activating = task
@@ -95,6 +107,8 @@ export function createSessionPlugins(router: Router, plugin: Pick<Repositories['
       revision++
       activating = undefined
       pending = undefined
+      changes = new Set()
+      overlapping = undefined
       unloading = unloading.then(async () => {
         const { pluginManager } = await import('../plugins/plugin-manager')
         await pluginManager.unloadRemotePlugins(router)
@@ -112,6 +126,7 @@ export function provideSession(
   const plugins = createSessionPlugins(router, repositories.plugin, app)
 
   app.provide(PLUGIN_HOST, {
+    beginChange: plugins.beginChange,
     async loadRemotePlugin(url, expectedId) {
       const isCurrent = captureQueryScope()
       const { pluginManager } = await import('../plugins/plugin-manager')

@@ -1,10 +1,11 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
 import { isTauri } from '~/01.shared/lib/env'
 import { oauthErrorKey } from '~/01.shared/lib/oauth-flow'
 import { isOAuthAborted, isOAuthLinkSuccess, OAuthTimeoutError, pollOAuthStatus } from '~/01.shared/lib/poll-oauth-status'
+import { captureQueryScope, currentQueryScope, shouldReportQueryError } from '~/01.shared/lib/query-keys'
 import { useRepos } from '~/03.domain/repositories'
 import { useAuthStore } from '~/03.domain/session'
 
@@ -24,6 +25,15 @@ export function useAccountSettings() {
   const isUsernamePromptOpen = ref(false)
 
   let oauthAbortController: AbortController | null = null
+
+  watch(currentQueryScope, () => {
+    clearPolling()
+    isLinking.value = false
+    isUnlinking.value = false
+    isUnlinkModalVisible.value = false
+    providerToUnlink.value = null
+    isUsernamePromptOpen.value = false
+  }, { flush: 'sync' })
 
   function clearPolling() {
     oauthAbortController?.abort()
@@ -82,8 +92,10 @@ export function useAccountSettings() {
       }
     }
     finally {
-      clearPolling()
-      isLinking.value = false
+      if (oauthAbortController === controller) {
+        clearPolling()
+        isLinking.value = false
+      }
     }
   }
 
@@ -96,38 +108,55 @@ export function useAccountSettings() {
     if (isUnlinking.value || !providerToUnlink.value || !password)
       return
 
+    const isCurrent = captureQueryScope()
     isUnlinking.value = true
 
     try {
       await authStore.unlinkProvider(providerToUnlink.value, password)
+
+      if (!isCurrent())
+        return
+
       toast.success(t('settings.yandexUnlinkedSuccess', 'Аккаунт Яндекс успешно отвязан'))
       isUnlinkModalVisible.value = false
     }
     catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : t('common.error', 'Ошибка'))
+      if (shouldReportQueryError(e, isCurrent))
+        toast.error(e instanceof Error ? e.message : t('common.error', 'Ошибка'))
     }
     finally {
-      isUnlinking.value = false
+      if (isCurrent())
+        isUnlinking.value = false
     }
   }
 
   async function updateAvatar(file: File) {
+    const isCurrent = captureQueryScope()
+
     try {
       await authStore.updateAvatar(file)
-      toast.success(t('globalActions.avatarUpdated', 'Аватар успешно обновлен'))
+
+      if (isCurrent())
+        toast.success(t('globalActions.avatarUpdated', 'Аватар успешно обновлен'))
     }
     catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : t('common.avatarLoadError', 'Ошибка загрузки аватара'))
+      if (shouldReportQueryError(err, isCurrent))
+        toast.error(err instanceof Error ? err.message : t('common.avatarLoadError', 'Ошибка загрузки аватара'))
     }
   }
 
   async function updateUsername(newUsername: string) {
+    const isCurrent = captureQueryScope()
+
     try {
       await authStore.updateUsername(newUsername)
-      toast.success(t('globalActions.usernameUpdated', 'Имя пользователя обновлено'))
+
+      if (isCurrent())
+        toast.success(t('globalActions.usernameUpdated', 'Имя пользователя обновлено'))
     }
     catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : t('common.error', 'Ошибка'))
+      if (shouldReportQueryError(err, isCurrent))
+        toast.error(err instanceof Error ? err.message : t('common.error', 'Ошибка'))
     }
   }
 

@@ -21,6 +21,7 @@ vi.mock('~/00.infrastructure/http/api.service', () => ({
 
 vi.mock('~/00.infrastructure/database/offline.service', () => ({
   offlineService: offlineMocks,
+  getCacheScope: () => null,
 }))
 
 const rawHighlight = {

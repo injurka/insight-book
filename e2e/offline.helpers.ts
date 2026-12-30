@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { getAdminToken } from './fixtures'
+import { getAdminToken, trackUploadedBook } from './fixtures'
 
 export interface UploadedBook {
   id: number
@@ -55,6 +55,7 @@ export async function uploadEpubViaApi(page: Page, book: BookFixture, uniqueTitl
     throw new Error(`Upload failed: ${res.status()} ${await res.text()}`)
 
   const body = await res.json() as { success: boolean, book: { id: number, title: string } }
+  trackUploadedBook(body.book.id)
   if (uniqueTitle) {
     const title = `${body.book.title} #${body.book.id}`
     const updated = await page.request.patch(`/api/books/${body.book.id}`, {

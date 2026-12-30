@@ -1,4 +1,4 @@
-import { cleanupEnglishWords, expect, openAsAdmin, test } from '../fixtures'
+import { cleanupEnglishWords, expect, openAsAdmin, test, trackDictionaryDeck } from '../fixtures'
 import { E2E_SERVER_URL, uploadBookViaApi } from './reader-ai.helpers'
 
 cleanupEnglishWords('quixotic', 'surprised')
@@ -11,6 +11,7 @@ test('reader saves a word and adds a book encounter to an existing card', async 
   const deck = await request.post(`${E2E_SERVER_URL}/api/dictionary/decks`, { headers, data: { name: book.title, language: 'en' } })
   expect(deck.ok()).toBe(true)
   const { id: deckId } = await deck.json()
+  trackDictionaryDeck(deckId)
   const seed = await request.post(`${E2E_SERVER_URL}/api/dictionary`, {
     headers,
     data: { word: 'quixotic', language: 'en', translation: 'существующий перевод', tags: 'пример', contextSentence: sentence, contextBookId: anotherBook.id },

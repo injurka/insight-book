@@ -9,6 +9,7 @@ import { useAuthStore } from '~/03.domain/session'
 import { useGlobalSettingsStore } from '~/03.domain/settings'
 import { useDictionaryFiltersStore } from './dictionary-filters.store'
 import { useDictionaryWords } from './dictionary-words.state'
+import { dictionaryWriteError } from './dictionary-write-error'
 
 export const useDecksStore = defineStore('decks', () => {
   const dictionaryWords = useDictionaryWords()
@@ -138,17 +139,21 @@ export const useDecksStore = defineStore('decks', () => {
       toast.success('Колода удалена')
       trackEvent('deck_deleted', { deckId: id })
     },
-    onError(e) {
-      toast.error(e instanceof Error ? e.message : 'Ошибка удаления колоды')
-    },
   })
 
   async function deleteDeck(id: number, mode: 'keep' | 'delete_all' | 'delete_exclusive' = 'keep') {
+    const { isCurrent } = captureDeckScope()
+
     try {
       await deleteDeckMutation({ id, mode })
+
+      return isCurrent()
     }
-    catch {
-      // caught
+    catch (error) {
+      if (isCurrent())
+        toast.error(dictionaryWriteError(error, error instanceof Error ? error.message : 'Ошибка удаления колоды'))
+
+      return false
     }
   }
 

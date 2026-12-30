@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { storeToRefs } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useToast } from '~/01.shared/composables/use-toast'
+import { captureQueryScope, currentQueryScope } from '~/01.shared/lib/query-keys'
 import { KitBtn } from '~/02.kit/atoms/kit-btn/ui'
 import { KitDialog } from '~/02.kit/organisms/kit-dialog/ui'
 import { useNetworkStore } from '~/03.domain/network'
 import { useGlobalSettingsStore } from '~/03.domain/settings'
 
+const toast = useToast()
 const networkStore = useNetworkStore()
 const { t } = useI18n()
 const settings = useGlobalSettingsStore()
@@ -16,7 +19,45 @@ const { isForcedOffline, effectiveOffline } = storeToRefs(networkStore)
 const showSyncDetails = ref(false)
 const isDialogOpen = ref(false)
 
+watch(currentQueryScope, () => {
+  showSyncDetails.value = false
+}, { flush: 'sync' })
+
+function formatDraft(draft: typeof networkStore.quoteDrafts[number]) {
+  return [
+    draft.chapter && t('notebook.chapter', { chapter: draft.chapter }),
+    t('notebook.page', { page: draft.pageNum }),
+    draft.text,
+    draft.translation && `${t('notebook.translation')}: ${draft.translation}`,
+    draft.note && `${t('notebook.note')}: ${draft.note}`,
+    `${t('notebook.color')}: ${draft.color}`,
+    draft.mangaAnchor,
+    draft.analysisData && JSON.stringify(draft.analysisData, null, 2),
+  ].filter(Boolean).join('\n')
+}
+
+async function copyDraft(text: string) {
+  const isCurrent = captureQueryScope()
+
+  try {
+    await navigator.clipboard.writeText(text)
+
+    if (isCurrent())
+      toast.success(t('network.draftCopied'))
+  }
+  catch {
+    if (isCurrent())
+      toast.error(t('network.copyManually'))
+  }
+}
+
 async function retryChanges() {
+  if (networkStore.quoteDrafts.length && !showSyncDetails.value) {
+    showSyncDetails.value = true
+
+    return
+  }
+
   const language = settings.appLanguage
   // eslint-disable-next-line no-alert -- Confirm assignment before replaying legacy changes.
   const assign = networkStore.unassignedChanges && window.confirm(t('network.assignLanguage', { count: networkStore.unassignedChanges, language }))
@@ -100,6 +141,16 @@ function handleReconnect() {
         <p v-if="networkStore.conflictedChanges" class="dialog-description">
           {{ t('network.syncConflict', { count: networkStore.conflictedChanges }) }}
         </p>
+        <p v-if="networkStore.quoteDrafts.length" class="dialog-description">
+          {{ t('network.keepDraft') }}
+        </p>
+        <section v-for="draft in networkStore.quoteDrafts" :key="draft.id" class="quote-draft">
+          <strong>{{ t('network.quoteDraft', { id: draft.bookId }) }}</strong>
+          <p>{{ formatDraft(draft) }}</p>
+          <KitBtn icon="mdi:content-copy" variant="text" @click="copyDraft(formatDraft(draft))">
+            {{ t('network.copyDraft') }}
+          </KitBtn>
+        </section>
       </div>
       <p v-else class="dialog-description">
         {{ t('network.noFailures') }}
@@ -210,6 +261,12 @@ function handleReconnect() {
   color: var(--fg-secondary-color);
   margin: 0;
   line-height: 1.5;
+}
+
+.quote-draft p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .sync-list {

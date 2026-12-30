@@ -13,6 +13,9 @@ const dictionary = vi.hoisted(() => ({
   getReviewQueue: vi.fn(),
   upsert: vi.fn(),
   remove: vi.fn(),
+  bulkDelete: vi.fn(),
+  bulkMove: vi.fn(),
+  deleteDeck: vi.fn(),
 }))
 vi.mock('~/00.infrastructure/http/api.service', () => ({ api: { dictionary } }))
 
@@ -326,5 +329,114 @@ describe('pending dictionary projections', () => {
     expect(await repo.list()).toEqual([changed, { ...other, notes: 'modified' }])
     expect(await repo.get(card.word, card.language)).toEqual(changed)
     expect((await repo.page(first)).items).toEqual([changed])
+  })
+})
+
+describe('dictionary reads and bulk writes during sync', () => {
+  it.each(['bulkDelete', 'bulkMove', 'deleteDeck'] as const)('does not let %s overtake a pending edit', async (action) => {
+    const repo = new DefaultDictionaryRepository()
+    const change = () => {
+      if (action === 'bulkDelete')
+        return repo.bulkDelete([card.id])
+
+      return action === 'bulkMove' ? repo.bulkMove([card.id], [11]) : repo.deleteDeck(9, 'delete_all')
+    }
+
+    connected(false)
+    await repo.upsert(card)
+    connected(true)
+    dictionary.upsert.mockRejectedValueOnce(Object.assign(new Error('down'), { status: 503, retryAfter: '60' }))
+    expect((await outboxService.flush()).remaining).toBe(1)
+    await expect(change()).rejects.toMatchObject({ code: 'DICTIONARY_SYNC_PENDING' })
+    expect(dictionary[action]).not.toHaveBeenCalled()
+    await offlineDb.outboxMutations.toCollection().modify({ nextRetryAt: 0 })
+    dictionary[action].mockResolvedValueOnce({ success: true })
+    await expect(change()).resolves.toEqual({ success: true })
+    expect(dictionary.upsert).toHaveBeenCalledTimes(2)
+    expect(dictionary.upsert.mock.invocationCallOrder[1]).toBeLessThan(dictionary[action].mock.invocationCallOrder[0])
+    expect(await offlineDb.outboxMutations.count()).toBe(0)
+  })
+
+  it('orders a filtered deletion after an in-flight save and refuses to skip failed changes', async () => {
+    const repo = new DefaultDictionaryRepository()
+    const started = Promise.withResolvers<void>()
+    const response = Promise.withResolvers<void>()
+    dictionary.upsert.mockImplementationOnce(() => {
+      started.resolve()
+
+      return response.promise
+    })
+    const edit = repo.upsert(card)
+    await started.promise
+    const deletion = repo.bulkDelete({
+      filter: {
+        targetLang: 'ru',
+        language: 'en',
+        search: '',
+        decks: 'all',
+        statuses: 'all',
+        difficulties: 'all',
+      },
+      excludedIds: [],
+    })
+    dictionary.upsert.mockRejectedValueOnce(Object.assign(new Error('conflict'), { status: 409 }))
+    response.reject(new TypeError('Failed to fetch'))
+    await edit
+    await expect(deletion).rejects.toMatchObject({ code: 'DICTIONARY_SYNC_PENDING' })
+    expect(dictionary.bulkDelete).not.toHaveBeenCalled()
+    expect(await offlineDb.outboxMutations.count()).toBe(1)
+  })
+
+  it.each(['list', 'get', 'page'] as const)('rejects stale %s data after a replay even for a reopened repository', async (method) => {
+    const repo = new DefaultDictionaryRepository()
+    await offlineService.saveDictionary([card, other])
+    await offlineService.saveDictionaryWord(card)
+    await offlineService.saveDictionaryPage(first, page(card, 1))
+    connected(false)
+    await repo.upsert({ word: card.word, language: 'en', translation: 'new' })
+    connected(true)
+    const body = Promise.withResolvers<unknown>()
+    dictionary[method].mockReturnValueOnce(body.promise)
+    const read = async (target: typeof repo) => {
+      if (method === 'list')
+        return (await target.list())[0]
+
+      return method === 'page' ? (await target.page(first)).items[0] : target.get(card.word, 'en')
+    }
+    const late = read(repo)
+    expect((await outboxService.flush()).synced).toBe(1)
+    body.resolve(method === 'list' ? [card, other] : method === 'page' ? page(card, 1) : card)
+    await expect(late).resolves.toMatchObject({ translation: 'new' })
+    connected(false)
+    dictionary[method].mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(read(new DefaultDictionaryRepository())).resolves.toMatchObject({ translation: 'new' })
+  })
+
+  it('prevents a late get from repopulating a deleted word after an online write', async () => {
+    const repo = new DefaultDictionaryRepository()
+    await offlineService.saveDictionaryWord(card)
+    const body = Promise.withResolvers<typeof card>()
+    dictionary.get.mockReturnValueOnce(body.promise)
+    const pending = repo.get(card.word, 'en')
+    await repo.remove(card.word, 'en')
+    body.resolve(card)
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(await offlineService.getDictionaryWord(card.word, 'en')).toBeNull()
+  })
+
+  it('does not reintroduce a deleted card after a 404 acknowledgement and a delayed review query', async () => {
+    const repo = new DefaultDictionaryRepository()
+    await offlineService.saveDictionary([card, other])
+    connected(false)
+    await repo.remove(card.word, 'en')
+    connected(true)
+    const body = Promise.withResolvers<typeof card[]>()
+    dictionary.getReviewQueue.mockReturnValueOnce(body.promise)
+    const late = repo.getReviewQueue({ lang: 'en', mode: 'srs' })
+    dictionary.remove.mockRejectedValueOnce(Object.assign(new Error('missing'), { status: 404 }))
+    await outboxService.flush()
+    body.resolve([card])
+    await expect(late).rejects.toMatchObject({ name: 'AbortError' })
+    expect(await offlineService.getDictionary()).toEqual([other])
   })
 })

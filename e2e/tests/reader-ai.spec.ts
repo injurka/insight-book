@@ -60,16 +60,13 @@ async function apiGet(request: any, token: string, path: string) {
 }
 
 test.describe('reader-ai: чтение и ИИ-анализ', () => {
-  test.beforeAll(async ({ request }) => {
+  test.beforeEach(async ({ request, page }) => {
     const { book, token } = await uploadBookViaApi(request, BOOK_TITLE)
     bookId = book.id
     adminToken = token
-  })
-
-  test.beforeEach(async ({ page }) => {
     await mockAnalyzeRoute(page)
     // Создаём браузерную HttpOnly refresh-сессию через /api/auth/session/upgrade
-    // по Bearer-токену из beforeAll (UI-логин покрыт в auth.spec.ts; так избегаем
+    // по Bearer-токену из фикстуры (UI-логин покрыт в auth.spec.ts; так избегаем
     // rate-limit 5 req/min на /api/auth/login и не полагаемся на localStorage).
     const upgradeRes = await page.request.post('/api/auth/session/upgrade', {
       headers: { Authorization: `Bearer ${adminToken}` },

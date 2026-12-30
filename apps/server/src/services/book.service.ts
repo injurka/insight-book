@@ -19,6 +19,7 @@ import { singleflight } from '../utils/singleflight'
 import { runWorkerTask } from '../workers/worker-client'
 import { activityService } from './activity.service'
 import { bookAnalysisService } from './book-analysis.service'
+import { assertEditableBook, statsPatch } from './book-edit'
 import { signBookAssetsInHtml } from './book-parsers/book-asset.utils'
 import { dictionaryService } from './dictionary.service'
 import { generateTts } from './llm.service'
@@ -293,8 +294,7 @@ export class BookService {
       const keys = Object.keys(metadata) as (keyof typeof metadata)[]
 
       if (keys.some(key => metadata[key] !== undefined && metadata[key] !== book[key])) {
-        if (book.userId !== userId || book.isPublic || book.publicStatus === 'public')
-          throw new AppError(403, ERROR_CODES.BOOK.CANNOT_EDIT_PUBLIC, 'Cannot edit public book')
+        assertEditableBook(book, userId)
 
         const updated = await this.bookRepo.updateBook(book, metadata, tx)
 
@@ -320,8 +320,7 @@ export class BookService {
   async updateCover(id: number, userId: number, file: File) {
     const oldBook = await this.bookRepo.getOldBookForCover(id)
 
-    if (!oldBook || oldBook.userId !== userId)
-      throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied')
+    assertEditableBook(oldBook, userId)
 
     const { buffer, ext, contentType } = await sanitizeImageUpload(file, { maxWidth: 1200, maxHeight: 1800 })
     const filename = `${Date.now()}_${crypto.randomUUID().slice(0, 8)}_cover${ext}`
@@ -348,15 +347,9 @@ export class BookService {
     return db.transaction(async (tx) => {
       const book = await this.bookRepo.findFirstBook(id, tx)
 
-      if (!book || book.userId !== userId)
-        throw new AppError(403, ERROR_CODES.BOOK.ACCESS_DENIED, 'Access denied')
-
-      const { description, difficulty, tags } = body
-
-      if (description === undefined && difficulty === undefined && tags === undefined)
-        throw new AppError(400, ERROR_CODES.SYSTEM.NO_DATA_TO_UPDATE, 'No data to update')
-
-      await this.bookRepo.upsertBookStats(id, { description, difficulty, tags: JSON.stringify(tags) }, tx)
+      assertEditableBook(book, userId)
+      const current = await this.bookRepo.getBookStats(id, tx)
+      await this.bookRepo.upsertBookStats(id, statsPatch(current, body), tx)
       const stats = await this.bookRepo.getBookStats(id, tx)
 
       return {

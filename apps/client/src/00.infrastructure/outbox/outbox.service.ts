@@ -1,4 +1,5 @@
 import type { OutboxFlushResult } from './replay'
+import type { OutboxMutationRecord } from '~/00.infrastructure/database/outbox-schema'
 import { offlineDb } from '~/00.infrastructure/database/offline-db'
 import { getCacheScope } from '~/00.infrastructure/database/offline.service'
 import { isOutboxSyncing, lacksTargetLanguage, pendingOutboxCount, refreshPendingCountForScope } from '~/00.infrastructure/outbox/status'
@@ -13,6 +14,7 @@ export { generateIdempotencyKey } from './queue'
 export type { OutboxFlushResult, OutboxSyncedDomain } from './replay'
 export {
   conflictedChangesCount,
+  conflictedHighlightDrafts,
   failedByType,
   failedOutboxCount,
   isOutboxSyncing,
@@ -104,6 +106,21 @@ async function flush(): Promise<OutboxFlushResult> {
   return task
 }
 
+function prepareRetry(row: OutboxMutationRecord, legacyTarget?: string) {
+  // An old, edited POST is ambiguous. Only an explicit dismissal may remove the draft.
+  if (row.type === 'highlights.create' && row.payload.legacyConflict)
+    return false
+
+  if (lacksTargetLanguage(row)) {
+    if (!legacyTarget)
+      return false
+
+    row.payload.targetLang = legacyTarget
+  }
+
+  return true
+}
+
 export const outboxService = {
   pendingCount: pendingOutboxCount,
   isSyncing: isOutboxSyncing,
@@ -136,12 +153,8 @@ export const outboxService = {
           continue
         }
 
-        if (lacksTargetLanguage(row)) {
-          if (!legacyTarget)
-            continue
-
-          row.payload.targetLang = legacyTarget
-        }
+        if (!prepareRetry(row, legacyTarget))
+          continue
 
         const newer = row.type === 'book.progress' && await offlineDb.outboxMutations.where('[scope+dedupeKey]')
           .equals([scope, row.dedupeKey])

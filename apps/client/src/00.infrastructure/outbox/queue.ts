@@ -74,3 +74,24 @@ export async function deletePendingByDedupeKey(scope: string, dedupeKey: string)
 export function matchingRevision(record: OutboxMutationRecord) {
   return offlineDb.outboxMutations.where('id').equals(record.id!).filter(current => current.scope === record.scope && current.status === 'pending' && current.revision === record.revision)
 }
+
+const directWrites = new Map<string, Promise<unknown>>()
+
+/** Serialize the direct attempt and its offline fallback, independently of the replay lock. */
+export async function serializeWrite<T>(subject: string, write: () => Promise<T>): Promise<T> {
+  const name = `insight-book-write:${subject}`
+
+  if (navigator.locks?.request)
+    return navigator.locks.request(name, write)
+
+  const task = Promise.resolve(directWrites.get(name)).catch(() => {}).then(write)
+  directWrites.set(name, task)
+
+  try {
+    return await task
+  }
+  finally {
+    if (directWrites.get(name) === task)
+      directWrites.delete(name)
+  }
+}

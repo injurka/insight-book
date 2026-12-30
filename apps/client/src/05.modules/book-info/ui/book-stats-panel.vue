@@ -34,7 +34,7 @@ const { t } = useI18n()
 const networkStore = useNetworkStore()
 const { currentDescription, difficultyLevelClass } = useBookStatsEdit(isEditingStats)
 
-const canEdit = computed(() => !!authStore.user && bookStore.currentBookInfo?.userId === authStore.user.id)
+const canEdit = computed(() => BookEntity.canEditContent(bookStore.currentBookInfo, authStore.user?.id))
 const bookCacheStats = computed(() => {
   if (!cacheStore.stats || !bookStore.currentBookInfo)
     return null
@@ -78,7 +78,7 @@ onMounted(() => {
 <template>
   <div v-if="bookStore.currentBookInfo" class="book-details">
     <h1 class="book-title">
-      {{ bookStore.currentBookInfo.title }}
+      {{ bookStore.currentBookInfo.title || t('library.untitled') }}
     </h1>
     <p class="book-author">
       {{ bookStore.currentBookInfo.author || t('bookStats.authorNotSpecified') }}

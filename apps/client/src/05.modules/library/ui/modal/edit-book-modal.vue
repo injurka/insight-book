@@ -2,6 +2,7 @@
 import type { BookEdit } from '../../composables/use-edit-book-form'
 import type { Book } from '~/01.shared/types/models'
 import { Icon } from '@iconify/vue'
+import { isBookPublished, UpdateBookSchema } from '@injurka/insight-book-contracts'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '~/01.shared/composables/use-toast'
@@ -82,7 +83,8 @@ const textDirectionModel = computed({
   get: () => editingBook.value.textDirection || 'auto',
   set: (val) => { editingBook.value.textDirection = val === 'auto' ? null : String(val) },
 })
-const isReadOnly = computed(() => editingBook.value.publicStatus === 'public' || editingBook.value.isPublic)
+const isReadOnly = computed(() => isBookPublished(editingBook.value) || (!!props.book && isBookPublished(props.book)))
+const invalidTitle = computed(() => editingBook.value.title !== props.book?.title && !UpdateBookSchema.shape.title.safeParse(editingBook.value.title).success)
 
 /**
  * Отправка заявки идёт сразу по клику в блоке публикации, отдельным PATCH'ем
@@ -183,6 +185,7 @@ function onPublishCancel() {
           </span>
         </button>
         <input
+          v-if="!isReadOnly"
           ref="editCoverInput"
           type="file"
           accept="image/*"
@@ -198,7 +201,9 @@ function onPublishCancel() {
               v-model="editingBook.title"
               :placeholder="t('library.bookTitle')"
               :disabled="isReadOnly"
+              :aria-invalid="invalidTitle"
             />
+            <small v-if="invalidTitle" role="alert">{{ t('library.invalidTitle') }}</small>
             <MetadataSuggestion
               v-if="changes.includes('title')"
               v-model="selected.title"
@@ -226,7 +231,7 @@ function onPublishCancel() {
       </div>
 
       <div class="metadata-grid">
-        <div class="form-field">
+        <div class="form-field" :inert="isReadOnly">
           <label>{{ t('library.bookLanguage') }}</label>
           <KitSelect v-if="editingBook.language !== undefined" v-model="editingBook.language" :options="bookLanguageOptions" />
           <MetadataSuggestion
@@ -241,7 +246,7 @@ function onPublishCancel() {
           <KitSelect v-if="editingBook.status !== undefined" v-model="editingBook.status" :options="statusOptions" />
         </div>
 
-        <div v-if="editingBook.type === 'manga'" class="form-field metadata-field--full">
+        <div v-if="editingBook.type === 'manga'" class="form-field metadata-field--full" :inert="isReadOnly">
           <label>{{ t('library.textDirection') }}</label>
           <KitSelect
             v-if="editingBook.textDirection !== undefined"
@@ -263,7 +268,6 @@ function onPublishCancel() {
             id="edit-book-collection"
             v-model="editingBook.collection"
             :placeholder="t('library.collectionPlaceholder')"
-            :disabled="isReadOnly"
           />
           <MetadataSuggestion
             v-if="changes.includes('collection')"
@@ -311,7 +315,6 @@ function onPublishCancel() {
         <KitCheckbox
           v-model="editingBook.isFavorite"
           :label="t('library.addToFavorites')"
-          :disabled="isReadOnly"
         />
 
         <div class="form-field date-field">
@@ -340,7 +343,7 @@ function onPublishCancel() {
         variant="text"
         class="mr-auto"
         color="error"
-        :disabled="saving || isPublishLoading"
+        :disabled="saving || isPublishLoading || isReadOnly"
         @click="handleDelete"
       >
         {{ t('dictionary.deleteItem') }}
@@ -352,7 +355,7 @@ function onPublishCancel() {
       <KitBtn
         color="primary"
         :loading="saving"
-        :disabled="isReadOnly || isPublishLoading"
+        :disabled="isPublishLoading || invalidTitle"
         @click="handleSave"
       >
         {{ t('dictionary.save') }}

@@ -8,11 +8,18 @@ import { queryKeys, scopedQueryKey, setAuthQueryScope } from '~/01.shared/lib/qu
 import { useDecksStore } from './decks.store'
 
 const settings = reactive({ appLanguage: 'ru' })
-const repo = vi.hoisted(() => ({ getDecks: vi.fn(), updateDeck: vi.fn(), createDeck: vi.fn(), saveLocalDecks: vi.fn() }))
+const repo = vi.hoisted(() => ({
+  getDecks: vi.fn(),
+  deleteDeck: vi.fn(),
+  updateDeck: vi.fn(),
+  createDeck: vi.fn(),
+  saveLocalDecks: vi.fn(),
+}))
 vi.mock('~/03.domain/repositories', () => ({ useRepos: () => ({ dictionary: repo }) }))
 vi.mock('~/03.domain/session', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 vi.mock('~/03.domain/settings', () => ({ useGlobalSettingsStore: () => settings }))
-vi.mock('~/01.shared/composables/use-toast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
+const toastError = vi.fn()
+vi.mock('~/01.shared/composables/use-toast', () => ({ useToast: () => ({ success: vi.fn(), error: toastError }) }))
 vi.mock('~/00.infrastructure/telemetry/use-tracking', () => ({ useTracking: () => ({ trackEvent: vi.fn() }) }))
 
 const deck = Object.freeze({ id: 1, name: 'Before', language: 'en' })
@@ -57,5 +64,15 @@ it.each(['account', 'language'])('drops a late deck after a change of %s', async
 
   wait.resolve(deck)
   await save
+  expect(repo.saveLocalDecks).not.toHaveBeenCalled()
+})
+
+it('keeps a deck when its words still need to sync', async () => {
+  const store = useDecksStore()
+  await flushPromises()
+  repo.deleteDeck.mockRejectedValueOnce({ code: 'DICTIONARY_SYNC_PENDING' })
+  expect(await store.deleteDeck(deck.id, 'delete_all')).toBe(false)
+  expect(store.decks).toEqual([deck])
+  expect(toastError).toHaveBeenCalledOnce()
   expect(repo.saveLocalDecks).not.toHaveBeenCalled()
 })

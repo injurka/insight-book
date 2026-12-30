@@ -1,6 +1,6 @@
 import type { ImportCsvRequest, WordSelection } from '@injurka/insight-book-contracts'
 import type { IDictionaryRepository } from '../contract'
-import type { WordChange } from '~/00.infrastructure/database/dictionary-changes'
+import type { WordChange, WordChanges } from '~/00.infrastructure/database/dictionary-changes'
 import type {
   DictDeck,
   DictionaryWordSave,
@@ -9,6 +9,7 @@ import type {
 import type { ApiRequestOptions } from '~/01.shared/types/requests'
 import type { DictionaryPage, DictionaryPageOptions } from '~/01.shared/types/schemas/dictionary.schema'
 import { z } from 'zod'
+import { captureCacheRead } from '~/00.infrastructure/database/cache-revision'
 import { dictionaryChangeKey, dictionaryWordKey, projectDictionaryPage, projectDictionaryWord, projectDictionaryWords } from '~/00.infrastructure/database/dictionary-changes'
 import { getAppLanguage, getCacheScope, offlineService } from '~/00.infrastructure/database/offline.service'
 import { guardRequest } from '~/00.infrastructure/database/request-context'
@@ -41,29 +42,46 @@ function dictionaryGuard(signal?: AbortSignal) {
   }
 }
 
-async function pendingWords(guard: () => void) {
-  guard()
-  const changes = await outboxService.pendingDictionaryWords().catch(() => new Map<string, WordChange>())
-  guard()
-
-  return changes
-}
-
 async function readDictionary<T>(
   guard: () => void,
   load: () => Promise<T>,
   cache: ((value: T) => Promise<void>) | null,
   fallback: () => Promise<T | null>,
+  project?: (value: T, changes: WordChanges) => T,
 ): Promise<T> {
   guard()
+  const current = captureCacheRead('dictionary')
+  const noChanges = new Map<string, WordChange>()
+  const pending = async () => {
+    guard()
+    const changes = project ? await outboxService.pendingDictionaryWords().catch(() => noChanges) : noChanges
+    guard()
+
+    return changes
+  }
+  const view = (value: T, changes: WordChanges) => project ? project(value, changes) : value
 
   try {
     const value = await load()
     guard()
-    await cache?.(value).catch(() => {})
+    let changes = noChanges
+    // Replay cannot remove an edit between validating the snapshot and reading the queue.
+    const fresh = await current(guard, async () => {
+      changes = await pending()
+      await cache?.(value)
+    })
     guard()
 
-    return value
+    if (fresh)
+      return view(value, changes)
+
+    const latest = await fallback()
+    guard()
+
+    if (latest === null)
+      throw new DOMException('Dictionary changed during request', 'AbortError')
+
+    return view(latest, await pending())
   }
   catch (error) {
     guard()
@@ -77,7 +95,7 @@ async function readDictionary<T>(
     if (cached === null)
       throw error
 
-    return cached
+    return view(cached, await pending())
   }
 }
 
@@ -151,17 +169,41 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
     return result
   }
 
+  private async changeSelection(mutation: () => Promise<{ success: boolean }>) {
+    const guard = dictionaryGuard()
+
+    return outboxService.serializeDictionaryWrite(async () => {
+      guard()
+      const queued = await outboxService.hasQueuedDictionaryWrites()
+      guard()
+
+      if (queued) {
+        await outboxService.flush()
+        guard()
+
+        if (await outboxService.hasQueuedDictionaryWrites())
+          throw Object.assign(new Error('Dictionary changes are waiting to sync'), { code: 'DICTIONARY_SYNC_PENDING' })
+
+        guard()
+      }
+
+      const result = await this.mutateDictionary(mutation)
+      guard()
+
+      return result
+    })
+  }
+
   async candidates(language: string, characters: string) {
     const guard = dictionaryGuard()
-    const options = await readDictionary(
+
+    return readDictionary(
       guard,
       async () => applyAcl(z.array(z.object({ id: z.number(), word: z.string() })), await api.dictionary.candidates(language, characters), 'dictionary.candidates()'),
       null,
       () => offlineService.getCharacterCandidates(language, characters),
+      (options, changes) => options.filter(({ word }) => changes.get(dictionaryWordKey(word, language, getAppLanguage()))?.type !== 'dictionary.remove'),
     )
-    const changes = await pendingWords(guard)
-
-    return options.filter(({ word }) => changes.get(dictionaryWordKey(word, language, getAppLanguage()))?.type !== 'dictionary.remove')
   }
 
   async page(options: DictionaryPageOptions, requestOptions?: ApiRequestOptions): Promise<DictionaryPage> {
@@ -179,7 +221,8 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
     }
 
     const guard = dictionaryGuard(requestOptions?.signal)
-    const page = await readDictionary(
+
+    return readDictionary(
       guard,
       async () => applyAcl(DictionaryPageSchema, await api.dictionary.page(options, requestOptions), 'dictionary.page()'),
       value => offlineService.saveDictionaryPage(options, value),
@@ -199,9 +242,8 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
 
         return paginateOfflineDictionary(words, options)
       },
+      (page, changes) => projectDictionaryPage(page, options, changes),
     )
-
-    return projectDictionaryPage(page, options, await pendingWords(guard))
   }
 
   async list(): Promise<UserDictItem[]> {
@@ -211,7 +253,8 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
       return []
 
     const guard = dictionaryGuard()
-    const words = await readDictionary(
+
+    return readDictionary(
       guard,
       async () => applyAcl(z.array(UserDictItemSchema), await api.dictionary.list(), 'dictionary.list()'),
       value => offlineService.saveDictionary(value),
@@ -220,9 +263,8 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
 
         return cached ? applyAcl(z.array(UserDictItemSchema), cached, 'dictionary.list() [offline]') : null
       },
+      projectDictionaryWords,
     )
-
-    return projectDictionaryWords(words, await pendingWords(guard))
   }
 
   async remove(word: string, language: string) {
@@ -264,7 +306,7 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   }
 
   async deleteDeck(id: number, mode: 'keep' | 'delete_all' | 'delete_exclusive') {
-    return this.mutateDictionary(() => api.dictionary.deleteDeck(id, mode))
+    return this.changeSelection(() => api.dictionary.deleteDeck(id, mode))
   }
 
   async saveLocalDecks(decks: DictDeck[]) {
@@ -272,24 +314,29 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
   }
 
   async bulkDelete(ids: WordSelection) {
-    return this.mutateDictionary(() => api.dictionary.bulkDelete(ids))
+    return this.changeSelection(() => api.dictionary.bulkDelete(ids))
   }
 
   async bulkMove(ids: WordSelection, deckIds: number[]) {
-    return this.mutateDictionary(() => api.dictionary.bulkMove(ids, deckIds))
+    return this.changeSelection(() => api.dictionary.bulkMove(ids, deckIds))
   }
 
   async getReviewQueue(opts: { lang: string, mode: 'srs' | 'random' | 'deep_dive' | 'cram' | 'match', deckId?: (number | 'all' | 'none')[] | number | 'all' | 'none', difficulty?: string }) {
     const guard = dictionaryGuard()
-    const raw = await api.dictionary.getReviewQueue(opts)
-    const words = applyAcl(z.array(UserDictItemSchema), raw, 'dictionary.getReviewQueue()')
 
-    return projectDictionaryWords(words, await pendingWords(guard))
+    return readDictionary(
+      guard,
+      async () => applyAcl(z.array(UserDictItemSchema), await api.dictionary.getReviewQueue(opts), 'dictionary.getReviewQueue()'),
+      null,
+      async () => null,
+      projectDictionaryWords,
+    )
   }
 
   async get(word: string, language?: string) {
     const guard = dictionaryGuard()
-    const item = await readDictionary(
+
+    return readDictionary(
       guard,
       async () => applyAcl(UserDictItemSchema, await api.dictionary.get(word, language), `dictionary.get(${word})`),
       value => offlineService.saveDictionaryWord(value),
@@ -298,20 +345,22 @@ export class DefaultDictionaryRepository implements IDictionaryRepository {
 
         return cached ? applyAcl(UserDictItemSchema, cached, `dictionary.get(${word}) [offline]`) : null
       },
+      (item, changes) => {
+        const current = projectDictionaryWord(item, changes)
+
+        if (!current)
+          throw Object.assign(new Error('Word not found in user dictionary'), { status: 404, code: 'WORD_NOT_FOUND' })
+
+        return current
+      },
     )
-    const current = projectDictionaryWord(item, await pendingWords(guard))
-
-    if (!current)
-      throw Object.assign(new Error('Word not found in user dictionary'), { status: 404, code: 'WORD_NOT_FOUND' })
-
-    return current
   }
 
   private async writeWord(change: WordChange, send: () => Promise<{ success: boolean }>, enqueue: () => Promise<void>) {
     const guard = dictionaryGuard()
     const key = dictionaryChangeKey(change)
 
-    return outboxService.serializeWordWrite(key, async () => {
+    return outboxService.serializeDictionaryWrite(async () => {
       guard()
       const queue = isEffectivelyOffline() || await outboxService.hasQueuedWord(key).catch(() => false)
       guard()
