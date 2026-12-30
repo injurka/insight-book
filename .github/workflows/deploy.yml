@@ -410,7 +410,7 @@ jobs:
           java-version: '17'
 
       - name: Cache Bun dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -425,7 +425,7 @@ jobs:
           packages: platform-tools
 
       - name: Cache Android NDK
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.ANDROID_HOME }}/ndk/26.3.11579264
           key: ${{ runner.os }}-android-ndk-26.3.11579264
